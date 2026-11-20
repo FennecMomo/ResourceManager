@@ -2,6 +2,8 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ResourceManager.App;
 using ResourceManager.Core;
@@ -91,11 +93,33 @@ internal static class Program
                 nav.SelectedIndex = 3;
                 Select("a");
                 Require(Unread("a") == 1, "background selected conversation does not mark read");
+                var originalRow = window.ChatMessages.Single();
+                var timelineChanges = 0;
+                window.ChatMessages.CollectionChanged += (_, _) => timelineChanges++;
                 foreground = true;
                 Call("ReadVisibleChat");
                 Require(Unread("a") == 0 && total.Text == "2" && !iconStates.Last().Lit, "foreground activation reads visible peer only; remaining muted unread does not flash");
+                Call("ReadVisibleChat");
+                Call("RefreshChatTimeline");
+                Require(timelineChanges == 0 && ReferenceEquals(originalRow, window.ChatMessages.Single()),
+                    "reading and refreshing an unchanged visible conversation preserves the timeline and its rows");
                 var active = Receive("a"); Call("OnChatReceived", active);
                 Require(Unread("a") == 0 && toastCount == 0, "new message in active conversation is immediately read without toast");
+                Require(timelineChanges == 1 && ReferenceEquals(originalRow, window.ChatMessages[0]) && window.ChatMessages[1].Message == active,
+                    "receiving a message appends a row without replacing history");
+
+                var preview = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Gray8, null, new byte[1], 1);
+                var loader = (ChatMessage _, CancellationToken _) => Task.FromResult(preview);
+                var image = new ChatImageView
+                {
+                    Message = active with { Kind = "PrivateResource", ResourceId = "image", ResourceName = "image.png" },
+                    ImageLoader = loader
+                };
+                await image.LoadAsync();
+                image.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                image.ImageLoader = null;
+                image.ImageLoader = loader;
+                Require(ReferenceEquals(preview, image.LoadedImage), "detaching and rebinding the same thumbnail keeps the decoded image");
                 foreground = false;
                 var hidden = Receive("a"); Call("OnChatReceived", hidden);
                 Require(Unread("a") == 1 && toastCount == 1 && activations == 0, "hidden conversation remains unread and notifies without activating");

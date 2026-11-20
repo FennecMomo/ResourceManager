@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using ResourceManager.Core;
 
 namespace ResourceManager.App;
@@ -73,6 +74,7 @@ public partial class MainWindow
 
     private readonly List<ChatToastWindow> chatToastWindows = [];
     private bool chatRefreshing;
+    private string? chatTimelinePeerId;
     private bool preparingChatResource;
     private CancellationTokenSource? chatResourceCancellation;
     private Task<ChatMessage>? chatResourcePreparation;
@@ -112,18 +114,57 @@ public partial class MainWindow
     private void RefreshChatTimeline()
     {
         if (ChatMessageList is null) return;
-        ChatMessages.Clear();
         var peerId = SelectedChatPeerId;
+        var changedConversation = chatTimelinePeerId != peerId;
+        if (changedConversation)
+        {
+            chatTimelinePeerId = peerId;
+            ChatMessages.Clear();
+        }
         if (peerId is null) { RefreshChatHeader(); return; }
-        foreach (var message in store.GetChatMessages(peerId)) ChatMessages.Add(new ChatMessageRow(message, store.GetCachedChatProgress(peerId, message.MessageId),
-            store.GetPeerCapabilities(peerId).Contains(NodeDefaults.ChatProgressCapability)));
+
+        var previousLast = ChatMessages.LastOrDefault()?.Message;
+        var scroll = FindChatScrollViewer(ChatMessageList);
+        var wasAtEnd = scroll is null || scroll.ScrollableHeight - scroll.VerticalOffset <= 1;
+        var messages = store.GetChatMessages(peerId);
+        var currentKeys = messages.Select(ChatMessageKey).ToHashSet();
+        for (var index = ChatMessages.Count - 1; index >= 0; index--)
+            if (!currentKeys.Contains(ChatMessageKey(ChatMessages[index].Message))) ChatMessages.RemoveAt(index);
+
+        // The store orders by immutable send time and sequence. Existing rows keep their
+        // relative order, including when a late delivery is inserted into the history.
+        var supportsProgress = store.GetPeerCapabilities(peerId).Contains(NodeDefaults.ChatProgressCapability);
+        for (var index = 0; index < messages.Count; index++)
+        {
+            var message = messages[index];
+            var row = new ChatMessageRow(message, store.GetCachedChatProgress(peerId, message.MessageId), supportsProgress);
+            if (index == ChatMessages.Count) ChatMessages.Add(row);
+            else if (ChatMessageKey(ChatMessages[index].Message) != ChatMessageKey(message)) ChatMessages.Insert(index, row);
+            else if (ChatMessages[index] != row) ChatMessages[index] = row;
+        }
+
         if (IsChatForeground)
         {
             store.MarkChatRead(peerId);
             RefreshChatConversations();
         }
-        if (ChatMessages.Count > 0) ChatMessageList.ScrollIntoView(ChatMessages[^1]);
+        if (ChatMessages.Count > 0 && (changedConversation || wasAtEnd &&
+            (previousLast is null || ChatMessageKey(previousLast) != ChatMessageKey(ChatMessages[^1].Message))))
+            ChatMessageList.ScrollIntoView(ChatMessages[^1]);
         RefreshChatHeader();
+    }
+
+    private static (string Id, bool Outgoing) ChatMessageKey(ChatMessage message) => (message.MessageId, message.Outgoing);
+
+    private static ScrollViewer? FindChatScrollViewer(DependencyObject parent)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is ScrollViewer viewer) return viewer;
+            if (FindChatScrollViewer(child) is { } nested) return nested;
+        }
+        return null;
     }
 
     private void RefreshChatHeader()
@@ -429,4 +470,6 @@ public sealed record ChatMessageRow(ChatMessage Message, ChatProgressReceipt? Pr
     public Visibility CancelVisibility => Message.Outgoing && Message.State != "Canceled" && (Message.State == "Queued" || Message.Kind == "PrivateResource") ? Visibility.Visible : Visibility.Collapsed;
     public Visibility RetryVisibility => Message.Outgoing && Message.State == "Failed" ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DownloadVisibility => !Message.Outgoing && Message.Kind is "Resource" or "PrivateResource" ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility OpenLocalVisibility => Message.Outgoing && Message.State != "Canceled" && Message.ResourceId is not null &&
+        Message.Kind is "Resource" or "PrivateResource" ? Visibility.Visible : Visibility.Collapsed;
 }

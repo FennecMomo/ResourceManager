@@ -52,7 +52,7 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
             SaveAndReport(job, progress);
             return job;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             job = job with { Status = "已暂停", Error = null };
             SaveAndReport(job, progress);

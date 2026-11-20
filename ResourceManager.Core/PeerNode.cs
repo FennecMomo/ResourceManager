@@ -319,7 +319,8 @@ public sealed class PeerNode : IAsyncDisposable
 public sealed partial class PeerClient(NodeStore store, bool supportsReminders = false, bool supportsChat = false) : IDisposable, IResourceClient
 {
     private readonly HttpClient http = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromSeconds(8) };
-    private readonly HttpClient updateHttp = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromMinutes(2) };
+    // A publisher may need to scan a large directory or prepare a file before responding.
+    private readonly HttpClient resourceHttp = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromMinutes(2) };
     private readonly HttpClient gitHttp = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromMinutes(30) };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -449,7 +450,7 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
             if (!(hello.Capabilities ?? []).Contains("resource-access-v1"))
                 return (await GetResourcesAsync(peer, cancellationToken).ConfigureAwait(false)).FirstOrDefault(r => r.Id == resourceId);
             using var publicRequest = ResourceRequest(peer, resourceId, "");
-            using var publicResponse = await http.SendAsync(publicRequest, cancellationToken).ConfigureAwait(false);
+            using var publicResponse = await resourceHttp.SendAsync(publicRequest, cancellationToken).ConfigureAwait(false);
             if (publicResponse.StatusCode == HttpStatusCode.NotFound) return null;
             if (publicResponse.StatusCode == HttpStatusCode.Forbidden) throw new UnauthorizedAccessException("无权访问此资源。");
             publicResponse.EnsureSuccessStatusCode();
@@ -457,7 +458,7 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
         }
         await ProbeAsync(peer, cancellationToken).ConfigureAwait(false);
         using var request = ResourceRequest(peer, resourceId, "");
-        using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await resourceHttp.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<RemoteResource>(Json, cancellationToken).ConfigureAwait(false);
@@ -544,7 +545,7 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
         CancellationToken cancellationToken = default)
     {
         await ProbeAsync(peer, cancellationToken).ConfigureAwait(false);
-        using var response = await updateHttp.GetAsync(Route(peer, "updates/latest"), cancellationToken).ConfigureAwait(false);
+        using var response = await resourceHttp.GetAsync(Route(peer, "updates/latest"), cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<SharedUpdatePackage>(Json, cancellationToken)
@@ -621,28 +622,28 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
     {
         await ProbeAsync(peer, cancellationToken).ConfigureAwait(false);
         using var request = ResourceRequest(peer, resourceId, "/tree");
-        using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await resourceHttp.SendAsync(request, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<List<RemoteFile>>(Json, cancellationToken).ConfigureAwait(false) ?? [];
     }
 
-    public Task<HttpResponseMessage> OpenFileAsync(PeerInfo peer, string resourceId, string relativePath,
+    public async Task<HttpResponseMessage> OpenFileAsync(PeerInfo peer, string resourceId, string relativePath,
         long offset, string? etag, CancellationToken cancellationToken = default)
     {
-        var request = ResourceRequest(peer, resourceId, $"/content?path={Uri.EscapeDataString(relativePath)}");
+        using var request = ResourceRequest(peer, resourceId, $"/content?path={Uri.EscapeDataString(relativePath)}");
         if (offset > 0)
         {
             request.Headers.Range = new RangeHeaderValue(offset, null);
             if (EntityTagHeaderValue.TryParse(etag, out var tag))
                 request.Headers.IfRange = new RangeConditionHeaderValue(tag);
         }
-        return http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        return await resourceHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
     }
 
     public void Dispose()
     {
         http.Dispose();
-        updateHttp.Dispose();
+        resourceHttp.Dispose();
         gitHttp.Dispose();
     }
 }

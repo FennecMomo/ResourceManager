@@ -12,14 +12,15 @@ namespace ResourceManager.App;
 
 public sealed class ChatImageView : Border
 {
-    public static readonly DependencyProperty MessageProperty = DependencyProperty.Register(nameof(Message), typeof(ChatMessage), typeof(ChatImageView), new PropertyMetadata(null, Changed));
-    public static readonly DependencyProperty ImageLoaderProperty = DependencyProperty.Register(nameof(ImageLoader), typeof(Func<ChatMessage, CancellationToken, Task<BitmapSource>>), typeof(ChatImageView), new PropertyMetadata(null, Changed));
+    public static readonly DependencyProperty MessageProperty = DependencyProperty.Register(nameof(Message), typeof(ChatMessage), typeof(ChatImageView), new PropertyMetadata(null, MessageChanged));
+    public static readonly DependencyProperty ImageLoaderProperty = DependencyProperty.Register(nameof(ImageLoader), typeof(Func<ChatMessage, CancellationToken, Task<BitmapSource>>), typeof(ChatImageView), new PropertyMetadata(null, LoaderChanged));
     public static readonly DependencyProperty CopyImageProperty = DependencyProperty.Register(nameof(CopyImage), typeof(Func<ChatMessage, CancellationToken, Task>), typeof(ChatImageView));
     public static readonly DependencyProperty SaveImageAsProperty = DependencyProperty.Register(nameof(SaveImageAs), typeof(Func<ChatMessage, CancellationToken, Task>), typeof(ChatImageView));
     private readonly Image image = new() { Stretch = Stretch.Uniform, MaxHeight = 250, MaxWidth = 380 };
     private readonly TextBlock status = new() { Text = "图片待加载", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12), HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private CancellationTokenSource? current;
     private DispatcherOperation? scheduled;
+    private Func<ChatMessage, CancellationToken, Task<BitmapSource>>? loadedWith;
     private long generation;
 
     public ChatImageView()
@@ -44,18 +45,37 @@ public sealed class ChatImageView : Border
     internal BitmapSource? LoadedImage => image.Source as BitmapSource;
     internal string StatusText => status.Text;
 
-    private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs args)
+    private static void MessageChanged(DependencyObject owner, DependencyPropertyChangedEventArgs args)
     {
-        var view = (ChatImageView)owner; view.Cancel(); view.image.Source = null;
-        view.Placeholder("图片待加载");
+        var view = (ChatImageView)owner;
+        view.ResetImage();
         view.ToolTip = view.Message?.ResourceName ?? "聊天图片";
         System.Windows.Automation.AutomationProperties.SetName(view, view.ToolTip.ToString());
         if (view.IsLoaded) view.Schedule();
     }
 
+    private static void LoaderChanged(DependencyObject owner, DependencyPropertyChangedEventArgs args)
+    {
+        var view = (ChatImageView)owner;
+        view.Cancel();
+        // Switching tabs detaches the Window binding. Keep the decoded bitmap for the
+        // same message when its original loader is bound again on reattachment.
+        if (args.NewValue is null) return;
+        if (view.HasImage && !Equals(view.loadedWith, args.NewValue)) view.ResetImage();
+        if (view.IsLoaded) view.Schedule();
+    }
+
+    private void ResetImage()
+    {
+        Cancel();
+        image.Source = null;
+        loadedWith = null;
+        Placeholder("图片待加载");
+    }
+
     private void Schedule()
     {
-        if (scheduled?.Status == DispatcherOperationStatus.Pending) return;
+        if (HasImage || ImageLoader is null || scheduled?.Status == DispatcherOperationStatus.Pending) return;
         scheduled = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { scheduled = null; if (IsLoaded) _ = LoadAsync(); }));
     }
 
@@ -66,7 +86,7 @@ public sealed class ChatImageView : Border
             return LoadingTask = Task.CompletedTask;
         var cancellation = current = new CancellationTokenSource();
         var epoch = generation;
-        image.Source = null; Placeholder("正在加载图片…");
+        image.Source = null; loadedWith = null; Placeholder("正在加载图片…");
         return LoadingTask = RunAsync();
         async Task RunAsync()
         {
@@ -74,7 +94,7 @@ public sealed class ChatImageView : Border
             {
                 var loaded = await loader(message, cancellation.Token);
                 if (generation != epoch || cancellation.IsCancellationRequested) return;
-                image.Source = loaded; status.Visibility = Visibility.Collapsed;
+                image.Source = loaded; loadedWith = loader; status.Visibility = Visibility.Collapsed;
             }
             catch (OperationCanceledException) { }
             catch (Exception) { if (generation == epoch && !cancellation.IsCancellationRequested) Placeholder("图片暂时无法预览\n右键可另存为"); }

@@ -2,6 +2,10 @@ using System.Net;
 using System.Net.Sockets;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 using ResourceManager.Core;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -273,6 +277,54 @@ public sealed class PeerIntegrationTests
         Assert.Equal(bytes, File.ReadAllBytes(job.TargetPath));
         Assert.False(File.Exists(job.TargetPath + ".rm-part"));
         Assert.Equal("已完成", a.GetDownload(job.Id)?.Status);
+    }
+
+    [Fact]
+    public async Task DirectoryDownload_ResumesAfterSlowPublisherEnumeratesFiles()
+    {
+        using var space = new TestSpace();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var receiver = new NodeStore(space.PathFor("receiver"));
+        var bytes = "directory file contents"u8.ToArray();
+        var modified = DateTimeOffset.UtcNow;
+        var folder = new RemoteResource("folder", "shared", ResourceKind.Folder, PublishMode.Reference,
+            bytes.Length, modified, true);
+        var etag = new EntityTagHeaderValue("\"file-v1\"");
+        string? requestedRange = null;
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var publisher = builder.Build();
+        publisher.MapGet("/api/v1/health", () => Results.Ok(new PeerHello("publisher", "Publisher", 1, null, ["resource-access-v1"])));
+        publisher.MapGet("/api/v1/resources/folder", () => Results.Ok(folder));
+        publisher.MapGet("/api/v1/resources/folder/tree", async (CancellationToken token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(9), token);
+            return Results.Ok(new[] { new RemoteFile("nested/file.txt", bytes.Length, modified) });
+        });
+        publisher.MapGet("/api/v1/resources/folder/content", (HttpContext context) =>
+        {
+            requestedRange = context.Request.Headers.Range.ToString();
+            return Results.File(bytes, lastModified: modified, entityTag: etag, enableRangeProcessing: true);
+        });
+        await publisher.StartAsync(deadline.Token);
+
+        var peer = new PeerInfo("publisher", "127.0.0.1", new Uri(publisher.Urls.Single()).Port, "Publisher", null, null);
+        receiver.UpsertPeer(peer);
+        using var client = new PeerClient(receiver);
+        var downloads = new DownloadManager(receiver, client);
+        var job = downloads.CreateJob(peer, folder, space.PathFor("output"));
+        var target = Path.Combine(job.TargetPath, "nested", "file.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        await File.WriteAllBytesAsync(target + ".rm-part", bytes[..4], deadline.Token);
+        await File.WriteAllTextAsync(target + ".rm-etag", etag.ToString(), deadline.Token);
+
+        var completed = await downloads.RunAsync(job.Id, cancellationToken: deadline.Token);
+
+        Assert.Equal("bytes=4-", requestedRange);
+        Assert.Equal("已完成", completed.Status);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(target, deadline.Token));
+        Assert.False(File.Exists(target + ".rm-part"));
     }
 
     [Fact]

@@ -39,10 +39,20 @@
         </Style>
     </Window.Resources>
     <Grid Margin="26,24">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBlock Text="选择分享方式" FontSize="20" FontWeight="SemiBold" Foreground="#1B2B43"/>
         <TextBlock x:Name="ResourceNameText" Grid.Row="1" FontSize="12" Foreground="#708099" TextTrimming="CharacterEllipsis" Margin="0,5,0,20"/>
-        <StackPanel Grid.Row="2">
+        <StackPanel x:Name="RecipientPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,14">
+            <Label Content="收件设备" Target="{Binding ElementName=RecipientBox}" Padding="0,0,0,5"/>
+            <ComboBox x:Name="RecipientBox" MinHeight="28" SelectionChanged="RecipientBox_SelectionChanged">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock><Run Text="{Binding Name, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Status, Mode=OneWay}"/></TextBlock>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+        <StackPanel Grid.Row="3">
             <RadioButton x:Name="ReferenceOption" GroupName="PublishMode" IsChecked="True" Style="{StaticResource Choice}">
                 <StackPanel><TextBlock Text="引用原位置" FontSize="14" FontWeight="SemiBold" Foreground="#1B2B43"/><TextBlock Text="内容保持在原来的位置，修改后共享内容也会更新。" FontSize="12" Foreground="#708099" Margin="0,5,0,0"/></StackPanel>
             </RadioButton>
@@ -50,9 +60,9 @@
                 <StackPanel><TextBlock Text="保存一份副本" FontSize="14" FontWeight="SemiBold" Foreground="#1B2B43"/><TextBlock Text="复制到软件管理目录，原文件移走后副本仍可共享。" FontSize="12" Foreground="#708099" Margin="0,5,0,0"/></StackPanel>
             </RadioButton>
         </StackPanel>
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button Content="取消" IsCancel="True" Style="{StaticResource DialogButton}" Background="#EDF2F8" Foreground="#1B2B43" Margin="0,0,8,0"/>
-            <Button Content="确认发布" IsDefault="True" Click="Confirm_Click" Style="{StaticResource DialogButton}"/>
+            <Button x:Name="ConfirmButton" Content="确认发布" IsDefault="True" Click="Confirm_Click" Style="{StaticResource DialogButton}"/>
         </StackPanel>
     </Grid>
 </Window>

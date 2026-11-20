@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +8,37 @@ namespace ResourceManager.App;
 
 public partial class MainWindow
 {
+    private void ChatOpenLocal_Click(object sender, RoutedEventArgs e)
+    {
+        if (exiting || (sender as FrameworkElement)?.DataContext is not ChatMessageRow row ||
+            row.OpenLocalVisibility != Visibility.Visible) return;
+        try
+        {
+            var path = ResolveOutgoingChatResourcePath(store, row.Message);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) { ShowError("打开本机资源失败", ex); }
+    }
+
+    private static string ResolveOutgoingChatResourcePath(NodeStore store, ChatMessage message)
+    {
+        var saved = store.GetChatMessage(message.PeerId, message.MessageId, outgoing: true);
+        if (!message.Outgoing || saved?.ResourceId is not { } id || saved.State == "Canceled" ||
+            saved.Kind != message.Kind || id != message.ResourceId)
+            throw new FileNotFoundException("这条资源消息已取消或清除。");
+
+        var resource = saved.Kind switch
+        {
+            "PrivateResource" => store.GetResources(saved.PeerId).FirstOrDefault(resource => resource.Id == id),
+            "Resource" => store.GetResource(id),
+            _ => null
+        };
+        if (resource is null || !Path.IsPathFullyQualified(resource.SourcePath) ||
+            !(resource.Kind == ResourceKind.Folder ? Directory.Exists(resource.SourcePath) : File.Exists(resource.SourcePath)))
+            throw new FileNotFoundException("本机文件或目录已移动、删除，或资源已撤销。");
+        return resource.SourcePath;
+    }
+
     private bool CanSendPrivateFiles(string? peerId) => !exiting && !preparingChatResource &&
         peerId is not null && store.GetPeer(peerId) is not null &&
         store.GetPeerCapabilities(peerId).Contains(NodeDefaults.PrivateResourceCapability, StringComparer.Ordinal);

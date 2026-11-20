@@ -28,7 +28,8 @@ public partial class MainWindow
 
     private void ReadVisibleChat()
     {
-        if (exiting || openingChatNotification || !IsChatForeground || SelectedChatPeerId is null) return;
+        if (exiting || openingChatNotification || !IsChatForeground ||
+            ChatConversationList.SelectedItem is not ChatConversationRow { Unread: > 0 }) return;
         RefreshChatTimeline();
     }
 

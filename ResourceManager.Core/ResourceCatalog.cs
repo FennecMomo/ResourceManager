@@ -97,8 +97,12 @@ public sealed class ResourceCatalog(NodeStore store)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var resource = (privatePeer is null ? store.GetResource(resourceId) : store.GetPrivateResource(resourceId, privatePeer)) ?? throw new FileNotFoundException("资源已撤销。");
-        if (!Describe(resource, cancellationToken).Available) throw new FileNotFoundException("资源原文件不可用。");
-        return EnumerateFiles(resource, cancellationToken).ToList();
+        if (IsGitMetadataPath(resource.SourcePath) ||
+            (resource.Kind == ResourceKind.File ? !File.Exists(resource.SourcePath) : !Directory.Exists(resource.SourcePath)))
+            throw new FileNotFoundException("资源原文件不可用。");
+        try { return EnumerateFiles(resource, cancellationToken).ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new FileNotFoundException("资源原文件不可用。", ex); }
     }
 
     private static IEnumerable<RemoteFile> EnumerateFiles(LocalResource resource, CancellationToken cancellationToken = default)

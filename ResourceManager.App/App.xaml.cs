@@ -70,10 +70,17 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        var explorerAction = ExplorerFileAction.Parse(arguments);
+
         singleInstance = new SingleInstanceCoordinator();
         if (!singleInstance.IsPrimary)
         {
-            if (!background && !arguments.Contains("--startup", StringComparer.OrdinalIgnoreCase))
+            if (explorerAction is not null)
+            {
+                if (!await SingleInstanceCoordinator.ForwardExplorerActionAsync(explorerAction))
+                    System.Windows.MessageBox.Show("无法把文件交给正在运行的 ResourceManager，请稍后重试。", "ResourceManager");
+            }
+            else if (!background && !arguments.Contains("--startup", StringComparer.OrdinalIgnoreCase))
                 await SingleInstanceCoordinator.ActivatePrimaryAsync();
             Shutdown();
             return;
@@ -99,10 +106,17 @@ public partial class App : System.Windows.Application
         var storage = StorageBootstrap.Locations.Read()!;
         StorageBootstrap.Locations.Save(storage with { Initialized = true });
         MainWindow = window;
-        singleInstance.StartListening(() => Dispatcher.BeginInvoke(window.ShowWindow));
+        singleInstance.StartListening(() => Dispatcher.BeginInvoke(window.ShowWindow),
+            action => Dispatcher.BeginInvoke(() => _ = window.HandleExplorerFileActionAsync(action)));
         localControl = new LocalControlServer(window.HandleLocalControlAsync);
         localAiBridge = new LocalAiBridge(window.HandleAiBridgeAsync);
+        try { ExplorerFileActions.RegisterInstalledClient(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            AppLog.Write("无法注册 Windows 文件右键菜单", ex);
+        }
         window.Show();
+        if (explorerAction is not null) await window.HandleExplorerFileActionAsync(explorerAction);
     }
 
     protected override void OnExit(ExitEventArgs e)

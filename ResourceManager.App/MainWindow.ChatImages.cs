@@ -8,10 +8,12 @@ namespace ResourceManager.App;
 public partial class MainWindow
 {
     private ChatImageService? chatImages;
+    private Func<ChatMessage, CancellationToken, Task<BitmapSource>>? chatImageLoader;
     internal ChatImageService? ChatImagesOverride { get; set; }
     internal Action<BitmapSource>? ChatImageClipboardOverride { get; set; }
     private ChatImageService ChatImages => ChatImagesOverride ?? (chatImages ??= new ChatImageService(store, client));
-    public Func<ChatMessage, CancellationToken, Task<BitmapSource>> ChatImageLoader => (message, token) => ChatImages.LoadThumbnailAsync(message, token);
+    public Func<ChatMessage, CancellationToken, Task<BitmapSource>> ChatImageLoader =>
+        chatImageLoader ??= (message, token) => ChatImages.LoadThumbnailAsync(message, token);
     public Func<ChatMessage, CancellationToken, Task> ChatImageCopy => CopyChatImageAsync;
     public Func<ChatMessage, CancellationToken, Task> ChatImageSaveAs => SaveChatImageAsAsync;
 

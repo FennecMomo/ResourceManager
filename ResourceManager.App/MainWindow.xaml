@@ -665,6 +665,7 @@
                                                         <StackPanel Orientation="Horizontal">
                                                             <Button Content="{Binding CancelLabel}" Click="ChatCancel_Click" Style="{StaticResource QuietButton}" Height="26" Padding="7,0" Visibility="{Binding CancelVisibility}" Margin="0,6,7,0"/>
                                                             <Button Content="重试" Click="ChatRetry_Click" Style="{StaticResource QuietButton}" Height="26" Padding="7,0" Visibility="{Binding RetryVisibility}" Margin="0,6,7,0"/>
+                                                            <Button Content="打开本机资源" Click="ChatOpenLocal_Click" Style="{StaticResource QuietButton}" Height="26" Padding="7,0" Visibility="{Binding OpenLocalVisibility}" Margin="0,6,0,0"/>
                                                             <Button Content="另存为…" Tag="SaveAs" Click="ChatDownload_Click" Style="{StaticResource QuietButton}" Height="26" Padding="7,0" Visibility="{Binding RegularDownloadVisibility}" Margin="0,6,7,0"/>
                                                             <Button Content="下载资源" Click="ChatDownload_Click" Style="{StaticResource QuietButton}" Height="26" Padding="7,0" Visibility="{Binding RegularDownloadVisibility}" Margin="0,6,0,0"/>
                                                         </StackPanel>
