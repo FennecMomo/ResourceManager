@@ -185,10 +185,10 @@
         </Style>
         <Style x:Key="CardItem" TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Margin" Value="0,0,0,8"/>
-            <Setter Property="Padding" Value="12"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Padding" Value="12,13"/>
             <Setter Property="Background" Value="White"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -316,7 +316,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="ShellRoot">
         <Grid.ColumnDefinitions><ColumnDefinition Width="224"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
             <Grid Margin="18,24,18,22">
@@ -336,7 +336,11 @@
                         <Border x:Name="ChatUnreadBadge" Background="#E13745" CornerRadius="9" Padding="6,1" Margin="10,0,0,0" Visibility="Collapsed"><TextBlock x:Name="ChatUnreadText" Foreground="White" FontSize="11" FontWeight="SemiBold"/></Border>
                     </StackPanel></ListBoxItem>
                     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="收藏"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="下载"/></StackPanel></ListBoxItem>
+                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock x:Name="DownloadAnchor" Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="下载"/>
+                        <Border x:Name="DownloadBadge" Background="{StaticResource Accent}" CornerRadius="10" Padding="7,2" Margin="10,0,0,0" Visibility="Collapsed">
+                            <TextBlock x:Name="DownloadBadgeText" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        </Border>
+                    </StackPanel></ListBoxItem>
                     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE939;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="反馈"/></StackPanel></ListBoxItem>
                     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="设置"/></StackPanel></ListBoxItem>
                     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE968;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="服务器"/></StackPanel></ListBoxItem>
@@ -398,9 +402,9 @@
         </Border>
 
         <Grid Grid.Column="1">
-            <Grid.RowDefinitions><RowDefinition Height="92"/><RowDefinition Height="*"/><RowDefinition Height="46"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
             <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                <Grid Margin="28,0">
+                <Grid Margin="24,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="PageTitleText" Text="设备" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
@@ -421,15 +425,15 @@
 
             <TabControl x:Name="Tabs" Grid.Row="1" SelectedIndex="0" SelectionChanged="Tabs_SelectionChanged">
                 <TabItem Header="设备">
-                    <Grid Margin="28,23,28,22">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="320"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid Margin="24,20">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MinWidth="278" MaxWidth="350"/><ColumnDefinition Width="20"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
                             <Border Grid.Column="0" Style="{StaticResource Card}">
                                 <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid Margin="0,0,0,15"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <StackPanel><TextBlock Text="已连接的设备" Style="{StaticResource CardHeading}"/><TextBlock Text="选择设备查看资源" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                                        <TextBlock Text="已连接的设备" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button x:Name="PeerNoteButton" Content="备注" Click="EditPeerNote_Click" Style="{StaticResource QuietButton}" IsEnabled="False" Margin="0,0,2,0"/>
-                                            <Button x:Name="RefreshPeersButton" Content="刷新" Click="RefreshPeers_Click" Style="{StaticResource QuietButton}"/>
+                                            <Button x:Name="PeerNoteButton" Content="备注" Click="EditPeerNote_Click" Padding="8,0" Style="{StaticResource QuietButton}" IsEnabled="False" Margin="0,0,2,0"/>
+                                            <Button x:Name="RefreshPeersButton" Content="刷新" Click="RefreshPeers_Click" Padding="8,0" Style="{StaticResource QuietButton}"/>
                                         </StackPanel>
                                     </Grid>
                                     <Grid Grid.Row="1">
@@ -450,28 +454,37 @@
                             </Border>
                             <Border Grid.Column="2" Style="{StaticResource Card}">
                                 <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                    <StackPanel Margin="0,0,0,15"><TextBlock x:Name="PeerHeading" Text="选择一台设备" Style="{StaticResource CardHeading}"/><TextBlock Text="可下载的资源会直接从对方电脑传输" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                                    <TextBlock x:Name="PeerHeading" Text="选择一台设备" Style="{StaticResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,6,0,18"/>
                                     <Grid Grid.Row="1">
                                         <TreeView x:Name="RemoteGrid" ItemsSource="{Binding RemoteResourceTree}" SelectedItemChanged="RemoteTree_SelectionChanged" BorderThickness="0" Background="Transparent">
-                                            <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel><TextBlock Text="{Binding RemoteDescription}" Foreground="{StaticResource Muted}" FontSize="11" Margin="25,3,0,0" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
-                                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="4,6"/></Style></TreeView.ItemContainerStyle>
-                                        </TreeView>                                        <TextBlock x:Name="PeerEmptyText" Text="从左侧选择一台设备，查看对方的资源。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel><TextBlock Text="{Binding RemoteDescription}" Foreground="{StaticResource Muted}" FontSize="12" Margin="25,6,0,0" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
+                                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
+                                        </TreeView>
+                                        <TextBlock x:Name="PeerEmptyText" Text="从左侧选择一台设备，查看对方的资源。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding RemoteResources.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                                         </TextBlock>
                                     </Grid>
-                                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
-                                        <Button Content="另存为…" Tag="SaveAs" Click="DownloadRemote_Click" IsEnabled="{Binding IsEnabled, ElementName=RemoteDownloadButton}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
-                                        <Button x:Name="RemoteDownloadButton" Content="下载资源" Click="DownloadRemote_Click" IsEnabled="False" Margin="0,0,8,0"/>
-                                        <Button x:Name="RemoteFavoriteButton" Content="加入收藏" Click="Favorite_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
-                                    </StackPanel>
+                                    <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" x:Name="RemoteFavoriteButton" Content="加入收藏" Click="Favorite_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button Content="另存为…" Tag="SaveAs" Click="DownloadRemote_Click" IsEnabled="{Binding IsEnabled, ElementName=RemoteDownloadButton}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                                                <Button x:Name="RemoteDownloadButton" Content="下载资源" Click="DownloadRemote_Click" IsEnabled="False"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+
+
+
+
                                 </Grid>
                             </Border>
                     </Grid>
                 </TabItem>
 
                 <TabItem Header="我的发布">
-                    <Grid Margin="28,23,28,22"><Grid.ColumnDefinitions><ColumnDefinition Width="280" MinWidth="200"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource Card}" Padding="13"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid Margin="24,20"><Grid.ColumnDefinitions><ColumnDefinition Width="32*" MinWidth="254" MaxWidth="340"/><ColumnDefinition Width="20"/><ColumnDefinition Width="68*"/></Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Card}" Padding="18"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="资源树" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
@@ -481,12 +494,12 @@
                             </Grid>
                             <TreeView x:Name="LocalGrid" Grid.Row="1" ItemsSource="{Binding LocalResourceTree}" SelectedItemChanged="LocalTree_SelectionChanged" TreeViewItem.Expanded="LocalTree_Expanded" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                                 <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
-                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="4,7"/></Style></TreeView.ItemContainerStyle>
+                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
                             </TreeView>
                         </Grid></Border>
                         <Border Grid.Column="2" Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="14"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="文件信息" Style="{StaticResource PageHeading}" VerticalAlignment="Center"/>
+                                <TextBlock Text="发布详情" Style="{StaticResource PageHeading}" VerticalAlignment="Center"/>
                                 <Button x:Name="PublishButton" Grid.Column="1" Content="发布 ▾" Click="Publish_Click">
                                     <Button.ContextMenu>
                                         <ContextMenu>
@@ -501,11 +514,11 @@
                                 <TextBlock x:Name="LocalDetailInfo" Foreground="{StaticResource Ink}" TextWrapping="Wrap" LineHeight="23"/>
                                 <TextBlock x:Name="LocalDetailPath" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,16"/>
                                 <WrapPanel Margin="0,0,0,16">
-                                    <Button x:Name="GroupPermissionButton" Content="权限设置" Click="GroupPermission_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsEnabled="False"/>
-                                    <Button Content="发布到服务器…" Click="PublishToServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
-                                    <Button x:Name="RenameGroupButton" Content="重命名" Click="RenameGroup_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsEnabled="False"/>
-                                    <Button x:Name="MovePublicationButton" Content="移动到…" Click="MovePublication_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsEnabled="False"/>
-                                    <Button x:Name="DeleteGroupButton" Content="删除分组" Click="DeleteGroup_Click" Style="{StaticResource DangerButton}" Margin="0,0,8,8" IsEnabled="False"/>
+                                    <Button Visibility="Collapsed" x:Name="GroupPermissionButton" Content="权限设置" Click="GroupPermission_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsEnabled="False"/>
+                                    <Button Visibility="Collapsed" x:Name="PublishToServerButton" Content="发布到服务器…" Click="PublishToServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
+                                    <Button Visibility="Collapsed" x:Name="RenameGroupButton" Content="重命名" Click="RenameGroup_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsEnabled="False"/>
+                                    <Button Visibility="Collapsed" x:Name="MovePublicationButton" Content="移动到…" Click="MovePublication_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsEnabled="False"/>
+                                    <Button Visibility="Collapsed" x:Name="DeleteGroupButton" Content="删除分组" Click="DeleteGroup_Click" Style="{StaticResource DangerButton}" Margin="0,0,8,8" IsEnabled="False"/>
                                 </WrapPanel>
                                 <StackPanel x:Name="LocalResourceActions" Visibility="Collapsed">
                                     <TextBlock Text="资源备注（对已连接设备可见）" Style="{StaticResource Caption}"/>
@@ -525,15 +538,20 @@
                     </Grid>
                 </TabItem>
                 <TabItem Header="聊天">
-                    <Grid Margin="28,23,28,22">
+                    <Grid Margin="24,20">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="16"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <Border Style="{StaticResource Card}"><StackPanel>
-                            <TextBlock Text="局域网一对一聊天" Style="{StaticResource PageHeading}"/>
-                            <TextBlock Text="消息直达对方设备；离线消息暂存本机，上线后自动补发。历史只存各自电脑。" Style="{StaticResource Caption}" Margin="0,5,0,0" TextWrapping="Wrap"/>
-                            <TextBlock Text="当前连接没有端到端加密；同一网络中的第三方可能看到聊天内容，请勿发送敏感信息。" Foreground="#B74650" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
-                        </StackPanel></Border>
-                        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition x:Name="ChatConversationsColumn" Width="270"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border x:Name="ChatConversationPanel" Style="{StaticResource Card}" Padding="13"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Border Background="#FFF5E3" CornerRadius="9" Padding="14,9">
+                            <DockPanel>
+                                <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#986019" Margin="0,0,10,0"/>
+                                <TextBlock Text="聊天未使用端到端加密，同一网络内的其他人可能看到消息。请勿发送敏感信息。" Foreground="#81511A" TextWrapping="Wrap"/>
+                            </DockPanel>
+                        </Border>
+
+
+
+
+                        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition x:Name="ChatConversationsColumn" Width="30*" MinWidth="224" MaxWidth="300"/><ColumnDefinition Width="20"/><ColumnDefinition Width="70*"/></Grid.ColumnDefinitions>
+                            <Border x:Name="ChatConversationPanel" Style="{StaticResource Card}" Padding="16"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                 <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="ChatConversationHeading" Text="会话" Style="{StaticResource CardHeading}" Margin="5,1,0,0" VerticalAlignment="Center"/>
                                     <Grid Grid.Column="1">
@@ -551,13 +569,13 @@
                                     </StackPanel></DataTemplate></ListBox.ItemTemplate>
                                 </ListBox>
                             </Grid></Border>
-                            <Border x:Name="ChatDropZone" Grid.Column="2" Style="{StaticResource Card}" Padding="16" AllowDrop="True" PreviewDragOver="ChatFiles_DragOver" PreviewDrop="ChatFiles_Drop"><Grid>
+                            <Border x:Name="ChatDropZone" Grid.Column="2" Style="{StaticResource Card}" Padding="18" AllowDrop="True" PreviewDragOver="ChatFiles_DragOver" PreviewDrop="ChatFiles_Drop"><Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="*"/><RowDefinition Height="12"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <StackPanel><TextBlock x:Name="ChatPeerTitle" Text="选择一个设备开始聊天" Style="{StaticResource CardHeading}"/>
-                                        <TextBlock x:Name="ChatPeerHint" Text="只对支持 0.3.7 聊天的设备开放" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
-                                    <Button x:Name="ChatMuteButton" Grid.Column="1" Content="静音 1 小时" Click="ChatMute_Click" Style="{StaticResource SecondaryButton}" Height="32" Margin="0,0,8,0" IsEnabled="False"/>
-                                    <Button x:Name="ChatClearButton" Grid.Column="2" Content="清空本机记录" Click="ChatClear_Click" Style="{StaticResource DangerButton}" Height="32" IsEnabled="False"/>
+                                    <StackPanel><TextBlock x:Name="ChatPeerTitle" Text="选择一个设备开始聊天" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Style="{StaticResource CardHeading}"/>
+                                        <TextBlock x:Name="ChatPeerHint" Text="只对支持 0.3.7 聊天的设备开放" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel>
+                                    <Button x:Name="ChatMuteButton" Grid.Column="1" Content="静音 1 小时" Click="ChatMute_Click" Style="{StaticResource SecondaryButton}" Height="34" Padding="10,0" Margin="0,0,8,0" IsEnabled="False"/>
+                                    <Button x:Name="ChatClearButton" Grid.Column="2" Content="清空本机记录" Click="ChatClear_Click" Style="{StaticResource DangerButton}" Height="34" Padding="10,0" IsEnabled="False"/>
                                 </Grid>
                                 <ListBox x:Name="ChatMessageList" Grid.Row="2" ItemsSource="{Binding ChatMessages}"
                                          Background="#F3F5F7" BorderThickness="0" Padding="10"
@@ -617,7 +635,7 @@
                                     </StackPanel>
                                     <TextBox x:Name="ChatInput" Style="{StaticResource ChatComposerStyle}" MinLines="1" MaxLines="5" MaxLength="2000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Top" Padding="11,8" PreviewKeyDown="ChatInput_PreviewKeyDown" AutomationProperties.Name="聊天消息"/>
                                     <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock Text="Enter 发送 · Shift+Enter 换行 · Ctrl+V 粘贴图片 · 可拖入文件" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Enter 发送 · Shift+Enter 换行" ToolTip="Ctrl+V 粘贴图片，也可直接拖入文件" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                         <Button x:Name="ChatResourceButton" Grid.Column="1" Content="发送资源" Click="ChatResource_Click" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsEnabled="False"/>
                                         <Button x:Name="ChatSendButton" Grid.Column="2" Content="发送" Click="ChatSend_Click" Margin="8,0,0,0" IsEnabled="False"/>
                                     </Grid>
@@ -628,43 +646,89 @@
                 </TabItem>
 
                 <TabItem Header="收藏">
-                    <Grid Margin="28,23,28,22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="18"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="常用资源，随时找得到" Style="{StaticResource PageHeading}"/><TextBlock Text="收藏保存资源入口。对方离线时入口仍在，重新上线后即可恢复使用。" Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel></Border>
-                        <Border Grid.Row="2" Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <Grid Margin="0,0,0,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="我的收藏" Style="{StaticResource CardHeading}"/><TextBlock Text="在线、离线和已撤销状态会自动更新" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel><Button x:Name="FavoriteCheckButton" Grid.Column="1" Content="检查状态" Click="Refresh_Click" Style="{StaticResource SecondaryButton}"/></Grid>
-                            <Grid Grid.Row="1"><ListBox x:Name="FavoritesGrid" ItemsSource="{Binding Favorites}" SelectionChanged="FavoritesGrid_SelectionChanged"><ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#E8A640" VerticalAlignment="Center"/><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" Style="{StaticResource ItemTitle}"/><TextBlock Style="{StaticResource Meta}" Margin="0,5,0,0"><Run Text="来自 "/><Run Text="{Binding PeerName}"/><Run Text="  ·  "/><Run Text="{Binding Kind}"/></TextBlock><TextBlock Text="{Binding NoteText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding NoteText}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Meta}"><Style.Triggers><DataTrigger Binding="{Binding Note}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></StackPanel><TextBlock Grid.Column="2" Text="{Binding Status}" Style="{StaticResource StatusTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+                    <Grid Margin="24,20">
+                        <Border Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid Margin="0,0,0,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="我的收藏" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/><Button x:Name="FavoriteCheckButton" Grid.Column="1" Content="检查状态" Click="Refresh_Click" Style="{StaticResource SecondaryButton}"/></Grid>
+                            <Grid Grid.Row="1"><ListBox x:Name="FavoritesGrid" ItemsSource="{Binding Favorites}" SelectionChanged="FavoritesGrid_SelectionChanged"><ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Border Width="40" Height="40" CornerRadius="12" Background="#FFF6E2" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock HorizontalAlignment="Center" Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#E8A640" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Style="{StaticResource ItemTitle}"/><TextBlock Style="{StaticResource Meta}" Margin="0,5,0,0"><Run Text="来自 "/><Run Text="{Binding PeerName}"/><Run Text="  ·  "/><Run Text="{Binding Kind}"/></TextBlock><TextBlock Text="{Binding NoteText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding NoteText}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Meta}"><Style.Triggers><DataTrigger Binding="{Binding Note}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></StackPanel><TextBlock Grid.Column="2" Text="{Binding Status}" Style="{StaticResource StatusTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
                                 <TextBlock Text="还没有收藏资源。&#10;浏览设备里的资源，点击“加入收藏”。" TextAlignment="Center" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Favorites.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                             </Grid>
-                            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0"><Button Content="另存为…" Tag="SaveAs" Click="DownloadFavorite_Click" IsEnabled="{Binding IsEnabled, ElementName=FavoriteDownloadButton}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/><Button x:Name="FavoriteDownloadButton" Content="下载资源" Click="DownloadFavorite_Click" IsEnabled="False" Margin="0,0,8,0"/><Button x:Name="RemoveFavoriteButton" Content="取消收藏" Click="RemoveFavorite_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/></StackPanel>
+                            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Left" x:Name="RemoveFavoriteButton" Content="取消收藏" Click="RemoveFavorite_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="另存为…" Tag="SaveAs" Click="DownloadFavorite_Click" IsEnabled="{Binding IsEnabled, ElementName=FavoriteDownloadButton}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                                        <Button x:Name="FavoriteDownloadButton" Content="下载资源" Click="DownloadFavorite_Click" IsEnabled="False"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                         </Grid></Border>
                     </Grid>
                 </TabItem>
 
                 <TabItem Header="下载">
-                    <Grid Margin="28,23,28,22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="18"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="下载到本地，离线也能用" Style="{StaticResource PageHeading}"/><TextBlock Text="传输中断后可继续任务；已完成的文件保存在你选择的位置。" Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel></Border>
-                        <Border Grid.Row="2" Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid Margin="24,20">
+                        <Border Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <TextBlock Text="下载任务" Style="{StaticResource CardHeading}" Margin="0,0,0,16"/>
-                            <Grid Grid.Row="1"><ListBox x:Name="DownloadsGrid" ItemsSource="{Binding Downloads}" SelectionChanged="DownloadsGrid_SelectionChanged"><ListBox.ItemTemplate><DataTemplate><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{StaticResource Accent}" VerticalAlignment="Center"/><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" Style="{StaticResource ItemTitle}"/><TextBlock Style="{StaticResource Meta}" Margin="0,4,0,0"><Run Text="来自 "/><Run Text="{Binding PeerName}"/><Run Text="  ·  "/><Run Text="{Binding Progress}"/></TextBlock><TextBlock Text="{Binding NoteText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding NoteText}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Meta}"><Style.Triggers><DataTrigger Binding="{Binding Note}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></StackPanel><TextBlock Grid.Column="2" Text="{Binding Status}" Style="{StaticResource StatusTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid><StackPanel Grid.Row="1" Margin="38,10,0,0"><ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Height="5" Foreground="{StaticResource Accent}" Background="#E8EDF5" BorderThickness="0"/><TextBlock Text="{Binding Target}" Style="{StaticResource Meta}" Margin="0,7,0,0" ToolTip="{Binding Target}"/><TextBlock Text="{Binding Error}" Foreground="#B74650" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+                            <Grid Grid.Row="1">
+                                <ListBox x:Name="DownloadsGrid" ItemsSource="{Binding Downloads}" SelectionChanged="DownloadsGrid_SelectionChanged">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <Border x:Name="TaskIcon" Background="#EAF2FF" Width="40" Height="40" CornerRadius="12" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                                    <TextBlock x:Name="TaskGlyph" Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                                                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Style="{StaticResource ItemTitle}"/>
+                                                    <TextBlock Style="{StaticResource Meta}" Margin="0,5,0,0" ToolTip="{Binding Target}">
+                                                        <Run Text="{Binding PeerName}"/><Run Text="   ·   "/><Run Text="{Binding Target}"/>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding NoteText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding NoteText}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Meta}"><Style.Triggers><DataTrigger Binding="{Binding Note}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" HorizontalAlignment="Right">
+                                                    <TextBlock Text="{Binding Status}" Style="{StaticResource StatusTextStyle}" HorizontalAlignment="Right"/>
+                                                    <TextBlock Text="{Binding Progress}" Style="{StaticResource Meta}" Margin="0,5,0,0"/>
+                                                </StackPanel>
+                                                <ProgressBar x:Name="TaskBar" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,12,0,0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Height="5" Foreground="{StaticResource Accent}" Background="#E8EDF5" BorderThickness="0"/>
+                                                <TextBlock x:Name="TaskError" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Error}" Foreground="#B74650" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Status}" Value="已完成">
+                                                    <Setter TargetName="TaskIcon" Property="Background" Value="#E3F6EE"/>
+                                                    <Setter TargetName="TaskGlyph" Property="Text" Value="&#xE73E;"/>
+                                                    <Setter TargetName="TaskGlyph" Property="Foreground" Value="#187654"/>
+                                                    <Setter TargetName="TaskBar" Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Error}" Value=""><Setter TargetName="TaskError" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                                 <TextBlock Text="还没有下载任务。&#10;从设备或收藏中选择资源，点击“下载资源”。" TextAlignment="Center" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Downloads.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                             </Grid>
-                            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0"><Button x:Name="ResumeDownloadButton" Content="继续任务" Click="ResumeDownload_Click" IsEnabled="False" Margin="0,0,8,0"/><Button x:Name="OpenDownloadFolderButton" Content="打开保存位置" Click="OpenDownloadFolder_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False" Margin="0,0,8,0"/><Button x:Name="RemoveDownloadButton" Content="移除任务" Click="RemoveDownload_Click" Style="{StaticResource DangerButton}" IsEnabled="False"/></StackPanel>
+                            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Left" x:Name="RemoveDownloadButton" Content="移除任务" Click="RemoveDownload_Click" Style="{StaticResource DangerButton}" IsEnabled="False"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button x:Name="OpenDownloadFolderButton" Content="打开保存位置" Click="OpenDownloadFolder_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False" Margin="0,0,8,0"/>
+                                        <Button x:Name="ResumeDownloadButton" Content="继续任务" Click="ResumeDownload_Click" IsEnabled="False"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                         </Grid></Border>
                     </Grid>
                 </TabItem>
 
                 <TabItem Header="反馈">
-                    <ScrollViewer x:Name="FeedbackScrollViewer" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Margin="28,23,28,22" Width="780" HorizontalAlignment="Left">
+                    <ScrollViewer x:Name="FeedbackScrollViewer" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="24,20" MaxWidth="900">
                             <Border Style="{StaticResource Card}" Margin="0,0,0,18">
                                 <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="提交反馈" Style="{StaticResource PageHeading}"/>
-                                            <TextBlock Text="选择投送目标后填写反馈内容" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
-                                        </StackPanel>
-                                        <ComboBox x:Name="FeedbackTargetBox" Grid.Column="1" Width="280" Margin="18,0,8,0"
+                                        <TextBlock Text="反馈目标" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="FeedbackTargetBox" Grid.Column="1" Width="336" Margin="18,0,8,0"
                                                   DisplayMemberPath="Display" SelectionChanged="FeedbackTargetBox_SelectionChanged"/>
                                         <Button x:Name="FeedbackRefreshTargetsButton" Grid.Column="2" Content="刷新" Style="{StaticResource SecondaryButton}" Click="FeedbackRefreshTargets_Click"/>
                                     </Grid>
@@ -752,19 +816,18 @@
                 </TabItem>
 
                 <TabItem Header="设置">
-                    <Grid Margin="28,23,28,22">
+                    <Grid Margin="24,20">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="14"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <Border Style="{StaticResource Card}" Padding="16,12" MaxWidth="700" HorizontalAlignment="Left" Width="700">
+                        <Border Style="{StaticResource Card}" Padding="16,12" MaxWidth="900">
                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="设置" Style="{StaticResource CardHeading}"/>
-                                    <TextBlock x:Name="SettingsSaveHint" Text="设置已保存" Style="{StaticResource Caption}" Margin="0,3,12,0" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="SettingsSaveHint" Text="设置已保存" Style="{StaticResource ItemTitle}" Margin="0,0,12,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                                 <Button x:Name="SaveSettingsButton" Grid.Column="1" Content="保存设置" Click="SaveSettings_Click" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Width="700" HorizontalAlignment="Left">
+                        <StackPanel MaxWidth="900">
                         <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel>
                             <TextBlock Text="你的资料" Style="{StaticResource PageHeading}"/><TextBlock Text="其他设备连接你时，会看到这里的昵称和头像。" Style="{StaticResource Caption}" Margin="0,5,0,22"/>
                             <TextBlock Text="昵称" Style="{StaticResource Caption}" Margin="0,0,0,6"/><TextBox x:Name="NicknameBox" Margin="0,0,0,20"/>
@@ -830,15 +893,19 @@
                     </Grid>
                 </TabItem>
                 <TabItem Header="服务器">
-                    <Grid Margin="28,23,28,22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <WrapPanel Margin="0,0,0,16">
-                            <Button x:Name="ServerUploadButton" Content="上传…" Click="UploadMenu_Click" Margin="0,0,8,8"/>
-                            <Button Content="上传任务" Click="UploadTasks_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
-                            <Button x:Name="ServerAddButton" Content="添加服务器" Click="AddServer_Click" Margin="0,0,8,8"/>
-                            <Button Content="编辑" Click="EditServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
-                            <Button Content="重新连接" Click="ReconnectServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
-                            <Button Content="移除" Click="RemoveServer_Click" Style="{StaticResource DangerButton}" Margin="0,0,8,8"/>
-                        </WrapPanel>
+                    <Grid Margin="24,20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,18">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ServerUploadButton" Content="上传…" Click="UploadMenu_Click" Margin="0,0,10,0"/>
+                                <Button Content="上传任务" Click="UploadTasks_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="ServerAddButton" Content="添加服务器" Style="{StaticResource SecondaryButton}" Click="AddServer_Click" Margin="0,0,10,0"/>
+                                <Button Content="编辑" Click="EditServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
+                                <Button Content="重新连接" Click="ReconnectServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
+                                <Button Content="移除" Click="RemoveServer_Click" Style="{StaticResource DangerButton}" Margin="0"/>
+                            </StackPanel>
+                        </DockPanel>
                         <Grid x:Name="ServerContentHost" Grid.Row="1">
                             <TextBlock Text="添加服务器的公网 HTTPS 地址，即可加入并查看在线设备。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Servers.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
@@ -852,18 +919,24 @@
                                 </Style></TabControl.ItemContainerStyle>
                                 <TabControl.ContentTemplate><DataTemplate>
                                     <Border Style="{StaticResource Card}" Margin="0,12,0,0"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                                        <StackPanel><TextBlock Text="{Binding Name}" Style="{StaticResource CardHeading}"/><TextBlock Text="{Binding Address}" Style="{StaticResource Caption}" Margin="0,5,0,0"/><TextBlock Text="{Binding VersionDetail}" Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel>
-                                        <TextBlock Grid.Row="1" Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,10,0,14"/>
-                                        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="210"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding VersionDetail}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                            <TextBlock Text="{Binding Name}" Style="{StaticResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                        </DockPanel>
+                                        <DockPanel Grid.Row="1" Margin="0,8,0,18">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="330" Margin="16,0,0,0"/>
+                                            <TextBlock Text="{Binding Address}" Style="{StaticResource Meta}" ToolTip="{Binding Address}"/>
+                                        </DockPanel>
+                                        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="30*" MinWidth="208" MaxWidth="310"/><ColumnDefinition Width="20"/><ColumnDefinition Width="70*"/></Grid.ColumnDefinitions>
                                             <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember, Mode=TwoWay}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                                <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="4,8"><Border Width="30" Height="30" Background="#E8EFFA" CornerRadius="7" HorizontalAlignment="Left" Margin="0,0,0,6"><Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" Foreground="#5576A6" VerticalAlignment="Center" HorizontalAlignment="Center"/><Image Source="{Binding Avatar}" Stretch="UniformToFill"/></Grid></Border><TextBlock Text="{Binding Nickname}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding State}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding ResourceCount, StringFormat=可见资源：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding Version, StringFormat=客户端：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                                                <ListBox.ItemTemplate><DataTemplate><DockPanel><Border Width="30" Height="30" Background="#E8EFFA" CornerRadius="7" VerticalAlignment="Top" Margin="0,0,12,0"><Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" Foreground="#5576A6" VerticalAlignment="Center" HorizontalAlignment="Center"/><Image Source="{Binding Avatar}" Stretch="UniformToFill"/></Grid></Border><StackPanel><TextBlock Text="{Binding Nickname}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding State}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding ResourceCount, StringFormat=可见资源：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding Version, StringFormat=客户端：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></DockPanel></DataTemplate></ListBox.ItemTemplate>
                                             </ListBox>
                                             <Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                                <TreeView ItemsSource="{Binding ResourceTree}" SelectedItemChanged="ServerResource_Selected">
-                                                    <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/></Style></TreeView.ItemContainerStyle>
+                                                <TreeView ItemsSource="{Binding ResourceTree}" SelectedItemChanged="ServerResource_Selected" BorderBrush="{StaticResource Line}" Padding="8">
+                                                    <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
                                                     <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
                                                 </TreeView>
-                                                <TextBlock Grid.Row="1" Text="{Binding ResourceDetail}" TextWrapping="Wrap" Margin="0,12,0,12"/>
+                                                <TextBlock Grid.Row="1" Text="{Binding ResourceDetail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,14,0,16"/>
                                                 <WrapPanel Grid.Row="2" HorizontalAlignment="Right"><Button Content="收藏" Click="ServerFavorite_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="权限" Click="StoredPermissions_Click" IsEnabled="{Binding CanManageStored}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="删除上传" Click="DeleteStored_Click" IsEnabled="{Binding CanManageStored}" Style="{StaticResource DangerButton}" Margin="0,0,8,6"/><Button Content="另存为…" Tag="SaveAs" Click="ServerDownload_Click" IsEnabled="{Binding CanDownload}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="下载" Click="ServerDownload_Click" IsEnabled="{Binding CanDownload}" Margin="0,0,0,6"/></WrapPanel>
                                             </Grid>
                                         </Grid>
@@ -877,8 +950,9 @@
             </TabControl>
 
             <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
-                <TextBlock x:Name="StatusText" Text="正在启动…" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="28,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
+                <TextBlock x:Name="StatusText" Text="正在启动…" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="24,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
             </Border>
         </Grid>
+        <Canvas x:Name="MotionLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
     </Grid>
 </Window>

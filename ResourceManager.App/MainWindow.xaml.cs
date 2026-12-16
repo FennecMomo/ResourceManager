@@ -169,6 +169,7 @@ public partial class MainWindow : Window
         tray.ContextMenuStrip.Items.Add("退出并停止共享", null, (_, _) => Dispatcher.Invoke(async () => await ExitAsync()));
         tray.MouseClick += (_, e) => { if (e.Button == WinForms.MouseButtons.Left) Dispatcher.Invoke(async () => await OpenUnreadChatAsync()); };
         tray.BalloonTipClicked += (_, _) => Dispatcher.Invoke(ShowWindow);
+        badgeTimeout.Tick += HideBadge;
         timer.Tick += async (_, _) => await TimerTickAsync();
         feedbackDraftTimer.Tick += (_, _) =>
         {
@@ -650,6 +651,7 @@ public partial class MainWindow : Window
             ("更新历程", "沿着时间轴回看每个版本的功能新增与变化"),
         };
         var page = pages[Math.Clamp(Tabs.SelectedIndex, 0, pages.Length - 1)];
+        AnimatePageChange(Tabs.SelectedIndex);
         PageTitleText.Text = page.Title;
         PageSubtitleText.Text = page.Subtitle;
     }
@@ -1303,7 +1305,10 @@ public partial class MainWindow : Window
         if (activeDownloads.ContainsKey(id) || removingDownloads.Contains(id)) return;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(downloadCancellation.Token);
         var active = new ActiveDownload(cancellation);
+        active.Progress = Downloads.FirstOrDefault(row => row.Job.Id == id)?.Job;
         activeDownloads.Add(id, active);
+        try { ShowDownloadActivity(); }
+        catch (Exception ex) { AppLog.Write("下载动效不可用", ex); }
         active.Task = StartDownloadAsync(id, cancellation.Token);
         UpdateActions();
     }
@@ -1312,7 +1317,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var progress = new Progress<DownloadJob>(UpdateDownloadProgressSafely);
+            var progress = new Progress<DownloadJob>(job => UpdateDownloadProgressSafely(job, cancellationToken));
             await RunResourceDownloadAsync(id, progress, cancellationToken);
             if (!exiting && !removingDownloads.Contains(id)) SetStatus("下载完成。本地文件在发布者离线时仍可使用。");
         }
@@ -1331,17 +1336,25 @@ public partial class MainWindow : Window
             if (activeDownloads.Remove(id, out var active)) active.Cancellation.Dispose();
             if (!exiting)
             {
-                try { RefreshDownloadsView(); }
+                try
+                {
+                    RefreshDownloadsView();
+                    RefreshDownloadBadge(Downloads.FirstOrDefault(row => row.Job.Id == id)?.Status);
+                }
                 catch (Exception ex) { AppLog.Write("刷新下载列表失败", ex); }
             }
         }
     }
 
-    private void UpdateDownloadProgressSafely(DownloadJob job)
+    private void UpdateDownloadProgressSafely(DownloadJob job, CancellationToken token)
     {
-        if (exiting || removingDownloads.Contains(job.Id)) return;
+        // A queued report can arrive after cancellation, completion or a new resume.
+        if (exiting || removingDownloads.Contains(job.Id) ||
+            !activeDownloads.TryGetValue(job.Id, out var active) || active.Cancellation.Token != token) return;
+        active.Progress = job;
         try
         {
+            RefreshDownloadBadge();
             var index = Downloads.ToList().FindIndex(row => row.Job.Id == job.Id);
             var peerName = index >= 0
                 ? Downloads[index].PeerName
@@ -2173,6 +2186,7 @@ public partial class MainWindow : Window
 
     internal void ShowWindow()
     {
+        trayTransition?.Close();
         ShowInTaskbar = true;
         ShowActivated = true;
         Show();
@@ -2186,7 +2200,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (store.GetSettings().CloseToTray)
         {
-            Hide();
+            HideToTray();
             tray.ShowBalloonTip(1500, "资源管理器仍在运行", "从托盘菜单选择“退出并停止共享”可完全退出。", WinForms.ToolTipIcon.Info);
         }
         else _ = ExitAsync();
@@ -2198,6 +2212,8 @@ public partial class MainWindow : Window
         if (editingServer || changingServer) { SetStatus("请先完成服务器编辑或连接操作，再退出。"); return; }
         if (!await CanExitWithSettingsAsync()) return;
         exiting = true;
+        trayTransition?.Close();
+        badgeTimeout.Stop();
         StopChatImages();
         aiRequestWindow?.Close();
         await aiRequests.DisposeAsync();
@@ -2302,6 +2318,7 @@ internal enum UpdateIndicatorState { Checking, Latest, Available, Downloading, R
 internal sealed class ActiveDownload(CancellationTokenSource cancellation)
 {
     public CancellationTokenSource Cancellation { get; } = cancellation;
+    public DownloadJob? Progress { get; set; }
     public Task Task { get; set; } = Task.CompletedTask;
 }
 

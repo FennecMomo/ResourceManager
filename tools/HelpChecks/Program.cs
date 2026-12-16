@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using ResourceManager.App;
 using ResourceManager.Core;
@@ -113,6 +114,7 @@ internal static class Program
                 }
                 navigation.SelectedIndex = 0;
 
+                CheckPagesAndMotion(main, root, args.Contains("--render-preview"));
                 var help = new HelpWindow();
                 var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI" };
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
@@ -186,6 +188,146 @@ internal static class Program
         return result;
     }
 
+    private static void CheckPagesAndMotion(MainWindow main, FrameworkElement root, bool preview)
+    {
+        ScreenshotGenerator.SeedDemonstrationRows(main);
+        ScreenshotGenerator.SeedChatDemonstration(main);
+        var active = main.Downloads[0].Job;
+        Require(MainWindow.DownloadProgressText([active]) == "40%" &&
+                MainWindow.DownloadProgressText([active, active with { TotalBytes = 6000 }]) == "20%" &&
+                MainWindow.DownloadProgressText([active, null]) == "…", "badge uses total bytes and handles unknown sizes");
+
+        var layout = new Size(1010, 630);
+        foreach (var (page, controls) in new (int, FrameworkElement[])[]
+        {
+            (0, [main.PeerNoteButton, main.RefreshPeersButton, main.RemoteFavoriteButton, main.RemoteDownloadButton]),
+            (1, [main.PublishButton, main.GroupPermissionButton, main.PublishToServerButton]),
+            (2, [main.ChatMuteButton, main.ChatClearButton, main.ChatInput, main.ChatSendButton]),
+            (3, [main.FavoriteCheckButton, main.FavoriteDownloadButton, main.RemoveFavoriteButton]),
+            (5, [main.FeedbackTargetBox]), (6, [main.SaveSettingsButton]), (7, [main.ServerUploadButton, main.ServerAddButton]),
+            (4, [main.RemoveDownloadButton, main.ResumeDownloadButton, main.OpenDownloadFolderButton])
+        })
+        {
+            main.NavList.SelectedIndex = page;
+            root.Measure(layout);
+            root.Arrange(new Rect(layout));
+            root.UpdateLayout();
+            foreach (var control in controls)
+            {
+                var area = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
+                Require(area.Width > 1 && area.Height > 1 && area.Left >= 224 && area.Right <= layout.Width &&
+                    area.Top >= 80 && area.Bottom <= layout.Height - 40, $"page {page} fits {control.Name} at minimum size {area}");
+            }
+            if (preview) SavePreview(root, layout, Path.Combine("dist", "help-checks", $"page-{page}.png"));
+        }
+
+        var list = main.DownloadsGrid;
+        var first = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+        var second = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(1);
+        Require(first.ActualHeight >= second.ActualHeight + 15, "active task reserves a separate row for progress");
+        MainWindow.PlayPageTransition(main.Tabs, true);
+        MainWindow.PlayPageTransition(main.Tabs, false);
+        Require(main.Tabs.RenderTransform is TranslateTransform { HasAnimatedProperties: true } && main.Tabs.HasAnimatedProperties,
+            "rapid page changes replace the current transition");
+        main.Tabs.BeginAnimation(UIElement.OpacityProperty, null);
+        main.Tabs.RenderTransform = Transform.Identity;
+        main.DownloadBadgeText.Text = MainWindow.DownloadProgressText([active]);
+        main.DownloadBadge.Visibility = Visibility.Visible;
+        root.UpdateLayout();
+        var target = main.DownloadAnchor.TranslatePoint(new Point(9, main.DownloadAnchor.ActualHeight / 2), root);
+        var bubble = MainWindow.CreateDownloadBubble(new Point(914, 526), target, out var flight);
+        main.MotionLayer.Children.Add(bubble);
+        root.UpdateLayout();
+        flight.Begin(bubble, true);
+        flight.SeekAlignedToLastTick(bubble, TimeSpan.FromMilliseconds(310), TimeSeekOrigin.BeginTime);
+        root.UpdateLayout();
+        var middlePoint = bubble.TranslatePoint(new Point(22, 22), root);
+        Require(middlePoint.X > target.X && middlePoint.X < 914 && bubble.Opacity == 1, "bubble travels across content");
+        if (preview) SavePreview(root, layout, Path.Combine("dist", "help-checks", "download-flight.png"));
+        flight.SeekAlignedToLastTick(bubble, TimeSpan.FromMilliseconds(620), TimeSeekOrigin.BeginTime);
+        root.UpdateLayout();
+        Require((bubble.TranslatePoint(new Point(22, 22), root) - target).Length < 1 &&
+            bubble.Opacity == 0 && !main.MotionLayer.IsHitTestVisible, "flight reaches sidebar without intercepting input");
+        if (preview) SaveMotionPreview(root, layout, flight, bubble);
+        flight.Remove(bubble);
+        main.MotionLayer.Children.Clear();
+        var frame = TrayTransition.Snapshot(root);
+        var scene = new TrayScene(layout, new Rect(layout), new Point(950, 605), frame);
+        scene.Measure(layout);
+        scene.Arrange(new Rect(layout));
+        scene.UpdateLayout();
+        int CountPixels(double t)
+        {
+            scene.Seek(t);
+            scene.UpdateLayout();
+            var result = new RenderTargetBitmap(1010, 630, 96, 96, PixelFormats.Pbgra32);
+            result.Render(scene);
+            var pixels = new int[1010 * 630];
+            result.CopyPixels(pixels, 1010 * 4, 0);
+            return pixels.Count(pixel => (pixel & 0xff000000) != 0);
+        }
+        var start = CountPixels(0);
+        var middle = CountPixels(.5);
+        if (preview) SavePreview(scene, layout, Path.Combine("dist", "help-checks", "tray-midpoint.png"));
+        Require(start > 600000 && middle > 10000 && middle < start && CountPixels(1) == 0,
+            $"tray animation contracts and clears the frame ({start} to {middle})");
+        Require(!main.IsVisible, "motion checks never show a desktop window");
+    }
+
+    private static void SaveMotionPreview(FrameworkElement root, Size size, Storyboard flight, Border bubble)
+    {
+        var encoder = new GifBitmapEncoder();
+        var delays = new List<byte>();
+        void Capture(FrameworkElement element, int delay)
+        {
+            element.UpdateLayout();
+            var bitmap = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+            var background = new DrawingVisual();
+            using (var dc = background.RenderOpen())
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(228, 235, 247)), null, new Rect(size));
+            bitmap.Render(background);
+            bitmap.Render(element);
+            delays.Add((byte)delay);
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        }
+        for (int i = 0; i <= 16; i++)
+        {
+            flight.SeekAlignedToLastTick(bubble, TimeSpan.FromMilliseconds(620 * i / 16d), TimeSeekOrigin.BeginTime);
+            Capture(root, i is 0 or 16 ? 55 : 4);
+        }
+        var scene = new TrayScene(size, new Rect(size), new Point(950, 605), TrayTransition.Snapshot(root));
+        scene.Measure(size);
+        scene.Arrange(new Rect(size));
+        for (int i = 1; i <= 12; i++)
+        {
+            scene.Seek(i / 12d);
+            Capture(scene, i == 12 ? 30 : 4);
+        }
+        // WPF writes a zero-delay graphics control extension for every frame,
+        // ignoring frame metadata. Apply timings to this encoder's output.
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        var data = stream.ToArray();
+        ReadOnlySpan<byte> frameHeader = [0x21, 0xf9, 4, 1, 0, 0];
+        var remaining = data.AsSpan(13);
+        foreach (var delay in delays)
+        {
+            var index = remaining.IndexOf(frameHeader);
+            if (index < 0 || remaining[index + 8] != 0x2c) throw new InvalidDataException("Expected a GIF frame marker");
+            remaining[index + 4] = delay;
+            remaining = remaining[(index + frameHeader.Length)..];
+        }
+        using var output = File.Create(Path.Combine("dist", "help-checks", "motion.gif"));
+        output.Write(data, 0, 13);
+        if ((data[10] & 0x80) == 0)
+        {
+            output.Write([0x21, 0xff, 11]);
+            output.Write("NETSCAPE2.0"u8);
+            output.Write([3, 1, 0, 0, 0]);
+        }
+        output.Write(data.AsSpan(13));
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -205,6 +347,6 @@ internal static class Program
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         using var file = File.Create(path);
         encoder.Save(file);
-        Console.WriteLine($"Offscreen history preview: {Path.GetFullPath(path)}");
+        Console.WriteLine($"Offscreen preview: {Path.GetFullPath(path)}");
     }
 }

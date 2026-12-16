@@ -97,6 +97,10 @@ public partial class MainWindow
         GroupPermissionButton.IsEnabled = node is { IsGroup: true };
         RenameGroupButton.IsEnabled = DeleteGroupButton.IsEnabled = node is { IsGroup: true } && node.GroupId != NodeStore.DefaultResourceGroupId;
         MovePublicationButton.IsEnabled = node?.LocalRow is not null || RenameGroupButton.IsEnabled;
+        foreach (var button in new[] { GroupPermissionButton, RenameGroupButton, DeleteGroupButton, MovePublicationButton })
+            button.Visibility = button.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        PublishToServerButton.Visibility = node is { IsGroup: true } or { LocalRow: not null }
+            ? Visibility.Visible : Visibility.Collapsed;
         LocalSendButton.IsEnabled = node?.LocalRow?.CanRemind == true;
         LocalSendButton.DataContext = node?.LocalRow;
         UpdateActions();

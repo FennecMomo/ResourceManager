@@ -51,7 +51,7 @@ internal static class ScreenshotGenerator
         ((TextBlock)window.FindName("IdentityText")).Text = "示例用户";
         ((TextBlock)window.FindName("AddressText")).Text = "192.0.2.10 : 37642";
         ((TextBlock)window.FindName("StoragePathText")).Text = @"D:\ResourceManager";
-        ((TextBlock)window.FindName("FeedbackEnvironmentText")).Text = "提交时自动附送：示例用户 · ResourceManager 1.2.0 · Windows";
+        ((TextBlock)window.FindName("FeedbackEnvironmentText")).Text = "提交时自动附送：示例用户 · ResourceManager 1.3.0 · Windows";
         ((TextBlock)window.FindName("StatusText")).Text = "演示资料已就绪，客户端正在运行";
         SeedDemonstrationRows(window);
         SeedChatDemonstration(window);
@@ -90,7 +90,7 @@ internal static class ScreenshotGenerator
         Console.WriteLine($"Generated {selectedShots.Length + (chatOnly ? 0 : 2)} annotated help screenshots in {Output}");
     }
 
-    private static void SeedChatDemonstration(MainWindow window)
+    internal static void SeedChatDemonstration(MainWindow window)
     {
         // Only the generator's isolated store is used; no peer services or sending pump run.
         var store = new NodeStore();
@@ -107,7 +107,7 @@ internal static class ScreenshotGenerator
         ((TextBox)window.FindName("ChatInput")).Text = "在这里输入文字，或 Ctrl+V 粘贴图片";
     }
 
-    private static void SeedDemonstrationRows(MainWindow window)
+    internal static void SeedDemonstrationRows(MainWindow window)
     {
         var now = new DateTimeOffset(2026, 9, 29, 4, 0, 0, TimeSpan.Zero);
         var peer = new PeerInfo("guide-peer", "192.0.2.20", 37642, "示例同事电脑", null, now);
@@ -131,12 +131,17 @@ internal static class ScreenshotGenerator
                 Path = @"D:\ResourceManager\演示文档.pdf"
             });
             group.IsExpanded = true;
+            group.IsSelected = true;
         }
         window.ChatConversations.Add(new ChatConversationRow("guide-peer", "示例同事电脑", "在线", 0));
         window.Favorites.Add(new FavoriteRow(new Favorite(peer.DeviceId, remote.Id, remote.Name, ResourceKind.Folder),
             remote.Name, peer.Nickname, "文件夹", "在线", "演示资源"));
         var job = new DownloadJob("guide-download", peer.DeviceId, remote.Id, remote.Name, ResourceKind.Folder,
             @"D:\Downloads\项目资料", "已完成", 2048, 2048, null);
+        var current = job with { Id = "guide-active", ResourceName = "设计说明.pdf", Status = "下载中",
+            TargetPath = @"D:\Downloads\设计说明.pdf", DownloadedBytes = 800, TotalBytes = 2000 };
+        window.Downloads.Add(new DownloadRow(current, current.ResourceName, peer.Nickname, current.Status,
+            "800 B / 2 KB", current.TargetPath, "", ""));
         window.Downloads.Add(new DownloadRow(job, remote.Name, peer.Nickname, "已完成", "2 KB / 2 KB",
             job.TargetPath, "", ""));
         window.FeedbackHistory.Add(new FeedbackHistoryRow(new FeedbackHistoryItem("guide-feedback", FeedbackTargetKind.LanServer,
@@ -174,7 +179,7 @@ internal static class ScreenshotGenerator
         var bitmap = new RenderTargetBitmap(Width, Height, 96, 96, PixelFormats.Pbgra32);
         var background = new DrawingVisual();
         using (var dc = background.RenderOpen())
-            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, Width, Height));
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(246, 248, 251)), null, new Rect(0, 0, Width, Height));
         bitmap.Render(background);
         bitmap.Render(root);
         return bitmap;

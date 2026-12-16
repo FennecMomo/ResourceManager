@@ -50,8 +50,9 @@ public partial class MainWindow
     private void ApplyChatConversationLayout(bool collapsed)
     {
         chatConversationsCollapsed = collapsed;
-        ChatConversationsColumn.Width = new GridLength(collapsed ? 48 : 270);
-        ChatConversationPanel.Padding = new Thickness(collapsed ? 6 : 13);
+        ChatConversationsColumn.MinWidth = collapsed ? 48 : 224;
+        ChatConversationsColumn.Width = collapsed ? new GridLength(48) : new GridLength(30, GridUnitType.Star);
+        ChatConversationPanel.Padding = new Thickness(collapsed ? 6 : 16);
         ChatConversationHeading.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         ChatConversationList.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         ChatConversationsToggle.Content = collapsed ? "›" : "‹";
