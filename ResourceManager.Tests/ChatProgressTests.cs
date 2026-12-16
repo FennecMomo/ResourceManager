@@ -5,6 +5,43 @@ namespace ResourceManager.Tests;
 public sealed partial class ChatTests
 {
     [Fact]
+    public async Task ReceiptPagesReachOlderAttachmentsAndDoNotRepublishUnchangedState()
+    {
+        using var room = new Room();
+        var a = room.Store("sender"); var b = room.Store("receiver");
+        var port = FreePort();
+        b.SaveSettings("Receiver", null, port, true);
+        using var client = new PeerClient(a, supportsChat: true);
+        using var receiver = new PeerClient(b, supportsChat: true);
+        await using var node = ChatNode(b, new ChatService(b, receiver));
+        await node.StartAsync(port, "127.0.0.1");
+        var peer = await client.ConnectAsync("127.0.0.1", port);
+        var now = DateTimeOffset.UtcNow;
+        var service = new ChatService(a, client, () => now);
+        var sender = a.GetSettings().Profile.DeviceId;
+        for (var i = 0; i < 101; i++)
+        {
+            var time = now.AddSeconds(i - 102);
+            var sent = a.QueueChatMessage(peer.DeviceId, "Resource", null, $"res-{i}", "file", time);
+            a.UpdateChatState(peer.DeviceId, sent.MessageId, "Delivered");
+            b.AcceptChatMessage(new(NodeDefaults.ChatCapability, sent.MessageId, sender, peer.DeviceId,
+                time, "Resource", null, sent.ResourceId), "sender", "file", time);
+        }
+        b.MarkChatRead(sender);
+        var changes = 0;
+        service.MessageChanged += _ => changes++;
+        for (var i = 0; i < 4; i++)
+        {
+            await service.RefreshProgressAsync();
+            now = now.AddSeconds(11);
+        }
+        var receipts = a.GetCachedChatProgress(peer.DeviceId);
+        Assert.Equal(101, receipts.Count);
+        Assert.All(receipts.Values, r => Assert.True(r.Read));
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
     public async Task ProgressReceipt_TracksReadAndRealDownload_RequiresIdentity_AndSurvivesRestart()
     {
         using var room = new Room();

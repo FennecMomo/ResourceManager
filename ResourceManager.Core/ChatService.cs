@@ -14,6 +14,7 @@ public sealed class ChatService
     private readonly Dictionary<string, Queue<DateTimeOffset>> accepted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> inFlight = new(StringComparer.Ordinal);
     private DateTimeOffset nextProgressPoll;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> nextReceipt = new();
     private readonly SemaphoreSlim progressGate = new(1, 1);
     private readonly SemaphoreSlim pumpGate = new(1, 1);
 
@@ -170,18 +171,27 @@ public sealed class ChatService
             {
                 var peer = store.GetPeer(conversation.PeerId);
                 if (peer is null || !store.GetPeerCapabilities(peer.DeviceId).Contains(NodeDefaults.ChatProgressCapability)) return;
-                var messages = store.GetChatMessages(peer.DeviceId).Where(m => m.Outgoing && m.State == "Delivered")
-                    .Where(m => store.GetCachedChatProgress(peer.DeviceId, m.MessageId) is not { Read: true } previous ||
-                        m.Kind != "Text" && previous.DownloadState != "已完成").TakeLast(100).ToArray();
-                if (messages.Length == 0) return;
+                var cached = store.GetCachedChatProgress(peer.DeviceId);
+                var pending = store.GetChatMessages(peer.DeviceId).Where(m => m.Outgoing && m.State == "Delivered")
+                    .Where(m => cached.GetValueOrDefault(m.MessageId) is not { Read: true } previous ||
+                        m.Kind != "Text" && previous.DownloadState != "已完成").Reverse().ToArray();
+                if (pending.Length == 0) { nextReceipt.TryRemove(peer.DeviceId, out _); return; }
+                var start = nextReceipt.TryGetValue(peer.DeviceId, out var cursor)
+                    ? Math.Max(0, Array.FindIndex(pending, m => m.MessageId == cursor)) : 0;
+                var messages = pending.Skip(start).Take(100).ToArray();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(4));
                 try
                 {
                     var receipts = await client.GetChatProgressAsync(peer, messages.Select(m => m.MessageId).ToArray(), timeout.Token).ConfigureAwait(false);
+                    var next = start + messages.Length;
+                    if (next < pending.Length) nextReceipt[peer.DeviceId] = pending[next].MessageId;
+                    else nextReceipt.TryRemove(peer.DeviceId, out _);
                     var changed = false;
                     foreach (var receipt in receipts.Take(100))
-                        if (receipt is not null && messages.Any(m => m.MessageId == receipt.MessageId))
+                        if (receipt is not null && messages.Any(m => m.MessageId == receipt.MessageId) &&
+                            (!cached.TryGetValue(receipt.MessageId, out var old) ||
+                             (receipt with { Read = receipt.Read || old.Read, ObservedUtc = old.ObservedUtc }) != old))
                             changed |= store.SaveChatProgress(peer.DeviceId, receipt);
                     if (changed) MessageChanged?.Invoke(messages[^1]);
                 }

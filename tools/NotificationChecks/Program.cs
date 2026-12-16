@@ -90,7 +90,7 @@ internal static class Program
                 await Task.Delay(80);
                 Call("TickChatNotification");
                 Require((bool)typeof(MainWindow).GetField("chatFlashing", Private)!.GetValue(window)!, "mute expiry restores flashing for existing unread");
-                nav.SelectedIndex = 3;
+                nav.SelectedIndex = 2;
                 Select("a");
                 Require(Unread("a") == 1, "background selected conversation does not mark read");
                 var originalRow = window.ChatMessages.Single();
@@ -129,13 +129,13 @@ internal static class Program
                 foreground = true;
                 Call("ReadVisibleChat");
                 Require(Unread("a") == 1, "foreground non-chat page cannot clear unread");
-                nav.SelectedIndex = 7;
+                nav.SelectedIndex = 6;
                 Control<TextBox>("NicknameBox").Text = "未保存资料";
                 await window.OpenUnreadChatAsync();
-                Require(Control<TabControl>("Tabs").SelectedIndex == 7 && Unread("a") == 1, "canceled settings navigation preserves page and unread");
+                Require(Control<TabControl>("Tabs").SelectedIndex == 6 && Unread("a") == 1, "canceled settings navigation preserves page and unread");
                 choice = SettingsLeaveChoice.Discard;
                 await window.OpenUnreadChatAsync();
-                Require(Control<TabControl>("Tabs").SelectedIndex == 3 && ((ChatConversationRow)list.SelectedItem).PeerId == "a" && Unread("a") == 0,
+                Require(Control<TabControl>("Tabs").SelectedIndex == 2 && ((ChatConversationRow)list.SelectedItem).PeerId == "a" && Unread("a") == 0,
                     "tray action opens latest unread and marks it read after navigation");
                 Require(Unread("b") == 2, "opening one unread conversation leaves others unread");
                 foreground = false;

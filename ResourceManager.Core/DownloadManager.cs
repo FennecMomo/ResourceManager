@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 
 namespace ResourceManager.Core;
 
@@ -31,6 +32,7 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
             job = job with { Status = "下载中", TotalBytes = total, Error = null };
             SaveAndReport(job, progress);
             if (job.Kind == ResourceKind.Folder) Directory.CreateDirectory(job.TargetPath);
+            var saved = store.DownloadFiles(job.Id);
             var completed = 0L;
             foreach (var entry in entries)
             {
@@ -39,14 +41,12 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
                 if (entry.IsDirectory) { Directory.CreateDirectory(target); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 var baseCompleted = completed;
-                await DownloadFileAsync(peer, job.ResourceId, entry, target, bytes =>
+                await DownloadFileAsync(peer, job, entry, target, saved.GetValueOrDefault(entry.RelativePath), bytes =>
                 {
                     job = job with { DownloadedBytes = Math.Min(total, baseCompleted + bytes) };
                     SaveAndReport(job, progress);
                 }, cancellationToken).ConfigureAwait(false);
                 completed += entry.Size;
-                job = job with { DownloadedBytes = completed };
-                SaveAndReport(job, progress);
             }
             job = job with { Status = "已完成", DownloadedBytes = total, Error = null };
             SaveAndReport(job, progress);
@@ -74,15 +74,34 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
         store.RemoveDownload(jobId);
     }
 
-    private static void DeleteLocalData(DownloadJob job)
+    private void DeleteLocalData(DownloadJob job)
     {
-        if (job.Kind == ResourceKind.Folder)
+        // The destination is user-owned, including any finished files and subdirectories.
+        foreach (var (relative, state) in store.DownloadFiles(job.Id))
         {
-            if (Directory.Exists(job.TargetPath)) Directory.Delete(job.TargetPath, true);
-            return;
+            if (state.PartialHash is null) continue;
+            var target = TargetFor(job, new RemoteFile(relative, 0, default));
+            var part = target + ".rm-part";
+            if (!File.Exists(part) || IsLink(part)) continue;
+            using (var stream = File.OpenRead(part))
+                if (Convert.ToHexString(SHA256.HashData(stream)) != state.PartialHash) continue;
+            File.Delete(part);
+            DeleteMatchingTag(target + ".rm-etag", state.Tag);
         }
-        foreach (var path in new[] { job.TargetPath, job.TargetPath + ".rm-part", job.TargetPath + ".rm-etag" })
-            if (File.Exists(path)) File.Delete(path);
+    }
+
+    private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
+
+    private static void DeleteMatchingTag(string path, string? tag)
+    {
+        if (tag is not null && File.Exists(path) && !IsLink(path) && new FileInfo(path).Length <= 4096 &&
+            File.ReadAllText(path) == tag) File.Delete(path);
+    }
+
+    private static async Task<string> HashAsync(string path, CancellationToken token)
+    {
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
+        return Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
     }
 
     private static string TargetFor(DownloadJob job, RemoteFile entry)
@@ -97,57 +116,92 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
         return StoredPaths.Resolve(job.TargetPath, relative);
     }
 
-    private async Task DownloadFileAsync(PeerInfo peer, string resourceId, RemoteFile file, string target,
-        Action<long> report, CancellationToken cancellationToken)
+    private async Task DownloadFileAsync(PeerInfo peer, DownloadJob job, RemoteFile file, string target,
+        NodeStore.DownloadFileState? saved, Action<long> report, CancellationToken cancellationToken)
     {
-        var metadata = await client.GetFileMetadataAsync(peer, resourceId, file.RelativePath, cancellationToken).ConfigureAwait(false);
-        if (metadata is not null && metadata.Size != file.Size) throw new IOException("文件已变化，请重新下载。");
-        async Task<bool> Verified(string path)
-        {
-            if (metadata is null) return true;
-            await using var stream = File.OpenRead(path);
-            var hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-            return string.Equals(hash, metadata.Sha256, StringComparison.OrdinalIgnoreCase);
-        }
-        if (File.Exists(target))
-        {
-            var existing = new FileInfo(target);
-            if (existing.Length == file.Size && Math.Abs((existing.LastWriteTimeUtc - file.ModifiedUtc.UtcDateTime).TotalSeconds) < 2)
-            { if (await Verified(target).ConfigureAwait(false)) { report(file.Size); return; } }
-        }
         var partial = target + ".rm-part";
         var tagPath = target + ".rm-etag";
-        var offset = File.Exists(partial) ? new FileInfo(partial).Length : 0;
-        var tag = File.Exists(tagPath) ? await File.ReadAllTextAsync(tagPath, cancellationToken).ConfigureAwait(false) : null;
-        if (offset > file.Size || (offset > 0 && (string.IsNullOrEmpty(tag) || metadata is not null && tag != metadata.Etag)))
+        IOException Conflict(string path) => new($"本地文件已存在或已更改，已保留原文件。请移走冲突文件后继续下载：{path}");
+        if (IsLink(target) || IsLink(partial) || IsLink(tagPath)) throw Conflict(target);
+        var existing = File.Exists(target) ? await HashAsync(target, cancellationToken).ConfigureAwait(false) : null;
+        var hasPart = File.Exists(partial);
+        // Fresh LAN transfers hash bytes locally. Only resumed entries need a second read at the publisher.
+        var metadata = client is PeerClient && existing is null && !hasPart ? null :
+            await client.GetFileMetadataAsync(peer, job.ResourceId, file.RelativePath, cancellationToken).ConfigureAwait(false);
+        if (metadata is not null && metadata.Size != file.Size) throw new IOException("文件已变化，请重新下载。");
+        if (existing is not null && metadata is not null && existing.Equals(metadata.Sha256, StringComparison.OrdinalIgnoreCase))
         {
-            File.Delete(partial);
-            offset = 0;
-        }
-        if (offset == file.Size && offset > 0)
-        {
-            if (metadata is not null)
-            {
-                if (!await Verified(partial).ConfigureAwait(false)) { File.Delete(partial); File.Delete(tagPath); throw new IOException("续传文件校验失败，请重试。"); }
-                File.Move(partial, target, true);
-                File.SetLastWriteTimeUtc(target, file.ModifiedUtc.UtcDateTime);
-                File.Delete(tagPath);
-                report(file.Size);
-                return;
-            }
-            // A complete partial file may belong to an older same-size version. Without a
-            // current content hash it must be fetched again, not promoted based on length.
-            offset = 0;
-        }
-        using var response = await client.OpenFileAsync(peer, resourceId, file.RelativePath, offset, tag, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && offset > 0)
-        {
-            response.Dispose();
-            File.Delete(partial);
-            File.Delete(tagPath);
-            await DownloadFileAsync(peer, resourceId, file, target, report, cancellationToken).ConfigureAwait(false);
+            report(file.Size);
             return;
         }
+        if (existing is not null && existing != saved?.Sha256 && metadata is not null) throw Conflict(target);
+
+        var offset = hasPart ? new FileInfo(partial).Length : 0;
+        var tag = saved?.Tag;
+        if (hasPart)
+        {
+            if (saved?.PartialHash is { } expected)
+            {
+                if (await HashAsync(partial, cancellationToken).ConfigureAwait(false) != expected) throw Conflict(partial);
+            }
+            else
+            {
+                // Pre-1.2 breakpoints have a paired HTTP entity tag but no database record.
+                if (!File.Exists(tagPath) || new FileInfo(tagPath).Length > 4096) throw Conflict(partial);
+                tag = await File.ReadAllTextAsync(tagPath, cancellationToken).ConfigureAwait(false);
+                if (!System.Net.Http.Headers.EntityTagHeaderValue.TryParse(tag, out _)) throw Conflict(partial);
+            }
+        }
+        if (offset > file.Size || string.IsNullOrEmpty(tag) || metadata is not null && tag != metadata.Etag)
+            offset = 0;
+
+        async Task CommitAsync(string? receivedHash = null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var hash = receivedHash ?? await HashAsync(partial, cancellationToken).ConfigureAwait(false);
+            if (metadata is not null && !hash.Equals(metadata.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(partial);
+                DeleteMatchingTag(tagPath, tag);
+                throw new IOException("文件 SHA-256 校验失败，未保存损坏文件，可继续重传。");
+            }
+            if (existing is not null)
+            {
+                if (!File.Exists(target) || IsLink(target) ||
+                    await HashAsync(target, cancellationToken).ConfigureAwait(false) != existing) throw Conflict(target);
+                if (existing == hash)
+                {
+                    File.Delete(partial);
+                    DeleteMatchingTag(tagPath, tag);
+                    report(file.Size);
+                    return;
+                }
+                if (existing != saved?.Sha256) throw Conflict(target);
+                // Only replace a previous result of this job. Preserve a concurrent writer's version.
+                var backup = target + "." + Guid.NewGuid().ToString("N") + ".bak";
+                File.Replace(partial, target, backup);
+                if (await HashAsync(backup, CancellationToken.None).ConfigureAwait(false) != existing)
+                    throw new IOException($"保存时本地文件发生变化，原文件已保存在：{backup}");
+                File.Delete(backup);
+            }
+            else File.Move(partial, target, overwrite: false);
+            if (job.Kind == ResourceKind.Folder) store.SaveDownloadFile(job.Id, file.RelativePath, new(hash));
+            File.SetLastWriteTimeUtc(target, file.ModifiedUtc.UtcDateTime);
+            DeleteMatchingTag(tagPath, tag);
+            report(file.Size);
+        }
+
+        if (offset == file.Size && offset > 0 && metadata is not null)
+        {
+            await CommitAsync().ConfigureAwait(false);
+            return;
+        }
+        if (offset == file.Size) offset = 0;
+        using var first = await client.OpenFileAsync(peer, job.ResourceId, file.RelativePath, offset, tag, cancellationToken).ConfigureAwait(false);
+        using var retry = first.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && offset > 0
+            ? await client.OpenFileAsync(peer, job.ResourceId, file.RelativePath, 0, null, cancellationToken).ConfigureAwait(false) : null;
+        if (retry is not null) offset = 0;
+        var response = retry ?? first;
         response.EnsureSuccessStatusCode();
         if (response.StatusCode == HttpStatusCode.PartialContent &&
             (response.Content.Headers.ContentRange?.From != offset || response.Content.Headers.ContentRange?.Length != file.Size ||
@@ -160,33 +214,46 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
         if (response.Content.Headers.ContentLength is long length && length != file.Size - offset)
             throw new IOException("下载响应大小与远端目录不一致。");
         StorageLocation.EnsureSpace(Path.GetDirectoryName(target)!, Math.Max(0, file.Size - offset));
-        await using (var output = new FileStream(partial, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 64, true))
-        await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+        var started = false;
+        // Keep the digest of the bytes written so pausing a large transfer doesn't reread the whole file.
+        using var digest = !append ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+        try
         {
-            // Opening/truncating must succeed before a new remote version can label
-            // the partial file; otherwise an I/O failure could retag old bytes.
-            if (responseTag is not null) await File.WriteAllTextAsync(tagPath, responseTag, cancellationToken).ConfigureAwait(false);
-            else File.Delete(tagPath);
-            var buffer = new byte[1024 * 64];
-            var copied = offset;
-            var lastReport = DateTime.UtcNow;
-            int count;
-            while ((count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+            await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+            await using (var output = new FileStream(partial, append ? FileMode.Append : hasPart ? FileMode.Truncate : FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 64, true))
             {
-                if (count > file.Size - copied) throw new IOException("下载内容超过远端声明的大小。");
-                await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                copied += count;
-                if ((DateTime.UtcNow - lastReport).TotalMilliseconds >= 250)
-                { report(copied); lastReport = DateTime.UtcNow; }
+                started = true;
+                DeleteMatchingTag(tagPath, tag);
+                tag = responseTag;
+                var buffer = new byte[1024 * 64];
+                var copied = offset;
+                var lastReport = DateTime.UtcNow;
+                int count;
+                while ((count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+                {
+                    if (count > file.Size - copied) throw new IOException("下载内容超过远端声明的大小。");
+                    await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                    digest?.AppendData(buffer, 0, count);
+                    copied += count;
+                    if ((DateTime.UtcNow - lastReport).TotalMilliseconds >= 250)
+                    { report(copied); lastReport = DateTime.UtcNow; }
+                }
+                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (copied != file.Size) throw new IOException("下载大小与远端目录不一致，可重试。");
             }
-            await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-            if (copied != file.Size) throw new IOException("下载大小与远端目录不一致，可重试。");
+            await CommitAsync(metadata is null && digest is not null
+                ? Convert.ToHexString(digest.GetCurrentHash()) : null).ConfigureAwait(false);
         }
-        if (!await Verified(partial).ConfigureAwait(false)) { File.Delete(partial); File.Delete(tagPath); throw new IOException("文件 SHA-256 校验失败，未保存损坏文件。"); }
-        File.Move(partial, target, true);
-        File.SetLastWriteTimeUtc(target, file.ModifiedUtc.UtcDateTime);
-        File.Delete(tagPath);
-        report(file.Size);
+        catch
+        {
+            if (started && File.Exists(partial) && !IsLink(partial))
+            {
+                var partialHash = digest is null ? await HashAsync(partial, CancellationToken.None).ConfigureAwait(false)
+                    : Convert.ToHexString(digest.GetCurrentHash());
+                store.SaveDownloadFile(job.Id, file.RelativePath, new(saved?.Sha256, partialHash, tag));
+            }
+            throw;
+        }
     }
 
     private void SaveAndReport(DownloadJob job, IProgress<DownloadJob>? progress)

@@ -49,6 +49,22 @@ public sealed class PublicationReplacementTests
         if (mode == PublishMode.Copy) Assert.False(Directory.Exists(Path.GetDirectoryName(resource.SourcePath)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RevocationPreservesCopiesReferencedOutsideGroup(bool removeGroup)
+    {
+        using var space = new TestSpace();
+        var store = new NodeStore(space.PathFor("data"));
+        var group = store.SaveResourceGroup("group");
+        var copy = store.AddResource(space.Write("sample.txt", "keep"), PublishMode.Copy, groupId: group.Id);
+        var other = store.AddResource(copy.SourcePath, PublishMode.Reference);
+        if (removeGroup) store.DeleteResourceGroup(group.Id, true);
+        else store.RemoveResource(copy.Id);
+        Assert.Null(store.GetResource(copy.Id));
+        Assert.Equal("keep", File.ReadAllText(store.GetResource(other.Id)!.SourcePath));
+    }
+
     [Fact]
     public void InvalidReplacementLeavesPublicationAndCopyUntouched()
     {

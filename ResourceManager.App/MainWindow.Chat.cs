@@ -127,6 +127,7 @@ public partial class MainWindow
         var scroll = FindChatScrollViewer(ChatMessageList);
         var wasAtEnd = scroll is null || scroll.ScrollableHeight - scroll.VerticalOffset <= 1;
         var messages = store.GetChatMessages(peerId);
+        var receipts = store.GetCachedChatProgress(peerId);
         var currentKeys = messages.Select(ChatMessageKey).ToHashSet();
         for (var index = ChatMessages.Count - 1; index >= 0; index--)
             if (!currentKeys.Contains(ChatMessageKey(ChatMessages[index].Message))) ChatMessages.RemoveAt(index);
@@ -137,7 +138,7 @@ public partial class MainWindow
         for (var index = 0; index < messages.Count; index++)
         {
             var message = messages[index];
-            var row = new ChatMessageRow(message, store.GetCachedChatProgress(peerId, message.MessageId), supportsProgress);
+            var row = new ChatMessageRow(message, message.Outgoing ? receipts.GetValueOrDefault(message.MessageId) : null, supportsProgress);
             if (index == ChatMessages.Count) ChatMessages.Add(row);
             else if (ChatMessageKey(ChatMessages[index].Message) != ChatMessageKey(message)) ChatMessages.Insert(index, row);
             else if (ChatMessages[index] != row) ChatMessages[index] = row;
@@ -461,7 +462,7 @@ public sealed record ChatMessageRow(ChatMessage Message, ChatProgressReceipt? Pr
             : $"已送达 · {(Progress.Read ? "已读" : "未读")}" +
               (Progress.DownloadState is null ? "" : $" · 附件{Progress.DownloadState}" +
                   (Progress.DownloadState == "下载中" && Progress.TotalBytes > 0 ? $" {100.0 * Progress.DownloadedBytes / Progress.TotalBytes:F0}%" : "")) +
-              $" · 上次回执 {Progress.ObservedUtc.ToLocalTime():HH:mm:ss}",
+              $" · 状态更新 {Progress.ObservedUtc.ToLocalTime():HH:mm:ss}",
         "Failed" => "失败" + (Message.Error is null ? "" : $" · {Message.Error}"),
         "Canceled" => "已取消",
         _ => Message.State

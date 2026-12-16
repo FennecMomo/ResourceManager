@@ -83,7 +83,7 @@ internal sealed class StorageLocationDialog : Window
         panel.Children.Add(browse);
         panel.Children.Add(new TextBlock
         {
-            Text = "数据库、聊天记录、发布副本、反馈附件、Git 协作资料、日志和更新包将保存在这里。普通下载仍使用你选择的下载位置。",
+            Text = "数据库、聊天记录、发布副本、反馈附件、日志和更新包将保存在这里。普通下载仍使用你选择的下载位置。",
             TextWrapping = TextWrapping.Wrap, Foreground = Brushes.SlateGray, Margin = new Thickness(0, 16, 0, 18)
         });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };

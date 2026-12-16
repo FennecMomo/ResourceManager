@@ -98,12 +98,6 @@ public sealed partial class NodeStore
             }
             transaction.Commit();
         }
-        // Only managed copies are removed; reference sources and chat-private copies are never touched.
-        foreach (var resource in removed.Where(r => r.Mode == PublishMode.Copy))
-        {
-            var root = Path.GetFullPath(Path.Combine(LibraryDirectory, resource.Id));
-            if (!StorageLocation.IsWithin(root, LibraryDirectory)) throw new IOException("发布副本路径异常，未清理文件。");
-            if (Directory.Exists(root)) Directory.Delete(root, true);
-        }
+        foreach (var resource in removed) TryDeleteManagedCopy(resource, false);
     }
 }

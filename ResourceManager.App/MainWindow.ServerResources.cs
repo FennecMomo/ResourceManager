@@ -13,7 +13,7 @@ public partial class MainWindow
     private void PublishToServer_Click(object sender, RoutedEventArgs e)
     {
         if (LocalGrid.SelectedItem is not ResourceTreeNode node || !node.IsGroup && node.LocalRow is null) { SetStatus("请选择一个发布资源或分组。"); return; }
-        if (Servers.Count == 0) { SetStatus("请先在服务器页添加服务器。"); Tabs.SelectedIndex = 8; return; }
+        if (Servers.Count == 0) { SetStatus("请先在服务器页添加服务器。"); Tabs.SelectedIndex = 7; return; }
         var kind = node.IsGroup ? "group" : "resource"; var id = node.IsGroup ? node.GroupId : node.LocalRow!.Resource.Id;
         var dialog = new ServerPublicationDialog(store, kind, id, node.Name) { Owner = this, Icon = Icon };
         editingServer = true;
@@ -39,7 +39,7 @@ public partial class MainWindow
             var job = ChooseDownloadJob(WorkspacePeer(member), selected.Resource, IsSaveAs(sender));
             if (job is null) return;
             store.SaveServerDownload(job.Id, row.Binding.Id, member.Nickname, selected.Resource.ServerStored);
-            RefreshDownloadsView(); Tabs.SelectedIndex = 5; QueueDownload(job.Id);
+            RefreshDownloadsView(); Tabs.SelectedIndex = 4; QueueDownload(job.Id);
         }
         catch (Exception ex) { ShowError("创建下载失败", ex); }
     }

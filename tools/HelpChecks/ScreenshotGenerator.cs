@@ -24,28 +24,25 @@ internal static class ScreenshotGenerator
         new("02", "01", 1, "PublishButton", "发布文件或文件夹"),
         new("02", "02", 1, "LocalGrid", "管理资源树", FocusHeight: 112),
         new("02", "03", 1, "GroupPermissionButton", "设置分组权限"),
-        new("03", "01", 2, "GitChooseRepositoryButton", "选择 Git 仓库"),
-        new("03", "02", 2, "GitProjectList", "选择协作项目", "GitScrollViewer", 78),
-        new("03", "03", 2, "GitPublishButton", "推送提交"),
-        new("04", "01", 3, "ChatConversationList", "选择会话", FocusHeight: 78),
-        new("04", "02", 3, "ChatInput", "发送文字 · Ctrl+V 粘贴图片"),
-        new("04", "03", 3, "ChatResourceButton", "其他文件或文件夹：发送资源"),
-        new("05", "01", 0, "RemoteFavoriteButton", "加入收藏"),
-        new("05", "02", 4, "FavoriteCheckButton", "检查状态"),
-        new("05", "03", 4, "FavoriteDownloadButton", "下载收藏"),
-        new("06", "01", 0, "RemoteDownloadButton", "开始下载"),
-        new("06", "02", 5, "ResumeDownloadButton", "继续任务"),
-        new("06", "03", 5, "OpenDownloadFolderButton", "打开保存位置"),
-        new("07", "01", 6, "FeedbackTargetBox", "选择反馈目标", "FeedbackScrollViewer"),
-        new("07", "02", 6, "FeedbackBodyBox", "填写反馈正文", "FeedbackScrollViewer"),
-        new("07", "03", 6, "FeedbackHistoryList", "查看提交历史", "FeedbackScrollViewer", 96),
-        new("08", "01", 7, "NicknameBox", "修改个人资料", "SettingsScrollViewer"),
-        new("08", "02", 7, "StoragePathText", "查看存储位置", "SettingsScrollViewer"),
-        new("08", "03", 7, "CheckUpdateButton", "检查更新", "SettingsScrollViewer"),
-        new("09", "01", 8, "ServerAddButton", "添加服务器"),
-        new("09", "02", 8, "ServerContentHost", "查看服务器内容"),
-        new("09", "03", 8, "ServerUploadButton", "上传资源"),
-        new("10", "01", 0, "StatusText", "客户端保持运行")
+        new("03", "01", 2, "ChatConversationList", "选择会话", FocusHeight: 78),
+        new("03", "02", 2, "ChatInput", "发送文字 · Ctrl+V 粘贴图片"),
+        new("03", "03", 2, "ChatResourceButton", "其他文件或文件夹：发送资源"),
+        new("04", "01", 0, "RemoteFavoriteButton", "加入收藏"),
+        new("04", "02", 3, "FavoriteCheckButton", "检查状态"),
+        new("04", "03", 3, "FavoriteDownloadButton", "下载收藏"),
+        new("05", "01", 0, "RemoteDownloadButton", "开始下载"),
+        new("05", "02", 4, "ResumeDownloadButton", "继续任务"),
+        new("05", "03", 4, "OpenDownloadFolderButton", "打开保存位置"),
+        new("06", "01", 5, "FeedbackTargetBox", "选择反馈目标", "FeedbackScrollViewer"),
+        new("06", "02", 5, "FeedbackBodyBox", "填写反馈正文", "FeedbackScrollViewer"),
+        new("06", "03", 5, "FeedbackHistoryList", "查看提交历史", "FeedbackScrollViewer", 96),
+        new("07", "01", 6, "NicknameBox", "修改个人资料", "SettingsScrollViewer"),
+        new("07", "02", 6, "StoragePathText", "查看存储位置", "SettingsScrollViewer"),
+        new("07", "03", 6, "CheckUpdateButton", "检查更新", "SettingsScrollViewer"),
+        new("08", "01", 7, "ServerAddButton", "添加服务器"),
+        new("08", "02", 7, "ServerContentHost", "查看服务器内容"),
+        new("08", "03", 7, "ServerUploadButton", "上传资源"),
+        new("09", "01", 0, "StatusText", "客户端保持运行")
     ];
 
     internal static void Generate(MainWindow window, FrameworkElement root, bool chatOnly = false)
@@ -54,18 +51,17 @@ internal static class ScreenshotGenerator
         ((TextBlock)window.FindName("IdentityText")).Text = "示例用户";
         ((TextBlock)window.FindName("AddressText")).Text = "192.0.2.10 : 37642";
         ((TextBlock)window.FindName("StoragePathText")).Text = @"D:\ResourceManager";
-        ((TextBlock)window.FindName("FeedbackEnvironmentText")).Text = "提交时自动附送：示例用户 · ResourceManager 0.7.2 · Windows";
-        ((TextBlock)window.FindName("GitEnvironmentText")).Text = "已找到 Git（演示资料）";
+        ((TextBlock)window.FindName("FeedbackEnvironmentText")).Text = "提交时自动附送：示例用户 · ResourceManager 1.2.0 · Windows";
         ((TextBlock)window.FindName("StatusText")).Text = "演示资料已就绪，客户端正在运行";
         SeedDemonstrationRows(window);
-        if (chatOnly) SeedChatDemonstration(window);
+        SeedChatDemonstration(window);
         var tabs = (TabControl)window.FindName("Tabs");
-        var selectedShots = chatOnly ? Shots.Where(shot => shot.Chapter == "04").ToArray() : Shots;
+        var selectedShots = chatOnly ? Shots.Where(shot => shot.Chapter == "03").ToArray() : Shots;
         foreach (var shot in selectedShots)
         {
             tabs.SelectedIndex = shot.Page;
             Layout(root);
-            foreach (var scrollName in new[] { "GitScrollViewer", "FeedbackScrollViewer", "SettingsScrollViewer" })
+            foreach (var scrollName in new[] { "FeedbackScrollViewer", "SettingsScrollViewer" })
                 ((ScrollViewer)window.FindName(scrollName)).ScrollToTop();
             Layout(root);
             var target = (FrameworkElement?)window.FindName(shot.Target)
@@ -88,8 +84,8 @@ internal static class ScreenshotGenerator
 
         if (!chatOnly)
         {
-            Save(TerminalScreenshot("注册 MCP 服务", 2), "10-02.png");
-            Save(TerminalScreenshot("核对注册结果", 5), "10-03.png");
+            Save(TerminalScreenshot("注册 MCP 服务", 2), "09-02.png");
+            Save(TerminalScreenshot("核对注册结果", 5), "09-03.png");
         }
         Console.WriteLine($"Generated {selectedShots.Length + (chatOnly ? 0 : 2)} annotated help screenshots in {Output}");
     }
@@ -136,7 +132,6 @@ internal static class ScreenshotGenerator
             });
             group.IsExpanded = true;
         }
-        window.GitProjectRows.Add(new GitProjectRow(new GitProjectSummary("guide-git", "演示项目", "guide-peer", 2, now, false)));
         window.ChatConversations.Add(new ChatConversationRow("guide-peer", "示例同事电脑", "在线", 0));
         window.Favorites.Add(new FavoriteRow(new Favorite(peer.DeviceId, remote.Id, remote.Name, ResourceKind.Folder),
             remote.Name, peer.Nickname, "文件夹", "在线", "演示资源"));

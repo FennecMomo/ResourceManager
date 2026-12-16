@@ -38,7 +38,11 @@ internal static class Program
                     var info = await client.InspectAsync(host.Address);
                     store.SaveServerBinding(new(Guid.NewGuid().ToString("N"), host == one ? "团队服务器" : "测试服务器", host.Address, info.ServerId, info.PublicKey, "待连接", null, null));
                 }
-                window = new MainWindow(false, null, desktopIntegration: false);
+                var services = new SettingsEditorServices(() => false,
+                    _ => throw new InvalidOperationException("unexpected registry write"),
+                    (_, _) => Task.FromResult(true), _ => SettingsLeaveChoice.KeepEditing,
+                    (message, error) => throw new Exception(message, error));
+                window = new MainWindow(false, services, desktopIntegration: false);
                 T Control<T>(string name) => (T)window.FindName(name);
                 Task CallAsync(string name, params object[] args) => (Task)typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, args)!;
                 typeof(MainWindow).GetMethod("StartServers", Private)!.Invoke(window, null);
@@ -71,7 +75,7 @@ internal static class Program
                 var ownGroup = store.GetResourceGroups().First();
                 var publishDialog = new ServerPublicationDialog(store, "group", ownGroup.Id, ownGroup.Name);
                 Require(publishDialog.Choices.Count() == 2 && !publishDialog.IsVisible, "publication dialog lists both server targets without showing a window"); publishDialog.Close();
-                Control<ListBox>("NavList").SelectedIndex = 8;
+                Control<ListBox>("NavList").SelectedIndex = 7;
                 Control<TabControl>("ServerTabs").SelectedItem = row;
                 var root = (FrameworkElement)window.Content;
                 foreach (var size in new[] { (1260, 780), (1010, 630) })

@@ -139,7 +139,7 @@ public sealed class StorageLocationTests
     }
 
     [Fact]
-    public async Task MigrationPreservesIdentityResourcesFeedbackGitAndDownloadDestinations()
+    public async Task MigrationPreservesIdentityResourcesFeedbackAndDownloadDestinations()
     {
         using var space = new Space();
         var store = new NodeStore(space.Source);
@@ -175,16 +175,6 @@ public sealed class StorageLocationTests
         feedback.SaveDraft(new FeedbackDraft(FeedbackCategory.Suggestion, "标题", "正文",
             [new FeedbackAttachmentDraft("attachment.txt", attachment, new FileInfo(attachment).Length)], DateTimeOffset.UtcNow));
         feedback.SetSetting("feedback_client_id", "stable-client-id");
-        var git = new GitCollaborationStore(space.Source);
-        var projectId = Guid.NewGuid().ToString("N");
-        var repo = Path.Combine(space.Source, "repositories", "demo");
-        Directory.CreateDirectory(repo);
-        git.SetBinding(new GitProjectBinding(projectId, repo, "main"));
-        var commitHash = new string('a', 40);
-        var signedEvent = git.CreateEvent(projectId, "迁移项目", "main", store.GetSettings().Profile.DeviceId,
-            "迁移测试", "Created", commitHash, null,
-            [new GitCommitPoint(commitHash, [], "initial", DateTimeOffset.UtcNow)],
-            new GitBundleInfo(new string('b', 64), 1, Path.Combine(git.BundleDirectory, "fixture.bundle")));
         using var client = new PeerClient(store);
         var chat = new ChatService(store, client);
         var message = chat.QueueText(peer.DeviceId, "聊天历史");
@@ -228,10 +218,6 @@ public sealed class StorageLocationTests
         var migratedAttachment = Assert.Single(migratedFeedback.GetDraft().Attachments);
         Assert.True(StorageLocation.IsWithin(migratedAttachment.StagedPath, space.Target));
         Assert.Equal("附件", File.ReadAllText(migratedAttachment.StagedPath));
-        var migratedGit = new GitCollaborationStore(space.Target);
-        Assert.Equal(git.MemberId, migratedGit.MemberId);
-        Assert.Equal(signedEvent.Signature, Assert.Single(migratedGit.GetEvents()).Signature);
-        Assert.Equal(Path.Combine(space.Target, "repositories", "demo"), migratedGit.GetBinding(projectId)!.RepositoryPath);
         Assert.True(File.Exists(copy.SourcePath));
         Assert.Equal(copy.SourcePath, store.GetResource(copy.Id)!.SourcePath);
         Assert.Equal(attachment, feedback.GetDraft().Attachments[0].StagedPath);

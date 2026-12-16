@@ -14,7 +14,7 @@ public partial class MainWindow
     private bool chatNotificationsInitialized, chatFlashing, chatFlashLit, openingChatNotification;
     private long chatUnreadCount;
     private DateTimeOffset? nextChatMuteExpiry;
-    private bool IsChatForeground => Tabs.SelectedIndex == 3 &&
+    private bool IsChatForeground => Tabs.SelectedIndex == 2 &&
         (chatNotificationServices?.IsForeground() ?? (IsVisible && IsActive && WindowState != WindowState.Minimized));
 
     private void InitializeChatNotifications()
@@ -101,9 +101,9 @@ public partial class MainWindow
             ActivateForChatNotification();
             // Await the settings draft decision; a canceled/failed save must never select
             // a hidden chat or mark its messages read behind the settings page.
-            if (!await CanNavigateFromSettingsAsync(3)) return false;
-            SetSettingsNavigationPage(3);
-            currentPageIndex = 3;
+            if (!await CanNavigateFromSettingsAsync(2)) return false;
+            SetSettingsNavigationPage(2);
+            currentPageIndex = 2;
             UpdatePageHeader();
             RefreshChatConversations();
             ChatConversationList.SelectedItem = ChatConversations.FirstOrDefault(c => c.PeerId == peerId);

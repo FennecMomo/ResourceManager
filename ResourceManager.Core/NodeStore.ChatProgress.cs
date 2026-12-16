@@ -30,6 +30,21 @@ public sealed partial class NodeStore
         }
     }
 
+    public Dictionary<string, ChatProgressReceipt> GetCachedChatProgress(string peerId)
+    {
+        lock (gate)
+        {
+            using var db = Open();
+            using var command = Cmd(db, "SELECT json FROM chat_progress_cache WHERE peer_id=$peer", "$peer", peerId);
+            using var rows = command.ExecuteReader();
+            var result = new Dictionary<string, ChatProgressReceipt>(StringComparer.Ordinal);
+            while (rows.Read())
+                if (JsonSerializer.Deserialize<ChatProgressReceipt>(rows.GetString(0)) is { } receipt)
+                    result[receipt.MessageId] = receipt;
+            return result;
+        }
+    }
+
     public bool SaveChatProgress(string peerId, ChatProgressReceipt receipt)
     {
         if (receipt.DownloadedBytes < 0 || receipt.TotalBytes < 0 || receipt.DownloadedBytes > receipt.TotalBytes ||
@@ -41,6 +56,7 @@ public sealed partial class NodeStore
             var previous = GetCachedChatProgress(peerId, receipt.MessageId);
             // A later poll must not undo an already observed read acknowledgement.
             receipt = receipt with { Read = receipt.Read || previous?.Read == true, ObservedUtc = DateTimeOffset.UtcNow };
+            if (previous is not null && (receipt with { ObservedUtc = previous.ObservedUtc }) == previous) return false;
             using var db = Open();
             using var command = Cmd(db, """
                 INSERT INTO chat_progress_cache(peer_id,message_id,json) VALUES($peer,$msg,$json)

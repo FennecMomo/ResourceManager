@@ -2,6 +2,35 @@ namespace ResourceManager.Core;
 
 public sealed partial class NodeStore
 {
+    internal sealed record DownloadFileState(string? Sha256, string? PartialHash = null, string? Tag = null);
+
+    internal Dictionary<string, DownloadFileState> DownloadFiles(string job)
+    {
+        lock (gate)
+        {
+            using var db = Open();
+            using var cmd = Cmd(db, "SELECT relative,sha256,partial_hash,tag FROM download_files WHERE job=$job", "$job", job);
+            using var reader = cmd.ExecuteReader();
+            var files = new Dictionary<string, DownloadFileState>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read())
+                files[reader.GetString(0)] = new(reader[1] as string, reader[2] as string, reader[3] as string);
+            return files;
+        }
+    }
+
+    internal void SaveDownloadFile(string job, string relative, DownloadFileState file)
+    {
+        lock (gate)
+        {
+            using var db = Open();
+            using var cmd = Cmd(db, """
+                INSERT OR REPLACE INTO download_files(job,relative,sha256,partial_hash,tag)
+                VALUES($job,$relative,$hash,$partial,$tag)
+                """, "$job", job, "$relative", relative, "$hash", file.Sha256, "$partial", file.PartialHash, "$tag", file.Tag);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     internal DownloadJob CreateDownload(PeerInfo peer, RemoteResource resource, string destinationDirectory, string? localName = null)
     {
         if (!resource.Available) throw new InvalidOperationException("资源当前不可下载。");

@@ -125,10 +125,10 @@ public partial class MainWindow
             SetSettingsNavigationPage(currentPageIndex);
             return false;
         }
-        if (currentPageIndex != 7 || targetPage == 7 || !HasUnsavedSettings) return true;
+        if (currentPageIndex != 6 || targetPage == 6 || !HasUnsavedSettings) return true;
         // Restore both selectors before displaying a modal or awaiting save: every navigation path
         // (sidebar, download, toast, keyboard) must keep the editor and its draft together.
-        SetSettingsNavigationPage(7);
+        SetSettingsNavigationPage(6);
         resolvingSettingsNavigation = true;
         try
         {

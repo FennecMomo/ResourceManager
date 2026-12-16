@@ -52,8 +52,12 @@ public sealed partial class NodeStore
                 if (id.Length != 72 || !id.StartsWith("private-", StringComparison.Ordinal) ||
                     !id[8..].All(Uri.IsHexDigit) || retained.Contains(id)) continue;
                 if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) continue;
-                Directory.Delete(root, true);
-                count++;
+                lock (gate)
+                {
+                    if (CopyInUse(root)) continue;
+                    Directory.Delete(root, true);
+                    count++;
+                }
             }
             return count;
         }

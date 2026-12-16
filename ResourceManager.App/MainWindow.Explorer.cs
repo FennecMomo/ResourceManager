@@ -5,14 +5,15 @@ namespace ResourceManager.App;
 
 public partial class MainWindow
 {
-    private bool handlingExplorerFileAction;
+    private readonly SemaphoreSlim explorerActions = new(1, 1);
 
     internal async Task HandleExplorerFileActionAsync(ExplorerFileAction action)
     {
-        if (exiting || handlingExplorerFileAction) return;
-        handlingExplorerFileAction = true;
+        // Dispatcher callbacks may re-enter while a modal dialog is open. Process each accepted action in order.
+        await explorerActions.WaitAsync();
         try
         {
+            if (exiting) return;
             ShowWindow();
             if (!File.Exists(action.Path) && !Directory.Exists(action.Path))
             {
@@ -66,6 +67,6 @@ public partial class MainWindow
             AppLog.Write("处理 Windows 文件右键操作失败", ex);
             SetStatus($"右键操作失败：{ex.Message}");
         }
-        finally { handlingExplorerFileAction = false; }
+        finally { explorerActions.Release(); }
     }
 }

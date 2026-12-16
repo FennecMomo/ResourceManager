@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
 namespace ResourceManager.Core;
@@ -365,16 +364,6 @@ public sealed class StorageLocation(string configurationPath)
                 }
                 using var checkpoint = db.CreateCommand(); checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)"; checkpoint.ExecuteNonQuery();
             }
-        }
-        var stateFile = Path.Combine(stage, "git-collaboration", "state.json");
-        if (File.Exists(stateFile))
-        {
-            var state = JsonNode.Parse(File.ReadAllText(stateFile)) ?? throw new InvalidDataException("Git 协作资料为空。");
-            if (state["Bindings"] is JsonArray bindings)
-                foreach (var binding in bindings)
-                    if (binding?["RepositoryPath"]?.GetValue<string>() is string path)
-                        binding["RepositoryPath"] = Remap(path, source, target);
-            File.WriteAllText(stateFile, state.ToJsonString());
         }
     }
 

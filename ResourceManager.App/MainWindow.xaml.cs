@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -34,7 +35,6 @@ public partial class MainWindow : Window
     private readonly ChatService chat;
     private readonly AiRequestService aiRequests;
     private readonly FeedbackStore feedbackStore = new();
-    private readonly GitCollaborationStore gitProjects = new(NodeDefaults.DataDirectory);
     private readonly FeedbackSecretStore feedbackSecrets;
     private readonly FeedbackServerClient feedbackServerClient = new();
     private readonly GitHubFeedbackClient githubFeedbackClient = new();
@@ -49,7 +49,6 @@ public partial class MainWindow : Window
     private Func<CancellationToken, Action<DiscoveredPeer>, Task>? isolatedDeviceDiscovery = null;
     private long NextPeerProbe(string id) => peerProbeEpochs[id] = peerProbeEpochs.GetValueOrDefault(id) + 1;
     private readonly Dictionary<string, IReadOnlyList<RemoteResource>> peerCatalogs = [];
-    private readonly Dictionary<string, string[]> peerCapabilities = [];
     private readonly HashSet<string> openReminders = [];
     private readonly List<ReminderWindow> reminderWindows = [];
     private readonly Dictionary<string, ActiveDownload> activeDownloads = [];
@@ -112,7 +111,6 @@ public partial class MainWindow : Window
         this.startedWithWindows = startedWithWindows;
         feedbackSecrets = new FeedbackSecretStore(NodeDefaults.DataDirectory);
         InitializeComponent();
-        Closed += (_, _) => ShareProjects.Dispose();
         if (desktopIntegration) InitializeStorage();
         PreviewMouseWheel += MainWindow_PreviewMouseWheel;
         if (startedWithWindows)
@@ -129,7 +127,7 @@ public partial class MainWindow : Window
         reminders = new ReminderService(store, client);
         chat = new ChatService(store, client);
         aiRequests = new AiRequestService(store, chat, new CodexFileFinder());
-        node = new PeerNode(store, discovery, mappingManager, reminders, gitProjects, chat, aiRequests);
+        node = new PeerNode(store, discovery, mappingManager, reminders, chat, aiRequests);
         aiRequests.Changed += () => Dispatcher.BeginInvoke(OnAiRequestsChanged);
         gatewayDiscovery = new GatewayDiscoveryService(store, client);
         downloader = new DownloadManager(store, client);
@@ -183,7 +181,6 @@ public partial class MainWindow : Window
         RefreshFavoritesView();
         RefreshDownloadsView();
         InitializeFeedback();
-        RefreshGitProjectList();
         InitializeServers();
         InitializeChatEditor();
         InitializeChatNotifications();
@@ -316,7 +313,6 @@ public partial class MainWindow : Window
         else
             await RefreshAllAsync(skipIfBusy: true);
         await PumpChatSafeAsync();
-        if (Tabs.SelectedIndex == 2) await RefreshGitAsync();
         if (DateTimeOffset.UtcNow >= nextRouterInfoRefresh) await RefreshRouterInfoAsync();
         if (DateTimeOffset.UtcNow >= nextMappingMaintenance) await MaintainMappingsAsync();
     }
@@ -444,13 +440,15 @@ public partial class MainWindow : Window
             UpdateActions();
             return;
         }
+        if (staleCatalogs.Contains(row.Peer.DeviceId)) PeerHeading.Text += "（刷新失败，显示上次目录）";
         PeerEmptyText.Text = "这台设备还没有发布资源。";
         foreach (var resource in resources)
-            RemoteResources.Add(new ResourceRow(resource, resource.Name, KindText(resource.Kind), ModeText(resource.Mode), SizeText(resource.Size), resource.Available ? "可下载" : "原文件不可用", resource.Note));
+            RemoteResources.Add(new ResourceRow(resource, resource.Name, KindText(resource.Kind), ModeText(resource.Mode), resource.SizePending ? "计算中" : SizeText(resource.Size), resource.Available ? "可下载" : "原文件不可用", resource.Note));
         RebuildRemoteTree(selected);
         UpdateActions();
     }
 
+    private readonly HashSet<string> staleCatalogs = [];
     private readonly Dictionary<(string Peer, string Resource), string> favoriteAccessStates = [];
     private void RefreshFavoritesView()
     {
@@ -463,6 +461,7 @@ public partial class MainWindow : Window
             var remote = peerCatalogs.GetValueOrDefault(item.PeerId)?.FirstOrDefault(r => r.Id == item.ResourceId);
             var status = state switch
             {
+                "在线" when remote is null && staleCatalogs.Contains(item.PeerId) => "目录刷新失败",
                 "在线" when remote is null => favoriteAccessStates.GetValueOrDefault((item.PeerId, item.ResourceId), "资源已撤销"),
                 "在线" when !remote.Available => "原文件不可用",
                 "在线" => "可下载",
@@ -580,12 +579,12 @@ public partial class MainWindow : Window
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
-                deadline.CancelAfter(TimeSpan.FromSeconds(6));
-                var catalog = await client.GetCatalogAfterProbeAsync(candidate, hello, deadline.Token);
+                deadline.CancelAfter(TimeSpan.FromMinutes(2));
+                var catalog = await client.GetCatalogAfterProbeAsync(candidate, hello, deadline.Token, summary: true);
                 if (peerProbeEpochs.GetValueOrDefault(peer.DeviceId) != epoch) return;
+                staleCatalogs.Remove(peer.DeviceId);
                 peerCatalogs[peer.DeviceId] = catalog.Resources;
                 peerResourceGroups[peer.DeviceId] = catalog.Groups;
-                peerCapabilities[peer.DeviceId] = catalog.Hello.Capabilities ?? [];
                 using var favoritesDeadline = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
                 favoritesDeadline.CancelAfter(TimeSpan.FromSeconds(4));
                 foreach (var favorite in store.GetFavorites().Where(item => item.PeerId == peer.DeviceId))
@@ -604,11 +603,17 @@ public partial class MainWindow : Window
                 }
             }
             catch (OperationCanceledException) when (updateCancellation.IsCancellationRequested) { throw; }
-            catch
+            catch (Exception ex)
             {
-                peerCatalogs.Remove(peer.DeviceId);
-                peerResourceGroups.Remove(peer.DeviceId);
-                peerCapabilities.Remove(peer.DeviceId);
+                if (peerProbeEpochs.GetValueOrDefault(peer.DeviceId) != epoch) return;
+                if (ex is OperationCanceledException or HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError })
+                    staleCatalogs.Add(peer.DeviceId);
+                else
+                {
+                    peerCatalogs.Remove(peer.DeviceId);
+                    peerResourceGroups.Remove(peer.DeviceId);
+                }
+                AppLog.Write("刷新设备资源目录失败", ex);
             }
             RefreshPeersView();
             return;
@@ -621,7 +626,6 @@ public partial class MainWindow : Window
             peerStatus[peer.DeviceId] = "离线";
         peerCatalogs.Remove(peer.DeviceId);
         peerResourceGroups.Remove(peer.DeviceId);
-        peerCapabilities.Remove(peer.DeviceId);
         RefreshPeersView();
     }
 
@@ -637,7 +641,6 @@ public partial class MainWindow : Window
         {
             ("设备", "连接同事的电脑，浏览他们分享的资源"),
             ("我的发布", "决定哪些资源可以被其他设备看到"),
-            ("Git 协作", "与附近设备交换提交，查看每个成员的开发进度"),
             ("聊天", "与已连接设备直接交谈，离线消息会在本机等待补发"),
             ("收藏", "常用资源的快捷入口和当前状态"),
             ("下载", "查看传输进度，继续中断的任务"),
@@ -645,7 +648,6 @@ public partial class MainWindow : Window
             ("设置", "管理资料、连接方式和运行偏好"),
             ("服务器", "通过公网地址加入服务器，查看在线设备"),
             ("更新历程", "沿着时间轴回看每个版本的功能新增与变化"),
-            ("应用站", "按标签浏览应用、查看预览图，在线体验或下载使用")
         };
         var page = pages[Math.Clamp(Tabs.SelectedIndex, 0, pages.Length - 1)];
         PageTitleText.Text = page.Title;
@@ -661,13 +663,12 @@ public partial class MainWindow : Window
         if (NavList.SelectedIndex != Tabs.SelectedIndex) NavList.SelectedIndex = Tabs.SelectedIndex;
         UpdatePageHeader();
         if (!IsLoaded) return;
-        if (Tabs.SelectedIndex is 0 or 4) await RefreshAllAsync();
+        if (Tabs.SelectedIndex is 0 or 3) await RefreshAllAsync();
         if (Tabs.SelectedIndex == 1) RefreshLocalView();
-        if (Tabs.SelectedIndex == 2) await RefreshGitAsync();
-        if (Tabs.SelectedIndex == 3) { RefreshChatConversations(); RefreshChatTimeline(); }
-        if (Tabs.SelectedIndex == 5) RefreshDownloadsView();
-        if (Tabs.SelectedIndex == 6) await RefreshFeedbackTargetHealthAsync();
-        if (Tabs.SelectedIndex == 7) await RefreshRouterInfoAsync();
+        if (Tabs.SelectedIndex == 2) { RefreshChatConversations(); RefreshChatTimeline(); }
+        if (Tabs.SelectedIndex == 4) RefreshDownloadsView();
+        if (Tabs.SelectedIndex == 5) await RefreshFeedbackTargetHealthAsync();
+        if (Tabs.SelectedIndex == 6) await RefreshRouterInfoAsync();
     }
 
     private void PeersGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshSelectedResources();
@@ -997,7 +998,6 @@ public partial class MainWindow : Window
         {
             peerStatus[deviceId] = "离线";
             peerCatalogs.Remove(deviceId);
-            peerCapabilities.Remove(deviceId);
         }
         RefreshGatewaysView();
         RefreshPeersView();
@@ -1079,7 +1079,6 @@ public partial class MainWindow : Window
         store.RemovePeer(row.Peer.DeviceId, deleteChatHistory: choice == MessageBoxResult.No);
         peerStatus.Remove(row.Peer.DeviceId);
         peerCatalogs.Remove(row.Peer.DeviceId);
-        peerCapabilities.Remove(row.Peer.DeviceId);
         RefreshPeersView(); RefreshFavoritesView(); RefreshChatConversations(); RefreshChatTimeline();
         SetStatus("设备已移除，本机备注一并删除。");
     }
@@ -1292,7 +1291,7 @@ public partial class MainWindow : Window
             var job = ChooseDownloadJob(peer, resource, saveAs);
             if (job is null) return;
             RefreshDownloadsView();
-            Tabs.SelectedIndex = 5;
+            Tabs.SelectedIndex = 4;
             QueueDownload(job.Id);
             SetStatus($"下载保存位置：{job.TargetPath}");
         }
@@ -1301,7 +1300,7 @@ public partial class MainWindow : Window
 
     private void QueueDownload(string id)
     {
-        if (activeDownloads.ContainsKey(id)) return;
+        if (activeDownloads.ContainsKey(id) || removingDownloads.Contains(id)) return;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(downloadCancellation.Token);
         var active = new ActiveDownload(cancellation);
         activeDownloads.Add(id, active);
@@ -1375,8 +1374,8 @@ public partial class MainWindow : Window
         var message = completed
             ? $"从下载列表移除“{row.Name}”？\n\n已经下载的文件会保留在原位置。"
             : active is not null
-                ? $"暂停并移除“{row.Name}”？\n\n已下载的临时内容会一起删除。"
-                : $"移除“{row.Name}”？\n\n已下载的临时内容会一起删除。";
+                ? $"暂停并移除“{row.Name}”？\n\n仅清理本任务可核实的临时文件，已保存文件和其他内容会保留。"
+                : $"移除“{row.Name}”？\n\n仅清理本任务可核实的临时文件，已保存文件和其他内容会保留。";
         if (System.Windows.MessageBox.Show(message, "确认移除下载任务", MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
@@ -1390,8 +1389,8 @@ public partial class MainWindow : Window
                 await active.Task;
             }
             var latest = store.GetDownload(row.Job.Id) ?? row.Job;
-            downloader.RemoveJob(row.Job.Id, latest.Status != "已完成");
-            SetStatus(latest.Status == "已完成" ? "下载记录已移除，本地文件已保留。" : "下载任务和临时内容已移除。");
+            await Task.Run(() => downloader.RemoveJob(row.Job.Id, latest.Status != "已完成"));
+            SetStatus(latest.Status == "已完成" ? "下载记录已移除，本地文件已保留。" : "下载记录已移除，已保存文件和无法确认归属的内容已保留。");
         }
         catch (Exception ex) { ShowError("移除下载任务失败", ex); }
         finally
@@ -2235,7 +2234,6 @@ public partial class MainWindow : Window
         timer.Stop();
         gatewayRefreshCancellation?.Cancel();
         feedbackCancellation.Cancel();
-        gitCancellation.Cancel();
         var downloads = activeDownloads.Values.Select(active => active.Task).ToArray();
         if (downloads.Length > 0)
         {
@@ -2258,7 +2256,6 @@ public partial class MainWindow : Window
             updateCancellation.Dispose();
             downloadCancellation.Dispose();
             feedbackCancellation.Dispose();
-            gitCancellation.Dispose();
             tray.Visible = false;
             tray.Dispose();
             chatUnreadIcon?.Dispose();

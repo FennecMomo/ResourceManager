@@ -32,48 +32,64 @@ public sealed partial class NodeStore
                 if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("资源已撤销。");
 
             if (previous.Mode != PublishMode.Copy) return new(updated, false, null);
-            // Delete only the unique managed root after the durable reference switch.
-            // Existing references and resumable uploads can still need that copy.
-            var root = Path.GetFullPath(Path.Combine(LibraryDirectory, id));
             try
             {
-                if (!Guid.TryParseExact(id, "N", out _) || !StorageLocation.IsWithin(root, LibraryDirectory) ||
-                    !StorageLocation.IsWithin(previous.SourcePath, root))
-                    throw new IOException("旧副本路径不符合清理范围。");
-                bool UsesRoot(string path) => path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
-                    StorageLocation.IsWithin(path, root) || StorageLocation.IsWithin(root, path);
-                bool PrivateUsesRoot()
-                {
-                    using var db = Open();
-                    using var command = Cmd(db, "SELECT source_path FROM private_resources");
-                    using var reader = command.ExecuteReader();
-                    while (reader.Read()) if (UsesRoot(reader.GetString(0))) return true;
-                    return false;
-                }
-                if (GetResources().Any(r => UsesRoot(r.SourcePath)) ||
-                    PrivateUsesRoot() ||
-                    GetUploads().Any(job => UsesRoot(job.SourcePath)))
-                    throw new IOException("旧副本仍被其他发布、私发或上传任务引用，已保留。");
-                void CheckTree(string path)
-                {
-                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                        throw new IOException("旧副本包含链接，已保留供检查。");
-                    if (Directory.Exists(path)) foreach (var child in Directory.EnumerateFileSystemEntries(path)) CheckTree(child);
-                }
-                if (Directory.Exists(root))
-                {
-                    for (var parent = Path.GetDirectoryName(root); parent is not null; parent = Path.GetDirectoryName(parent))
-                        if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
-                            throw new IOException("旧副本所在路径包含链接，已保留供检查。");
-                    CheckTree(root);
-                    Directory.Delete(root, true);
-                }
+                if (!TryDeleteManagedCopy(previous, false))
+                    return new(updated, false, "引用已更换，旧副本仍被其他发布、私发或上传任务引用，已保留。");
                 return new(updated, true, null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return new(updated, false, "引用已更换，旧副本未完全清理：" + ex.Message);
             }
+        }
+    }
+
+    private bool CopyInUse(string root)
+    {
+        bool UsesRoot(string path) => path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+            StorageLocation.IsWithin(path, root) || StorageLocation.IsWithin(root, path);
+        bool PrivateUsesRoot()
+        {
+            using var db = Open();
+            using var command = Cmd(db, "SELECT source_path FROM private_resources");
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) if (UsesRoot(reader.GetString(0))) return true;
+            return false;
+        }
+        return GetResources().Any(r => UsesRoot(r.SourcePath)) || PrivateUsesRoot() ||
+               GetUploads().Any(job => UsesRoot(job.SourcePath));
+    }
+
+    private bool TryDeleteManagedCopy(LocalResource previous, bool isPrivate)
+    {
+        if (previous.Mode != PublishMode.Copy) return false;
+        lock (resourceCopyGate)
+        lock (gate)
+        {
+            var id = previous.Id;
+            var library = isPrivate ? PrivateResourceDirectory : LibraryDirectory;
+            var root = Path.GetFullPath(Path.Combine(library, id));
+            var valid = isPrivate ? id.Length == 72 && id.StartsWith("private-", StringComparison.Ordinal) && id[8..].All(Uri.IsHexDigit)
+                : Guid.TryParseExact(id, "N", out _);
+            if (!valid || !StorageLocation.IsWithin(root, library) || !StorageLocation.IsWithin(previous.SourcePath, root))
+                throw new IOException("副本路径不符合清理范围。");
+            if (CopyInUse(root)) return false;
+            void CheckTree(string path)
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("旧副本包含链接，已保留供检查。");
+                if (Directory.Exists(path)) foreach (var child in Directory.EnumerateFileSystemEntries(path)) CheckTree(child);
+            }
+            if (Directory.Exists(root))
+            {
+                for (var parent = Path.GetDirectoryName(root); parent is not null; parent = Path.GetDirectoryName(parent))
+                    if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("旧副本所在路径包含链接，已保留供检查。");
+                CheckTree(root);
+                Directory.Delete(root, true);
+            }
+            return true;
         }
     }
 }

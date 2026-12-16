@@ -18,7 +18,6 @@ public sealed class PeerNode : IAsyncDisposable
     private readonly ReminderService? reminders;
     private readonly ChatService? chat;
     private readonly AiRequestService? aiRequests;
-    private readonly GitCollaborationStore gitProjects;
     private WebApplication? app;
 
     public PeerNode(NodeStore store)
@@ -28,14 +27,13 @@ public sealed class PeerNode : IAsyncDisposable
     }
 
     public PeerNode(NodeStore store, LanDiscoveryService discovery, UpnpPortMappingManager mappingManager,
-        ReminderService? reminders = null, GitCollaborationStore? gitProjects = null, ChatService? chat = null, AiRequestService? aiRequests = null)
+        ReminderService? reminders = null, ChatService? chat = null, AiRequestService? aiRequests = null)
     {
         this.store = store;
         this.mappingManager = mappingManager;
         this.reminders = reminders;
         this.chat = chat;
         this.aiRequests = aiRequests;
-        this.gitProjects = gitProjects ?? new GitCollaborationStore(store.DataDirectory);
         catalog = new ResourceCatalog(store);
         routerDiscovery = new RouterDiscoveryCoordinator(store, discovery, mappingManager);
     }
@@ -47,7 +45,7 @@ public sealed class PeerNode : IAsyncDisposable
     {
         var settings = store.GetSettings();
         var capabilities = new List<string> { NodeDefaults.RouterDiscoveryCapability, NodeDefaults.UpnpMappingCapability,
-            "git-collaboration-v1", "resource-groups-v1", PeerProof.Capability, "resource-access-v1", "workspace-resources-v1" };
+            "resource-hash-v1", "resource-groups-v1", PeerProof.Capability, "resource-access-v1", "workspace-resources-v1" };
         if (reminders is not null) capabilities.Add(NodeDefaults.ReminderCapability);
         if (chat is not null) capabilities.AddRange([NodeDefaults.ChatCapability, NodeDefaults.PrivateResourceCapability, NodeDefaults.ChatProgressCapability]);
         if (aiRequests is not null) capabilities.Add(AiRequestService.Capability);
@@ -91,11 +89,6 @@ public sealed class PeerNode : IAsyncDisposable
                     context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
                     return;
                 }
-            }
-            if (context.Request.Path.Value == "/api/v1/git/sync")
-            {
-                var limit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-                if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = 2 * 1024 * 1024;
             }
             await next();
         });
@@ -155,23 +148,10 @@ public sealed class PeerNode : IAsyncDisposable
             return Visitor(context) is null || resource is null && store.PreviouslySawResource(id, Visitor(context)) ? Results.NotFound() : Results.StatusCode(403);
         }
         instance.MapGet("/api/v1/resources", (HttpContext context) => Results.Ok(store.VisibleCatalog(Visitor(context), catalog, context.RequestAborted).Resources));
-        instance.MapGet("/api/v1/resource-catalog", (HttpContext context) => Results.Ok(store.VisibleCatalog(Visitor(context), catalog, context.RequestAborted)));
+        instance.MapGet("/api/v1/resource-catalog", (HttpContext context, bool? summary) => Results.Ok(
+            summary == true ? store.VisibleCatalog(Visitor(context), r => catalog.Summary(r, instance.Lifetime.ApplicationStopping), context.RequestAborted)
+                : store.VisibleCatalog(Visitor(context), catalog, context.RequestAborted)));
         instance.MapGet("/api/v1/resources/{id}", (string id, HttpContext context) => AccessDenied(id, context) ?? Results.Ok(catalog.Describe(store.GetResource(id)!, context.RequestAborted)));
-        instance.MapPost("/api/v1/git/sync", (GitSyncRequest request) =>
-        {
-            if (request.Events is null || request.Known is null ||
-                request.Events.Length > 50 || request.Known.Length > 2000)
-                return Results.BadRequest("协作记录数量过多。");
-            gitProjects.Merge(request.Events);
-            return Results.Ok(new GitSyncResponse(gitProjects.GetMissing(request.Known), gitProjects.GetVersions()));
-        });
-        instance.MapGet("/api/v1/git/bundles/{hash}", (string hash) =>
-        {
-            if (!gitProjects.GetEvents().Any(item => item.BundleHash == hash)) return Results.NotFound();
-            var path = gitProjects.BundlePath(hash);
-            return path is null ? Results.NotFound() : Results.File(path, "application/octet-stream",
-                enableRangeProcessing: true);
-        });
         instance.MapGet("/api/v1/updates/latest", async (HttpContext context, CancellationToken token) =>
         {
             var update = await catalog.FindLatestUpdateAsync(token, resource => store.CanAccessGroup(resource.GroupId, Visitor(context))).ConfigureAwait(false);
@@ -219,6 +199,30 @@ public sealed class PeerNode : IAsyncDisposable
                 store.GetPeerEndpoints(peerId).Any(endpoint => endpoint.Ip == RemoteIp(context) && endpoint.Source != "DeviceChanged")
                 ? peerId : null;
         }
+        async Task<IResult> FileMetadata(string id, string? path, HttpContext context, bool isPrivate)
+        {
+            string? recipient = null;
+            if (isPrivate)
+            {
+                recipient = PrivateRecipient(id, context);
+                if (recipient is null) return Results.NotFound();
+            }
+            else if (AccessDenied(id, context) is { } denied) return denied;
+            try
+            {
+                var file = catalog.ResolveFile(id, path, recipient);
+                await using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
+                var tag = isPrivate ? $"\"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}\"" : ResourceCatalog.FileEtag(file);
+                var hash = await System.Security.Cryptography.SHA256.HashDataAsync(input, context.RequestAborted);
+                return Results.Ok(new WorkspaceFileMetadata(input.Length, tag, Convert.ToHexString(hash)));
+            }
+            catch (ArgumentException) { return Results.BadRequest(); }
+            catch (IOException) { return Results.NotFound(); }
+        }
+        instance.MapGet("/api/v1/resources/{id}/meta", (string id, string? path, HttpContext context) =>
+            FileMetadata(id, path, context, false));
+        instance.MapGet("/api/v1/chat/resources/{id}/meta", (string id, string? path, HttpContext context) =>
+            FileMetadata(id, path, context, true));
         instance.MapGet("/api/v1/chat/resources/{id}", (string id, HttpContext context) =>
         {
             var peerId = PrivateRecipient(id, context);
@@ -321,7 +325,6 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
     private readonly HttpClient http = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromSeconds(8) };
     // A publisher may need to scan a large directory or prepare a file before responding.
     private readonly HttpClient resourceHttp = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromMinutes(2) };
-    private readonly HttpClient gitHttp = new(new PeerAuthenticationHandler(store, supportsReminders, supportsChat)) { Timeout = TimeSpan.FromMinutes(30) };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private static Uri Base(string ip, int port)
@@ -422,15 +425,15 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
     }
 
     public async Task<(PeerHello Hello, IReadOnlyList<RemoteResource> Resources, IReadOnlyList<ResourceGroup> Groups)> GetCatalogAfterProbeAsync(
-        PeerInfo peer, PeerHello hello, CancellationToken cancellationToken = default)
+        PeerInfo peer, PeerHello hello, CancellationToken cancellationToken = default, bool summary = false)
     {
         if ((hello.Capabilities ?? []).Contains("resource-groups-v1", StringComparer.Ordinal))
         {
-            var tree = await http.GetFromJsonAsync<ResourceTreeCatalog>(Route(peer, "resource-catalog"), Json, cancellationToken).ConfigureAwait(false)
+            var tree = await resourceHttp.GetFromJsonAsync<ResourceTreeCatalog>(Route(peer, summary ? "resource-catalog?summary=true" : "resource-catalog"), Json, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidDataException("资源目录响应为空。");
             return (hello, tree.Resources, tree.Groups);
         }
-        var resources = await http.GetFromJsonAsync<List<RemoteResource>>(Route(peer, "resources"), Json, cancellationToken)
+        var resources = await resourceHttp.GetFromJsonAsync<List<RemoteResource>>(Route(peer, "resources"), Json, cancellationToken)
                    .ConfigureAwait(false) ?? [];
         return (hello, resources, [new ResourceGroup(NodeStore.DefaultResourceGroupId, "默认组", null, 0, DateTimeOffset.UnixEpoch)]);
     }
@@ -552,71 +555,6 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
             .ConfigureAwait(false) ?? throw new InvalidDataException("对方未返回本地更新源资料。");
     }
 
-    public async Task<GitSyncResponse> SyncGitAsync(PeerInfo peer, IReadOnlyList<GitProjectEvent> events,
-        IReadOnlyList<GitLineVersion> known,
-        CancellationToken cancellationToken = default)
-    {
-        await ProbeAsync(peer, cancellationToken).ConfigureAwait(false);
-        using var response = await gitHttp.PostAsJsonAsync(Route(peer, "git/sync"),
-            new GitSyncRequest(events.ToArray(), known.ToArray()), Json, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<GitSyncResponse>(Json, cancellationToken).ConfigureAwait(false)
-               ?? throw new InvalidDataException("对方未返回 Git 协作记录。");
-    }
-
-    public async Task<string> DownloadGitBundleAsync(PeerInfo peer, GitBundleInfo bundle,
-        CancellationToken cancellationToken = default)
-    {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(bundle.Hash, "^[0-9a-f]{64}$") ||
-            bundle.Size is <= 0 or > 1024L * 1024 * 1024)
-            throw new InvalidDataException("协作包资料无效。");
-        await ProbeAsync(peer, cancellationToken).ConfigureAwait(false);
-        Directory.CreateDirectory(Path.GetDirectoryName(bundle.Path)!);
-        var temporary = bundle.Path + ".download";
-        var offset = File.Exists(temporary) ? new FileInfo(temporary).Length : 0;
-        if (offset > bundle.Size) { File.Delete(temporary); offset = 0; }
-        if (offset == bundle.Size && await GitBundleFile.VerifyAsync(temporary, bundle.Hash,
-                bundle.Size, cancellationToken).ConfigureAwait(false))
-        {
-            File.Move(temporary, bundle.Path, true);
-            return bundle.Path;
-        }
-        if (offset == bundle.Size) { File.Delete(temporary); offset = 0; }
-        using var request = new HttpRequestMessage(HttpMethod.Get,
-            Route(peer, $"git/bundles/{Uri.EscapeDataString(bundle.Hash)}"));
-        if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
-        using var response = await gitHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if (offset > 0 && response.StatusCode != HttpStatusCode.PartialContent) offset = 0;
-        if (offset > 0 && response.Content.Headers.ContentRange?.From != offset)
-            throw new InvalidDataException("协作包续传的起点与请求不一致。");
-        StorageLocation.EnsureSpace(Path.GetDirectoryName(bundle.Path)!, bundle.Size - offset);
-        await using (var output = new FileStream(temporary, offset == 0 ? FileMode.Create : FileMode.Append,
-                         FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.Asynchronous))
-        await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-        {
-            var buffer = new byte[1024 * 1024];
-            int read;
-            var total = offset;
-            while ((read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-                if (total > bundle.Size) throw new InvalidDataException("协作包超过预期大小。");
-                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            }
-        }
-        if (new FileInfo(temporary).Length != bundle.Size) throw new InvalidDataException("协作包下载不完整。");
-        if (!await GitBundleFile.VerifyAsync(temporary, bundle.Hash, bundle.Size,
-                cancellationToken).ConfigureAwait(false))
-        {
-            File.Delete(temporary);
-            throw new InvalidDataException("协作包 SHA-256 校验失败。");
-        }
-        File.Move(temporary, bundle.Path, true);
-        return bundle.Path;
-    }
-
     public async Task<IReadOnlyList<RemoteFile>> GetFilesAsync(PeerInfo peer, string resourceId,
         CancellationToken cancellationToken = default)
     {
@@ -625,6 +563,16 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
         using var response = await resourceHttp.SendAsync(request, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<List<RemoteFile>>(Json, cancellationToken).ConfigureAwait(false) ?? [];
+    }
+
+    public async Task<WorkspaceFileMetadata?> GetFileMetadataAsync(PeerInfo peer, string id, string path, CancellationToken token)
+    {
+        if (!store.GetPeerCapabilities(peer.DeviceId).Contains("resource-hash-v1")) return null;
+        using var request = ResourceRequest(peer, id, $"/meta?path={Uri.EscapeDataString(path)}");
+        using var response = await resourceHttp.SendAsync(request, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<WorkspaceFileMetadata>(Json, token).ConfigureAwait(false)
+            ?? throw new InvalidDataException("发布者未返回文件校验信息。");
     }
 
     public async Task<HttpResponseMessage> OpenFileAsync(PeerInfo peer, string resourceId, string relativePath,
@@ -644,6 +592,5 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
     {
         http.Dispose();
         resourceHttp.Dispose();
-        gitHttp.Dispose();
     }
 }

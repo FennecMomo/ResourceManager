@@ -91,6 +91,7 @@ public sealed class PeerIntegrationTests
         var partial = new DownloadJob("partial", "peer", "resource", "partial.zip", ResourceKind.File,
             partialTarget, "已暂停", 7, 100, null);
         store.SaveDownload(partial);
+        store.SaveDownloadFile(partial.Id, "", new(null, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("partial"u8)), "tag"));
         downloads.RemoveJob(partial.Id, true);
         Assert.Null(store.GetDownload(partial.Id));
         Assert.False(File.Exists(partialTarget + ".rm-part"));
@@ -112,7 +113,7 @@ public sealed class PeerIntegrationTests
         store.SaveDownload(folder);
         downloads.RemoveJob(folder.Id, true);
         Assert.Null(store.GetDownload(folder.Id));
-        Assert.False(Directory.Exists(folderTarget));
+        Assert.Equal("partial folder", File.ReadAllText(Path.Combine(folderTarget, "received.txt")));
     }
 
     [Fact]
@@ -371,6 +372,73 @@ public sealed class PeerIntegrationTests
         await Assert.ThrowsAnyAsync<Exception>(() => second.StartAsync(port, "127.0.0.1"));
         Assert.True(first.IsRunning);
         Assert.False(second.IsRunning);
+    }
+
+    private sealed class PauseFirst(CancellationTokenSource stop) : IProgress<DownloadJob>
+    {
+        public void Report(DownloadJob job)
+        {
+            if (job.DownloadedBytes > 0) stop.Cancel();
+        }
+    }
+
+    [Fact]
+    public async Task ResumeVerifiesContentAndPreservesUnrelatedAndEditedFiles()
+    {
+        using var space = new TestSpace();
+        var publisher = new NodeStore(space.PathFor("publisher"));
+        var receiver = new NodeStore(space.PathFor("receiver"));
+        var port = FreePort();
+        publisher.SaveSettings("sender", null, port, true);
+        await using var node = new PeerNode(publisher);
+        await node.StartAsync(port, "127.0.0.1");
+        using var client = new PeerClient(receiver);
+        var peer = await client.ConnectAsync("127.0.0.1", port);
+        var folder = Directory.CreateDirectory(space.PathFor("source")).FullName;
+        foreach (var name in new[] { "1.txt", "2.txt" }) File.WriteAllText(Path.Combine(folder, name), "AAAA");
+        var resource = publisher.AddResource(folder, PublishMode.Reference);
+        var summary = await client.GetCatalogAfterProbeAsync(peer, await client.ProbeAsync(peer), summary: true);
+        Assert.True(Assert.Single(summary.Resources).SizePending);
+        var remote = (await client.GetResourceAsync(peer, resource.Id))!;
+        var manager = new DownloadManager(receiver, client);
+        async Task<DownloadJob> Pause()
+        {
+            var job = manager.CreateJob(peer, remote, space.PathFor("downloads"));
+            using var stop = new CancellationTokenSource();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                manager.RunAsync(job.Id, new PauseFirst(stop), stop.Token));
+            return job;
+        }
+
+        var a = await Pause();
+        var received = Assert.Single(Directory.GetFiles(a.TargetPath));
+        var source = Path.Combine(folder, Path.GetFileName(received));
+        var stamp = File.GetLastWriteTimeUtc(source);
+        File.WriteAllText(source, "BBBB");
+        File.SetLastWriteTimeUtc(source, stamp);
+        var reopened = new DownloadManager(new NodeStore(receiver.DataDirectory), client);
+        Assert.Equal("已完成", (await reopened.RunAsync(a.Id)).Status);
+        Assert.Equal("BBBB", File.ReadAllText(received));
+
+        var b = await Pause();
+        var edited = Assert.Single(Directory.GetFiles(b.TargetPath));
+        File.WriteAllText(edited, "edit");
+        await Assert.ThrowsAsync<IOException>(() => manager.RunAsync(b.Id));
+        Assert.Equal("edit", File.ReadAllText(edited));
+        var extra = Path.Combine(b.TargetPath, "notes.txt");
+        File.WriteAllText(extra, "keep");
+        manager.RemoveJob(b.Id, true);
+        Assert.Equal("keep", File.ReadAllText(extra));
+        Assert.Equal("edit", File.ReadAllText(edited));
+
+        var c = await Pause();
+        var collision = Directory.GetFiles(folder).Select(p => Path.Combine(c.TargetPath, Path.GetFileName(p)))
+            .Single(p => !File.Exists(p));
+        File.WriteAllText(collision, "mine");
+        await Assert.ThrowsAsync<IOException>(() => manager.RunAsync(c.Id));
+        Assert.Equal("mine", File.ReadAllText(collision));
+        File.Move(collision, collision + ".mine");
+        Assert.Equal("已完成", (await manager.RunAsync(c.Id)).Status);
     }
 
     private static int FreePort()

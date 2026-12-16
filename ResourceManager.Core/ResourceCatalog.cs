@@ -70,6 +70,40 @@ public sealed class ResourceCatalog(NodeStore store)
         finally { updateInspection.Release(); }
     }
 
+    private readonly Dictionary<string, (LocalResource Source, DateTimeOffset Started, Task<RemoteResource> Scan)> summaries = [];
+    private readonly SemaphoreSlim scanSlots = new(2);
+
+    // Device browsing must not wait for every directory to be traversed. The tree and
+    // download endpoints still inspect live files and enforce current permissions.
+    internal RemoteResource Summary(LocalResource resource, CancellationToken lifetime)
+    {
+        if (resource.Kind != ResourceKind.Folder || !Directory.Exists(resource.SourcePath) || IsGitMetadataPath(resource.SourcePath))
+            return Describe(resource, lifetime);
+        lock (summaries)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (summaries.TryGetValue(resource.Id, out var item) && item.Source == resource &&
+                !item.Scan.IsCanceled && !item.Scan.IsFaulted &&
+                (!item.Scan.IsCompleted || now - item.Started < TimeSpan.FromMinutes(2)))
+                return item.Scan.IsCompletedSuccessfully ? item.Scan.Result : Pending();
+
+            foreach (var key in summaries.Where(p => p.Value.Scan.IsCompleted &&
+                         now - p.Value.Started >= TimeSpan.FromMinutes(2)).Select(p => p.Key).ToArray())
+                summaries.Remove(key);
+            var scan = Task.Run(async () =>
+            {
+                await scanSlots.WaitAsync(lifetime).ConfigureAwait(false);
+                try { return Describe(resource, lifetime); }
+                finally { scanSlots.Release(); }
+            }, lifetime);
+            summaries[resource.Id] = (resource, now, scan);
+            return Pending();
+        }
+
+        RemoteResource Pending() => new(resource.Id, resource.Name, resource.Kind, resource.Mode,
+            0, resource.PublishedUtc, true, resource.Note, resource.GroupId, SizePending: true);
+    }
+
     public RemoteResource Describe(LocalResource resource, CancellationToken cancellationToken = default)
     {
         if (IsGitMetadataPath(resource.SourcePath))

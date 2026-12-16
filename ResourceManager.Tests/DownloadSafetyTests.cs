@@ -114,6 +114,41 @@ public sealed class DownloadSafetyTests : IDisposable
         Assert.Equal("\"old\"", File.ReadAllText(job.TargetPath + ".rm-etag"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedTransferOnlyCleansItsOwnUnmodifiedPartial(bool edited)
+    {
+        var client = new FakeClient(resource, (_, _) => new(HttpStatusCode.OK)
+        {
+            Content = new UnknownLengthContent("AA"u8.ToArray()),
+            Headers = { ETag = new EntityTagHeaderValue("\"partial\"") }
+        });
+        var (manager, job) = Setup(client);
+        await Assert.ThrowsAsync<IOException>(() => manager.RunAsync(job.Id));
+        var part = job.TargetPath + ".rm-part";
+        Assert.Equal("AA", File.ReadAllText(part));
+        File.WriteAllText(job.TargetPath, "mine");
+        if (edited) File.WriteAllText(part, "my changes");
+        manager.RemoveJob(job.Id, true);
+        Assert.Equal("mine", File.ReadAllText(job.TargetPath));
+        Assert.Equal(edited, File.Exists(part));
+    }
+
+    [Fact]
+    public async Task ExistingLegacyTargetCannotBeOverwrittenWhenPublisherHasNoHashes()
+    {
+        var client = new FakeClient(resource, (_, _) => Response("DATA"));
+        var (manager, job) = Setup(client);
+        File.WriteAllText(job.TargetPath, "mine");
+        File.SetLastWriteTimeUtc(job.TargetPath, resource.ModifiedUtc.UtcDateTime);
+        await Assert.ThrowsAsync<IOException>(() => manager.RunAsync(job.Id));
+        Assert.Equal("mine", File.ReadAllText(job.TargetPath));
+        File.Move(job.TargetPath, job.TargetPath + ".original");
+        Assert.Equal("已完成", (await manager.RunAsync(job.Id)).Status);
+        Assert.Equal("DATA", File.ReadAllText(job.TargetPath));
+    }
+
     private (DownloadManager Manager, DownloadJob Job) Setup(FakeClient client)
     {
         var store = new NodeStore(Path.Combine(root, "store"));

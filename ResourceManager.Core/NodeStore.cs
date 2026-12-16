@@ -52,6 +52,9 @@ public sealed partial class NodeStore
             CREATE TABLE IF NOT EXISTS private_resources (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
                 mode TEXT NOT NULL, source_path TEXT NOT NULL, published_utc TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', private_peer TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS favorites (peer_id TEXT NOT NULL, resource_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(peer_id, resource_id));
+            CREATE TABLE IF NOT EXISTS download_files (
+                job TEXT NOT NULL, relative TEXT NOT NULL, sha256 TEXT, partial_hash TEXT, tag TEXT,
+                PRIMARY KEY(job,relative));
             CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, peer_id TEXT NOT NULL, resource_id TEXT NOT NULL, resource_name TEXT NOT NULL, kind TEXT NOT NULL, target_path TEXT NOT NULL, status TEXT NOT NULL, downloaded_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL, error TEXT);
             CREATE TABLE IF NOT EXISTS peer_capabilities (device_id TEXT PRIMARY KEY, capabilities TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS chat_progress_cache(peer_id TEXT NOT NULL,message_id TEXT NOT NULL,json TEXT NOT NULL,PRIMARY KEY(peer_id,message_id));
@@ -666,11 +669,7 @@ public sealed partial class NodeStore
             using var command = Cmd(db, $"DELETE FROM {(privatePeer is null ? "resources" : "private_resources")} WHERE id=$id", "$id", id);
             command.ExecuteNonQuery();
         }
-        if (resource.Mode == PublishMode.Copy)
-        {
-            var root = Path.Combine(privatePeer is null ? LibraryDirectory : PrivateResourceDirectory, id);
-            if (Directory.Exists(root)) Directory.Delete(root, true);
-        }
+        TryDeleteManagedCopy(resource, privatePeer is not null);
     }
 
     public IReadOnlyList<Favorite> GetFavorites()
@@ -740,6 +739,11 @@ public sealed partial class NodeStore
                 """, "$peer", job.PeerId, "$resource", job.ResourceId, "$status", job.Status,
                 "$done", job.DownloadedBytes, "$total", job.TotalBytes);
             receipt.ExecuteNonQuery();
+            if (job.Status == "已完成")
+            {
+                using var clear = Cmd(db, "DELETE FROM download_files WHERE job=$job", "$job", job.Id);
+                clear.ExecuteNonQuery();
+            }
         }
     }
 
@@ -748,8 +752,15 @@ public sealed partial class NodeStore
         lock (gate)
         {
             using var db = Open();
-            using var command = Cmd(db, "DELETE FROM downloads WHERE id=$id", "$id", id);
+            using var transaction = db.BeginTransaction();
+            using var command = Cmd(db, """
+                DELETE FROM download_files WHERE job=$id;
+                DELETE FROM server_downloads WHERE job=$id;
+                DELETE FROM downloads WHERE id=$id;
+                """, "$id", id);
+            command.Transaction = transaction;
             command.ExecuteNonQuery();
+            transaction.Commit();
         }
     }
 }

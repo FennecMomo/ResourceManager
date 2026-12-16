@@ -67,11 +67,12 @@ internal static class Program
 
                 var navigation = (ListBox)main.FindName("NavList");
                 var tabs = (TabControl)main.FindName("Tabs");
-                navigation.SelectedIndex = 9;
+                Require(navigation.Items.Count == 9 && tabs.Items.Count == 9, "only the nine supported pages remain");
+                navigation.SelectedIndex = 8;
                 root.UpdateLayout();
-                Require(tabs.SelectedIndex == 9 && ((TextBlock)main.FindName("PageTitleText")).Text == "更新历程",
+                Require(tabs.SelectedIndex == 8 && ((TextBlock)main.FindName("PageTitleText")).Text == "更新历程",
                     "history navigation selects its page without shifting existing modules");
-                Require(((TabItem)tabs.Items[7]).Header.ToString() == "设置" && ((TabItem)tabs.Items[8]).Header.ToString() == "服务器",
+                Require(((TabItem)tabs.Items[6]).Header.ToString() == "设置" && ((TabItem)tabs.Items[7]).Header.ToString() == "服务器",
                     "settings and server navigation indexes stay consistent");
                 var history = (ReleaseHistoryView)main.FindName("ReleaseHistory");
                 var versions = history.Entries.Select(e => Version.Parse(e.Version)).ToArray();
@@ -103,7 +104,7 @@ internal static class Program
                     root.Measure(size);
                     root.Arrange(new Rect(size));
                     root.UpdateLayout();
-                    navigation.ScrollIntoView(navigation.Items[9]);
+                    navigation.ScrollIntoView(navigation.Items[8]);
                     Require(history.ActualWidth > 500 && history.ActualHeight > 300 &&
                         !main.IsVisible && ((ListBox)history.FindName("HistoryList")).ActualHeight > 250,
                         "history lays out at minimum and normal sizes without showing a window");
@@ -113,7 +114,7 @@ internal static class Program
                 navigation.SelectedIndex = 0;
 
                 var help = new HelpWindow();
-                var expected = new[] { "设备", "我的发布", "Git 协作", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI" };
+                var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI" };
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
                 Require(help.Chapters.All(c => c.Steps.Count == 3 && c.Steps.All(s => !string.IsNullOrWhiteSpace(s.Screenshot)) && !string.IsNullOrWhiteSpace(c.Tip)),
                     "every chapter includes three screenshot steps and a note");
@@ -166,7 +167,7 @@ internal static class Program
                 var title = (TextBlock)help.FindName("ChapterTitle");
                 Console.WriteLine($"Selected chapter: {list.SelectedIndex}; rendered title: {title.Text ?? "<null>"}");
                 Require(list.SelectedIndex == 0 && title.Text == "设备", "help opens at the first chapter");
-                list.SelectedIndex = 9;
+                list.SelectedIndex = help.Chapters.Count - 1;
                 helpRoot.UpdateLayout();
                 Require(title.Text == "MCP 与 AI", "selecting a chapter changes displayed content");
                 Require(!main.IsVisible && !help.IsVisible, "layout checks never show a window");

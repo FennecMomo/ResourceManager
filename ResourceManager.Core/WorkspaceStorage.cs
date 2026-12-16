@@ -135,7 +135,16 @@ public sealed class WorkspaceUploadManager(NodeStore store, WorkspaceClient clie
 
 public sealed partial class NodeStore
 {
-    public void SaveUpload(UploadJob job) { using var db = Open(); using var cmd = Cmd(db, "INSERT OR REPLACE INTO server_uploads VALUES($id,$json)", "$id", job.Id, "$json", JsonSerializer.Serialize(job, WorkspaceProtocol.Json)); cmd.ExecuteNonQuery(); }
+    public void SaveUpload(UploadJob job)
+    {
+        lock (resourceCopyGate)
+        {
+            using var db = Open();
+            using var cmd = Cmd(db, "INSERT OR REPLACE INTO server_uploads VALUES($id,$json)",
+                "$id", job.Id, "$json", JsonSerializer.Serialize(job, WorkspaceProtocol.Json));
+            cmd.ExecuteNonQuery();
+        }
+    }
     public IReadOnlyList<UploadJob> GetUploads() { using var db = Open(); using var cmd = Cmd(db, "SELECT json FROM server_uploads ORDER BY rowid DESC"); using var reader = cmd.ExecuteReader(); var items = new List<UploadJob>(); while (reader.Read()) items.Add(JsonSerializer.Deserialize<UploadJob>(reader.GetString(0), WorkspaceProtocol.Json)!); return items; }
     public void RemoveUpload(string id) { using var db = Open(); using var cmd = Cmd(db, "DELETE FROM server_uploads WHERE id=$id", "$id", id); cmd.ExecuteNonQuery(); }
     public void SaveServerFavorite(Favorite favorite) { using var db = Open(); using var cmd = Cmd(db, "INSERT OR REPLACE INTO server_favorites VALUES($server,$owner,$resource,$mode,$json)", "$server", favorite.ServerId, "$owner", favorite.PeerId, "$resource", favorite.ResourceId, "$mode", favorite.ServerStored ? 1 : 0, "$json", JsonSerializer.Serialize(favorite, WorkspaceProtocol.Json)); cmd.ExecuteNonQuery(); }

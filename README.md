@@ -4,7 +4,7 @@ ResourceManager 用于设备之间的文件共享、聊天和资源管理。Wind
 
 | 组件 | 当前版本 | 运行环境与定位 |
 | --- | --- | --- |
-| Windows 客户端 | **1.1.4 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
+| Windows 客户端 | **1.2.0 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
 | Android 客户端 | **0.1.2 测试版** | Android 10 及以上，以会话和发送文件为主，目前限局域网互通 |
 | 独立服务器 | **0.3.0** | Windows / Linux x64，提供工作空间、资源中继、持久存储及反馈管理 |
 
@@ -48,6 +48,10 @@ Windows 完整包约 200 MiB，包含运行时。下载后放在固定位置运�
 | 聊天 | 可选择复制的文字气泡、图片缩略图、资源卡片、1–5 行输入框、草稿、未读、通知和静音；离线消息在发送端持久排队，7 天未送达后停止自动重试 |
 | 下载 | 保留目录结构，支持暂停与续传；校验续传响应、版本及大小，同名任务使用独立目标和临时文件 |
 
+移除下载记录会保留已保存的文件、用户添加的内容和无法确认归属的旧临时文件。续传发现目标文件与任务记录不符时会保留原件并报告冲突，请移走冲突文件后继续。双方均为 1.2.0 时，直连续传按需查询 SHA-256。旧版发布者不提供哈希时，已保存的文件需重新传输比对。
+
+设备页优先列出可见的发布项，文件夹大小由发布者后台计算。短暂网络故障时，页面会注明显示的是上次加载的目录。实际下载仍按当前权限和文件树执行。
+
 “已送达”表示接收方已接收消息，不表示已阅读或已下载附件。私发文件仍需发送方在线提供下载；清空本机会话会清理该会话的私发副本，已被对方保存的文件不会被收回。
 
 文字气泡可选择内容后按 `Ctrl+C`，也可右键“复制”，未选中内容时复制整段。PNG、JPEG、GIF、BMP、TIFF 图片可直接拖入聊天区，或在输入框按 `Ctrl+V` 粘贴，作为当前收件人的私发副本发送。图片消息显示缩略图，右键可“复制图像”或“另存为…”。快捷图片单张最多 20 MiB、位图最多 1600 万像素；其他格式和较大文件仍可通过“发送资源”按文件发送。详情见[聊天图片与复制](docs/chat-images.md)。
@@ -86,7 +90,7 @@ GitHub 正式发布支持 **xdelta3 差分更新**：只有当前 EXE 的版本�
 
 ## AI / MCP 接入
 
-Windows 1.0.0 内置 **38 个本机 MCP 工具**，覆盖设备刷新、设备/服务器资源检索、发布维护、聊天和私发、下载、上传、收藏、权限及更新状态查询。
+Windows 1.2.0 内置 **45 个本机 MCP 工具**，覆盖设备刷新、设备/服务器资源检索、发布维护、聊天和私发、下载、上传、收藏、权限及更新状态查询。
 
 最方便的接入方式是打开 **帮助 → MCP 与 AI**，复制完整接入指令给所使用的 AI。指令动态包含当前运行 EXE 的绝对路径，以及维护在仓库中的 Skill 模板；由 AI 根据宿主能力配置 MCP 和 Skill，不限定 Codex。云端 AI 或不支持本机 stdio / Skill 的宿主需要采用其支持的接入方式，不能直接访问本机 EXE。
 
@@ -100,8 +104,6 @@ MCP 通过当前 Windows 用户专用命名管道连接已经运行的客户端�
 
 ## 其他桌面功能
 
-- **应用站：** “应用站”页直接列出 [慕沐应用站](https://share.fennecmomo.top/) 上已发布的项目，支持关键词、标签和在线体验/下载筛选，展示封面与预览截图。默认隐藏带“测试项目”标签或演示标记的项目，可勾选“显示测试项目”查看；直接选择“测试项目”标签也会显示。在线体验、项目网页和下载在默认浏览器中打开。首次进入时联网加载，点击“刷新”获取新发布内容；刷新失败保留本次会话已加载的列表，图片加载失败不影响项目详情和下载。
-- **Git 协作：** 从本地仓库建立项目、加入附近项目、查看各设备提交线，交换 Git bundle 与选中历史中的 LFS 对象。自动同步只允许快进；分叉进入收件引用等待处理。需要 Git，不替代完整 Git 客户端。
 - **反馈：** 通过局域网反馈服务提交问题和附件、查询处理状态；也可授权自己的 GitHub 账号提交。GitHub 集成要求配置 GitHub App Client ID，未配置的构建不能直接使用此入口；不内置共享访问令牌。
 - **后台管理：** [本机控制通道](docs/local-control.md)支持只读状态、正常退出和后台换版，无需激活窗口；有未保存编辑时自动退出会拒绝执行。
 
@@ -117,7 +119,7 @@ Android 0.1.2 默认进入消息，四个主入口为“消息、设备、我的
 
 ## 资料位置与迁移
 
-默认资料目录为 `%LOCALAPPDATA%\ResourceManager`，首次启动可更改。SQLite、设备身份、发布副本、聊天、反馈、Git 协作、日志及更新缓存都使用所选目录。`%LOCALAPPDATA%\ResourceManager.bootstrap\storage.json` 仅保存位置指针和迁移状态。
+默认资料目录为 `%LOCALAPPDATA%\ResourceManager`，首次启动可更改。SQLite、设备身份、发布副本、聊天、反馈、日志及更新缓存都使用所选目录。`%LOCALAPPDATA%\ResourceManager.bootstrap\storage.json` 仅保存位置指针和迁移状态。
 
 通过“设置 → 存储位置”迁移到新的空目录：先停止共享与任务，复制并校验文件和数据库，调整内部路径后切换指针，原目录保留。引用源文件、用户指定的下载目标与其断点文件保持原位置，清理旧目录前须确认这些文件仍在使用与否。
 
@@ -132,11 +134,9 @@ Android 0.1.2 默认进入消息，四个主入口为“消息、设备、我的
 ```powershell
 dotnet build ./ResourceManager.slnx -c Release
 dotnet test ./ResourceManager.Tests/ResourceManager.Tests.csproj -c Release
-dotnet publish ./ResourceManager.App/ResourceManager.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o ./dist/win-x64
+dotnet publish ./ResourceManager.App/ResourceManager.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o ./dist/client-staging
 # 帮助与更新历程的隔离 WPF 检查，不显示窗口
 dotnet run --project ./tools/HelpChecks
-# 应用站的隔离 WPF 检查，不显示窗口
-dotnet run --project ./tools/ShareChecks
 # 后台读取正在运行的客户端状态
 ./tools/client-control.ps1 -Action Status
 ```
