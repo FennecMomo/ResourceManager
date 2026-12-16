@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -7,7 +7,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
-using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 using Point = System.Windows.Point;
 using Brushes = System.Windows.Media.Brushes;
@@ -16,17 +15,19 @@ using Size = System.Windows.Size;
 
 namespace ResourceManager.App;
 
-// The real window hides immediately. This short-lived, click-through surface
-// renders only our WPF content and never takes focus or captures the desktop.
-internal sealed class TrayTransition : Window
+// A non-activating, owned surface extends past the window to the tray.
+// The real HWND stays open until the last frame and can be restored on cancel.
+internal sealed class TrayTransition : Window, IDisposable
 {
     private readonly TrayScene scene;
-    private readonly Stopwatch clock = new();
-    private readonly DispatcherTimer timer = new(DispatcherPriority.Render)
-        { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly nint ownerHandle;
+    private readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TrayTimeline timeline = new();
+    private OwnerMask? mask;
 
-    internal TrayTransition(FrameworkElement root, WinForms.NotifyIcon icon)
+    internal TrayTransition(Window owner, FrameworkElement root, WinForms.NotifyIcon icon)
     {
+        ownerHandle = new WindowInteropHelper(owner).Handle;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -51,9 +52,86 @@ internal sealed class TrayTransition : Window
         source.Offset(-Left, -Top);
         scene = new TrayScene(bounds.Size, source, target - new Vector(Left, Top), Snapshot(root));
         Content = scene;
-        timer.Tick += Advance;
-        Loaded += (_, _) => { clock.Start(); timer.Start(); };
-        Closed += (_, _) => { timer.Stop(); timer.Tick -= Advance; };
+        Owner = owner;
+    }
+
+    internal async Task PlayAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        ContentRendered += FirstFrame;
+        try
+        {
+            Show();
+            // Never strand the owner if the compositor stops (e.g. session lock).
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+        }
+        finally
+        {
+            ContentRendered -= FirstFrame;
+            CompositionTarget.Rendering -= Advance;
+        }
+    }
+
+    private void FirstFrame(object? sender, EventArgs e)
+    {
+        ContentRendered -= FirstFrame;
+        try
+        {
+            // Only mask the owner once its replacement is rendered. Do not call
+            // Hide here: that would also hide the owned animation surface.
+            mask = new OwnerMask(ownerHandle);
+            CompositionTarget.Rendering += Advance;
+        }
+        catch (Exception ex) { completed.TrySetException(ex); }
+    }
+
+    public void Dispose()
+    {
+        mask?.Dispose();
+        Close();
+    }
+
+    internal sealed class OwnerMask : IDisposable
+    {
+        private nint handle;
+        private nint originalRegion;
+
+        internal OwnerMask(nint hwnd)
+        {
+            // Preserve WindowChrome's existing clipping, including maximized bounds.
+            originalRegion = CreateRectRgn(0, 0, 0, 0);
+            if (originalRegion == 0) throw new Win32Exception();
+            if (GetWindowRgn(hwnd, originalRegion) == 0)
+            {
+                DeleteObject(originalRegion);
+                originalRegion = 0;
+            }
+            var empty = CreateRectRgn(0, 0, 0, 0);
+            // SetWindowRgn takes ownership of each successfully assigned region.
+            if (empty == 0 || SetWindowRgn(hwnd, empty, true) == 0)
+            {
+                if (empty != 0) DeleteObject(empty);
+                if (originalRegion != 0) DeleteObject(originalRegion);
+                throw new Win32Exception();
+            }
+            handle = hwnd;
+        }
+
+        public void Dispose()
+        {
+            if (handle == 0) return;
+            if (SetWindowRgn(handle, originalRegion, true) == 0)
+            {
+                if (originalRegion != 0) DeleteObject(originalRegion);
+                SetWindowRgn(handle, 0, true);
+            }
+            handle = 0;
+        }
+
+        [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint region);
+        [DllImport("user32.dll")] private static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
+        [DllImport("user32.dll")] private static extern int GetWindowRgn(nint hwnd, nint region);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -66,14 +144,18 @@ internal sealed class TrayTransition : Window
 
     private void Advance(object? sender, EventArgs e)
     {
-        var fraction = clock.Elapsed.TotalMilliseconds / 480;
-        if (fraction >= 1) Close();
-        else scene.Seek(fraction);
+        try
+        {
+            if (!timeline.Advance(((RenderingEventArgs)e).RenderingTime, out var fraction)) return;
+            scene.Seek(fraction);
+            if (fraction >= 1) completed.TrySetResult();
+        }
+        catch (Exception ex) { completed.TrySetException(ex); }
     }
 
     internal static BitmapSource Snapshot(FrameworkElement root)
     {
-        var scale = Math.Min(1, 1440 / root.ActualWidth);
+        var scale = Math.Min(1, Math.Min(1280 / root.ActualWidth, 900 / root.ActualHeight));
         var frame = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * scale),
             (int)Math.Ceiling(root.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         var content = new DrawingVisual();
@@ -117,12 +199,32 @@ internal sealed class TrayTransition : Window
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string name, string? title);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out NativeRect rect);
     [DllImport("user32.dll")] private static extern int GetWindowLong(nint handle, int index);
-    [DllImport("user32.dll")] private static extern int SetWindowLong(nint handle, int index, int value);
+    [DllImport("user32.dll", SetLastError = true)] private static extern int SetWindowLong(nint handle, int index, int value);
+}
+
+internal sealed class TrayTimeline
+{
+    internal const int DurationMs = 520;
+    private TimeSpan? previous;
+    private double elapsed;
+
+    internal bool Advance(TimeSpan now, out double progress)
+    {
+        progress = elapsed / DurationMs;
+        if (previous is not { } last) { previous = now; return false; }
+        if (now <= last || elapsed >= DurationMs) return false;
+        // Do not skip the whole effect after a slow first composition.
+        elapsed = Math.Min(DurationMs, elapsed + Math.Min(34, (now - last).TotalMilliseconds));
+        previous = now;
+        progress = elapsed / DurationMs;
+        return true;
+    }
 }
 
 internal sealed class TrayScene : Grid
 {
-    private const int Columns = 30, Rows = 20;
+    private const int Columns = 20, Rows = 14;
+    private Point3DCollection spare = new((Columns + 1) * (Rows + 1));
     private readonly MeshGeometry3D mesh = new();
     private readonly (Vector Offset, double Distance)[] points = new (Vector, double)[(Columns + 1) * (Rows + 1)];
     private readonly Point sink;
@@ -175,7 +277,9 @@ internal sealed class TrayScene : Grid
     {
         // Near corners curl in first. Far corners follow, so the silhouette
         // narrows progressively instead of scaling a rigid rectangle.
-        var positions = new Point3DCollection(points.Length);
+        // Populate the detached buffer, then swap once per composition frame.
+        var positions = spare;
+        positions.Clear();
         foreach (var (offset, distance) in points)
         {
             var t = Math.Clamp((progress - .25 * distance) / .75, 0, 1);
@@ -189,8 +293,10 @@ internal sealed class TrayScene : Grid
             positions.Add(new Point3D(sink.X + (offset.X * cos - offset.Y * sin) * (1 - pull),
                 Height - sink.Y - (offset.X * sin + offset.Y * cos) * (1 - pull), 0));
         }
+        var current = mesh.Positions;
         mesh.Positions = positions;
-        surface.Opacity = Math.Clamp((1 - progress) * 5, 0, 1);
+        spare = current.IsFrozen ? new Point3DCollection(points.Length) : current;
+        surface.Opacity = Math.Clamp((1 - progress) * 10, 0, 1);
         halo.Opacity = Math.Clamp(Math.Min(progress, 1 - progress) * 6, 0, 1);
         haloScale.ScaleX = haloScale.ScaleY = Math.Sin(progress * Math.PI);
     }

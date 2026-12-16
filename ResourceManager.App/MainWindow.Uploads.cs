@@ -118,7 +118,9 @@ public partial class MainWindow
     private void ServerFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ServerTabRow row } || row.SelectedMember is not { } member || row.SelectedResource?.RemoteRow?.Resource is not { } resource) return;
-        store.SaveServerFavorite(new(member.DeviceId, resource.Id, resource.Name, resource.Kind, row.Binding.ServerId, resource.ServerStored)); RefreshFavoritesView(); SetStatus("已加入服务器收藏。");
+        store.SaveServerFavorite(new(member.DeviceId, resource.Id, resource.Name, resource.Kind, row.Binding.ServerId, resource.ServerStored)); RefreshFavoritesView();
+        PulseFavorite();
+        SetStatus("已加入服务器收藏。");
     }
     private void AppendServerFavorites()
     {

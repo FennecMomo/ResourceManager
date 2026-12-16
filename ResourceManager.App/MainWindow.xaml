@@ -5,13 +5,40 @@
         Title="资源管理器" Width="1260" Height="820" MinWidth="1010" MinHeight="670"
         WindowStartupLocation="CenterScreen" Background="#F6F8FB" FontFamily="Segoe UI"
         Closing="Window_Closing" Loaded="Window_Loaded">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="30" ResizeBorderThickness="6" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <SolidColorBrush x:Key="Ink" Color="#1B2B43"/>
         <SolidColorBrush x:Key="Muted" Color="#708099"/>
         <SolidColorBrush x:Key="Accent" Color="#2867D9"/>
         <SolidColorBrush x:Key="Line" Color="#E4EAF2"/>
 
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#E5ECF6"/></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".74"/></Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="BaseButton" TargetType="Button">
+            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="Button_PressMotion"/>
             <Setter Property="Height" Value="38"/>
             <Setter Property="Padding" Value="16,0"/>
             <Setter Property="FontSize" Value="13"/>
@@ -184,6 +211,7 @@
             <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{StaticResource Muted}"/>
         </Style>
         <Style x:Key="CardItem" TargetType="ListBoxItem">
+            <EventSetter Event="Selected" Handler="ListItem_SelectedMotion"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Margin" Value="0,0,0,4"/>
             <Setter Property="Padding" Value="12,13"/>
@@ -224,11 +252,15 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="NavBorder" CornerRadius="10" Background="Transparent" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter VerticalAlignment="Center"/>
+                            <Grid>
+                                <Border x:Name="NavMarker" Background="{StaticResource Accent}" Width="4" Height="22"
+                                        CornerRadius="2" HorizontalAlignment="Left" Margin="-15,0,0,0" Visibility="Collapsed"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavBorder" Property="Background" Value="#F1F5FB"/></Trigger>
-                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="NavBorder" Property="Background" Value="#EAF2FF"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="NavMarker" Property="Visibility" Value="Visible"/><Setter TargetName="NavBorder" Property="Background" Value="#EAF2FF"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NavBorder" Property="BorderBrush" Value="{StaticResource Accent}"/><Setter TargetName="NavBorder" Property="BorderThickness" Value="1"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -316,10 +348,44 @@
         </Style>
     </Window.Resources>
 
-    <Grid x:Name="ShellRoot">
+    <DockPanel x:Name="ShellRoot" Background="#F6F8FB">
+        <DockPanel x:Name="TitleBar" DockPanel.Dock="Top" Height="36" Background="White" LastChildFill="False">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Content="&#xE921;"
+                        ToolTip="最小化" AutomationProperties.Name="最小化" Click="Minimize_Click"/>
+                <Button x:Name="MaximizeButton" Click="Maximize_Click"
+                        AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+                            <Setter Property="Content" Value="&#xE922;"/>
+                            <Setter Property="ToolTip" Value="最大化"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                                    <Setter Property="Content" Value="&#xE923;"/>
+                                    <Setter Property="ToolTip" Value="还原"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button x:Name="CloseButton" Content="&#xE8BB;" ToolTip="关闭" AutomationProperties.Name="关闭" Click="Close_Click">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#C42B1C"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </DockPanel>
+        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="224"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
-            <Grid Margin="18,24,18,22">
+            <Grid Margin="18,10,18,22">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <StackPanel Orientation="Horizontal" Margin="5,0,0,22">
                     <Image Source="Assets/ResourceManager.png" Width="38" Height="38" Margin="0,0,11,0"/>
@@ -335,7 +401,7 @@
                     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F2;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="聊天"/>
                         <Border x:Name="ChatUnreadBadge" Background="#E13745" CornerRadius="9" Padding="6,1" Margin="10,0,0,0" Visibility="Collapsed"><TextBlock x:Name="ChatUnreadText" Foreground="White" FontSize="11" FontWeight="SemiBold"/></Border>
                     </StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="收藏"/></StackPanel></ListBoxItem>
+                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock x:Name="FavoriteAnchor" Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="收藏"/></StackPanel></ListBoxItem>
                     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock x:Name="DownloadAnchor" Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="下载"/>
                         <Border x:Name="DownloadBadge" Background="{StaticResource Accent}" CornerRadius="10" Padding="7,2" Margin="10,0,0,0" Visibility="Collapsed">
                             <TextBlock x:Name="DownloadBadgeText" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
@@ -402,7 +468,7 @@
         </Border>
 
         <Grid Grid.Column="1">
-            <Grid.RowDefinitions><RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
             <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
                 <Grid Margin="24,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -423,7 +489,8 @@
                 </Grid>
             </Border>
 
-            <TabControl x:Name="Tabs" Grid.Row="1" SelectedIndex="0" SelectionChanged="Tabs_SelectionChanged">
+            <Grid Grid.Row="1" ClipToBounds="True">
+            <TabControl x:Name="Tabs" SelectedIndex="0" SelectionChanged="Tabs_SelectionChanged">
                 <TabItem Header="设备">
                     <Grid Margin="24,20">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MinWidth="278" MaxWidth="350"/><ColumnDefinition Width="20"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
@@ -550,7 +617,7 @@
 
 
 
-                        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition x:Name="ChatConversationsColumn" Width="30*" MinWidth="224" MaxWidth="300"/><ColumnDefinition Width="20"/><ColumnDefinition Width="70*"/></Grid.ColumnDefinitions>
+                        <Grid x:Name="ChatPanes" Grid.Row="2" ClipToBounds="True"><Grid.ColumnDefinitions><ColumnDefinition x:Name="ChatConversationsColumn" Width="30*" MinWidth="224" MaxWidth="300"/><ColumnDefinition Width="20"/><ColumnDefinition Width="70*"/></Grid.ColumnDefinitions>
                             <Border x:Name="ChatConversationPanel" Style="{StaticResource Card}" Padding="16"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                 <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="ChatConversationHeading" Text="会话" Style="{StaticResource CardHeading}" Margin="5,1,0,0" VerticalAlignment="Center"/>
@@ -948,11 +1015,13 @@
                 </TabItem>
                 <TabItem Header="更新历程"><local:ReleaseHistoryView x:Name="ReleaseHistory"/></TabItem>
             </TabControl>
+            </Grid>
 
             <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
                 <TextBlock x:Name="StatusText" Text="正在启动…" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="24,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
             </Border>
         </Grid>
         <Canvas x:Name="MotionLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
-    </Grid>
+        </Grid>
+    </DockPanel>
 </Window>

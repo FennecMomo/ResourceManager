@@ -51,7 +51,7 @@ internal static class ScreenshotGenerator
         ((TextBlock)window.FindName("IdentityText")).Text = "示例用户";
         ((TextBlock)window.FindName("AddressText")).Text = "192.0.2.10 : 37642";
         ((TextBlock)window.FindName("StoragePathText")).Text = @"D:\ResourceManager";
-        ((TextBlock)window.FindName("FeedbackEnvironmentText")).Text = "提交时自动附送：示例用户 · ResourceManager 1.3.0 · Windows";
+        ((TextBlock)window.FindName("FeedbackEnvironmentText")).Text = "提交时自动附送：示例用户 · ResourceManager 1.3.1 · Windows";
         ((TextBlock)window.FindName("StatusText")).Text = "演示资料已就绪，客户端正在运行";
         SeedDemonstrationRows(window);
         SeedChatDemonstration(window);

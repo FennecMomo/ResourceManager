@@ -1258,6 +1258,7 @@ public partial class MainWindow : Window
         if (PeersGrid.SelectedItem is not PeerRow peer || SelectedRemoteResource is not ResourceRow row) return;
         store.SaveFavorite(new Favorite(peer.Peer.DeviceId, row.Resource.Id, row.Resource.Name, row.Resource.Kind));
         RefreshFavoritesView();
+        PulseFavorite();
         SetStatus("已收藏资源入口。发布者离线时入口仍会保留。");
     }
 
@@ -2186,7 +2187,7 @@ public partial class MainWindow : Window
 
     internal void ShowWindow()
     {
-        trayTransition?.Close();
+        CancelWindowClose();
         ShowInTaskbar = true;
         ShowActivated = true;
         Show();
@@ -2198,21 +2199,27 @@ public partial class MainWindow : Window
     {
         if (exiting) return;
         e.Cancel = true;
-        if (store.GetSettings().CloseToTray)
-        {
-            HideToTray();
-            tray.ShowBalloonTip(1500, "资源管理器仍在运行", "从托盘菜单选择“退出并停止共享”可完全退出。", WinForms.ToolTipIcon.Info);
-        }
-        else _ = ExitAsync();
+        RequestWindowClose();
+    }
+
+    private async Task<bool> CanStartExitAsync()
+    {
+        if (exiting) return false;
+        if (editingServer || changingServer) { SetStatus("请先完成服务器编辑或连接操作，再退出。"); return false; }
+        return await CanExitWithSettingsAsync();
     }
 
     private async Task ExitAsync()
     {
+        if (!await CanStartExitAsync()) return;
+        CancelWindowClose();
+        await FinishExitAsync();
+    }
+
+    private async Task FinishExitAsync()
+    {
         if (exiting) return;
-        if (editingServer || changingServer) { SetStatus("请先完成服务器编辑或连接操作，再退出。"); return; }
-        if (!await CanExitWithSettingsAsync()) return;
         exiting = true;
-        trayTransition?.Close();
         badgeTimeout.Stop();
         StopChatImages();
         aiRequestWindow?.Close();

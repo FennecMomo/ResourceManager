@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -30,7 +32,7 @@ internal static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var result = 0;
-        app.Dispatcher.BeginInvoke(() =>
+        app.Dispatcher.BeginInvoke(async () =>
         {
             try
             {
@@ -115,6 +117,7 @@ internal static class Program
                 navigation.SelectedIndex = 0;
 
                 CheckPagesAndMotion(main, root, args.Contains("--render-preview"));
+                await CheckCloseSequenceAsync(main);
                 var help = new HelpWindow();
                 var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI" };
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
@@ -188,6 +191,61 @@ internal static class Program
         return result;
     }
 
+    [DllImport("user32.dll")]
+    private static extern int GetWindowRgnBox(nint handle, out System.Drawing.Rectangle region);
+
+    private static async Task CheckCloseSequenceAsync(MainWindow main)
+    {
+        var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(main);
+        Require(chrome is { UseAeroCaptionButtons: false } && chrome.GlassFrameThickness == new Thickness(0) &&
+            System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome(main.CloseButton) &&
+            main.CloseButton.ActualWidth > 40, "custom close button replaces native caption controls");
+        // Create a hidden handle only. No Show, activation, input or desktop capture.
+        var handle = new WindowInteropHelper(main).EnsureHandle();
+        var initial = GetWindowRgnBox(handle, out var original);
+        Require(initial != 1, "original window region is not empty");
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using (new TrayTransition.OwnerMask(handle))
+            {
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                Require(!main.IsVisible && GetWindowRgnBox(handle, out _) == 1,
+                    "owner can be masked without an earlier minimize");
+            }
+            Require(!main.IsVisible && GetWindowRgnBox(handle, out var restored) == initial && restored == original,
+                "owner mask restores original region before another close");
+        }
+        var events = new List<string>();
+        var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool> Close() => main.CloseAfterMotionAsync(true, async token =>
+        {
+            events.Add("start");
+            await end.Task.WaitAsync(token);
+            events.Add("finish");
+        }, () => events.Add("hide"), () => events.Add("release"));
+        var first = Close();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Require(!await Close() && events.SequenceEqual(["start"]), "double close waits for the first playback");
+        main.CancelWindowClose();
+        Require(!await first && events.SequenceEqual(["start", "release"]), "reopen cancels a pending hide and releases the surface");
+        events.Clear();
+        var next = Close();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Require(events.SequenceEqual(["start"]), "second close plays again without a minimize cycle");
+        end.SetResult();
+        Require(await next && events.SequenceEqual(["start", "finish", "hide", "release"]),
+            "hide occurs once after the final frame, before releasing the mask");
+
+        var timing = new TrayTimeline();
+        double fraction = 0;
+        Require(!timing.Advance(TimeSpan.Zero, out _) &&
+            timing.Advance(TimeSpan.FromMilliseconds(420), out fraction) && fraction is > 0 and < .07 &&
+            !timing.Advance(TimeSpan.FromMilliseconds(420), out _), "a stalled first frame and duplicate ticks do not skip the animation");
+        for (var n = 1; n <= 35; n++)
+            timing.Advance(TimeSpan.FromMilliseconds(420 + n * 16), out fraction);
+        Require(fraction == 1, "close timeline completes after advancing frames");
+    }
+
     private static void CheckPagesAndMotion(MainWindow main, FrameworkElement root, bool preview)
     {
         ScreenshotGenerator.SeedDemonstrationRows(main);
@@ -225,30 +283,38 @@ internal static class Program
         var first = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
         var second = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(1);
         Require(first.ActualHeight >= second.ActualHeight + 15, "active task reserves a separate row for progress");
-        MainWindow.PlayPageTransition(main.Tabs, true);
-        MainWindow.PlayPageTransition(main.Tabs, false);
-        Require(main.Tabs.RenderTransform is TranslateTransform { HasAnimatedProperties: true } && main.Tabs.HasAnimatedProperties,
-            "rapid page changes replace the current transition");
-        main.Tabs.BeginAnimation(UIElement.OpacityProperty, null);
-        main.Tabs.RenderTransform = Transform.Identity;
+        var tabs = main.Tabs;
+        var down = MainWindow.CreatePageTransition(tabs, true);
+        down.Begin(tabs, true);
+        down.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(120), TimeSeekOrigin.BeginTime);
+        Require(tabs.RenderTransform.Value.OffsetY > 60 && tabs.Opacity is > .4 and < .6,
+            "forward transition travels visibly before settling");
+        var up = MainWindow.CreatePageTransition(tabs, false);
+        up.Begin(tabs, true);
+        up.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(120), TimeSeekOrigin.BeginTime);
+        Require(tabs.RenderTransform.Value.OffsetY < -60, "reversing midway replaces the previous transition");
+        up.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(400), TimeSeekOrigin.BeginTime);
+        Require(tabs.RenderTransform.Value.IsIdentity && tabs.Opacity == 1, "pages settle fully opaque at their own position");
+        up.Remove(tabs);
+        down.Remove(tabs);
         main.DownloadBadgeText.Text = MainWindow.DownloadProgressText([active]);
         main.DownloadBadge.Visibility = Visibility.Visible;
         root.UpdateLayout();
-        var target = main.DownloadAnchor.TranslatePoint(new Point(9, main.DownloadAnchor.ActualHeight / 2), root);
+        var target = main.DownloadAnchor.TranslatePoint(new Point(9, main.DownloadAnchor.ActualHeight / 2), main.MotionLayer);
         var bubble = MainWindow.CreateDownloadBubble(new Point(914, 526), target, out var flight);
         main.MotionLayer.Children.Add(bubble);
         root.UpdateLayout();
         flight.Begin(bubble, true);
         flight.SeekAlignedToLastTick(bubble, TimeSpan.FromMilliseconds(310), TimeSeekOrigin.BeginTime);
         root.UpdateLayout();
-        var middlePoint = bubble.TranslatePoint(new Point(22, 22), root);
+        var middlePoint = bubble.TranslatePoint(new Point(22, 22), main.MotionLayer);
         Require(middlePoint.X > target.X && middlePoint.X < 914 && bubble.Opacity == 1, "bubble travels across content");
         if (preview) SavePreview(root, layout, Path.Combine("dist", "help-checks", "download-flight.png"));
         flight.SeekAlignedToLastTick(bubble, TimeSpan.FromMilliseconds(620), TimeSeekOrigin.BeginTime);
         root.UpdateLayout();
-        Require((bubble.TranslatePoint(new Point(22, 22), root) - target).Length < 1 &&
+        Require((bubble.TranslatePoint(new Point(22, 22), main.MotionLayer) - target).Length < 1 &&
             bubble.Opacity == 0 && !main.MotionLayer.IsHitTestVisible, "flight reaches sidebar without intercepting input");
-        if (preview) SaveMotionPreview(root, layout, flight, bubble);
+        if (preview) SaveMotionPreview(main, root, layout, flight, bubble);
         flight.Remove(bubble);
         main.MotionLayer.Children.Clear();
         var frame = TrayTransition.Snapshot(root);
@@ -274,7 +340,7 @@ internal static class Program
         Require(!main.IsVisible, "motion checks never show a desktop window");
     }
 
-    private static void SaveMotionPreview(FrameworkElement root, Size size, Storyboard flight, Border bubble)
+    private static void SaveMotionPreview(MainWindow main, FrameworkElement root, Size size, Storyboard flight, Border bubble)
     {
         var encoder = new GifBitmapEncoder();
         var delays = new List<byte>();
@@ -290,6 +356,22 @@ internal static class Program
             delays.Add((byte)delay);
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
         }
+        main.DownloadBadge.Visibility = Visibility.Collapsed;
+        foreach (var page in new[] { 2, 3, 4 })
+        {
+            main.NavList.SelectedIndex = page;
+            root.UpdateLayout();
+            var tabs = main.Tabs;
+            var transition = MainWindow.CreatePageTransition(tabs, true);
+            transition.Begin(tabs, true);
+            for (var i = 1; i <= 13; i++)
+            {
+                transition.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(i * 30), TimeSeekOrigin.BeginTime);
+                Capture(root, i == 13 ? 55 : 3);
+            }
+            transition.Remove(tabs);
+        }
+        main.DownloadBadge.Visibility = Visibility.Visible;
         for (int i = 0; i <= 16; i++)
         {
             flight.SeekAlignedToLastTick(bubble, TimeSpan.FromMilliseconds(620 * i / 16d), TimeSeekOrigin.BeginTime);
@@ -298,10 +380,10 @@ internal static class Program
         var scene = new TrayScene(size, new Rect(size), new Point(950, 605), TrayTransition.Snapshot(root));
         scene.Measure(size);
         scene.Arrange(new Rect(size));
-        for (int i = 1; i <= 12; i++)
+        for (int i = 1; i <= 26; i++)
         {
-            scene.Seek(i / 12d);
-            Capture(scene, i == 12 ? 30 : 4);
+            scene.Seek(i / 26d);
+            Capture(scene, i == 26 ? 30 : 2);
         }
         // WPF writes a zero-delay graphics control extension for every frame,
         // ignoring frame metadata. Apply timings to this encoder's output.

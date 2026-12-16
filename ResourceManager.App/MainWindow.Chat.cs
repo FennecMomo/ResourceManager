@@ -49,9 +49,11 @@ public partial class MainWindow
 
     private void ApplyChatConversationLayout(bool collapsed)
     {
+        var previousWidth = ChatConversationsColumn.ActualWidth;
         chatConversationsCollapsed = collapsed;
         ChatConversationsColumn.MinWidth = collapsed ? 48 : 224;
         ChatConversationsColumn.Width = collapsed ? new GridLength(48) : new GridLength(30, GridUnitType.Star);
+        AnimateConversationWidth(previousWidth, collapsed);
         ChatConversationPanel.Padding = new Thickness(collapsed ? 6 : 16);
         ChatConversationHeading.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         ChatConversationList.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
@@ -152,7 +154,11 @@ public partial class MainWindow
         }
         if (ChatMessages.Count > 0 && (changedConversation || wasAtEnd &&
             (previousLast is null || ChatMessageKey(previousLast) != ChatMessageKey(ChatMessages[^1].Message))))
+        {
             ChatMessageList.ScrollIntoView(ChatMessages[^1]);
+            if (!changedConversation && (previousLast is null || currentKeys.Contains(ChatMessageKey(previousLast))))
+                AnimateNewMessage(ChatMessages[^1]);
+        }
         RefreshChatHeader();
     }
 

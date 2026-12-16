@@ -55,6 +55,13 @@ internal static class Program
                 await Navigate(6);
                 Require(!Dirty() && !window.IsVisible, "initial clean and hidden");
                 name.Text = "draft";
+                bool played = false;
+                var accepted = await window.CloseAfterMotionAsync(false, _ =>
+                {
+                    played = true;
+                    return Task.CompletedTask;
+                }, () => throw new InvalidOperationException("unexpected hide"), () => { });
+                Require(!accepted && !played && Dirty() && name.Text == "draft", "cancelled close leaves draft visible before playback");
                 await (Task)Call("ExitAsync")!;
                 Require(Dirty() && name.Text == "draft" && !(bool)typeof(MainWindow).GetField("exiting", Private)!.GetValue(window)!,
                     "cancel exit preserves the draft and leaves services running");
