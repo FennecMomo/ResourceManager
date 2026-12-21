@@ -348,6 +348,17 @@
         </Style>
     </Window.Resources>
 
+    <Border BorderBrush="#899BB2" SnapsToDevicePixels="True">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderThickness" Value="1"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                        <Setter Property="BorderThickness" Value="0"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
     <DockPanel x:Name="ShellRoot" Background="#F6F8FB">
         <DockPanel x:Name="TitleBar" DockPanel.Dock="Top" Height="36" Background="White" LastChildFill="False">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
@@ -1024,4 +1035,5 @@
         <Canvas x:Name="MotionLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
         </Grid>
     </DockPanel>
+    </Border>
 </Window>
