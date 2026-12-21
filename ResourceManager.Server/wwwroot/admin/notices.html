@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>定时提醒 · 资源管理器</title>
+  <link rel="stylesheet" href="/admin/styles.css">
+  <link rel="stylesheet" href="/admin/notices.css">
+  <script src="/admin/notices.js" defer></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><div class="logo">R</div><div><strong>资源管理器</strong><small>服务端管理</small></div></div>
+    <nav><a class="notice-nav" href="/admin/">Issue</a><a class="notice-nav active" href="/admin/notices.html">定时提醒</a></nav>
+  </aside>
+  <main>
+    <header><h1>定时提醒</h1><div id="clock"></div></header>
+    <div class="columns">
+      <form class="card" id="plan">
+        <h2>新建提醒</h2>
+        <label>标题<input name="title" required maxlength="80"></label>
+        <label>提醒内容<textarea name="message" required maxlength="2000" rows="5"></textarea></label>
+        <fieldset><legend>接收设备</legend><div id="members"></div></fieldset>
+        <label>首次提醒时间（服务器时间）<input name="start" type="datetime-local" required></label>
+        <div class="schedule">
+          <label>重复<select name="repeat"><option value="once">仅一次</option><option value="daily">每天同一时间</option></select></label>
+          <label id="times" hidden>总次数（0 为不限）<input name="limit" type="number" required min="0" max="2147483647" value="0" disabled></label>
+        </div>
+        <button id="submit" type="submit">创建提醒</button>
+        <output id="result" role="status"></output>
+      </form>
+      <section>
+        <div class="heading"><h2>提醒任务</h2><button id="refresh">刷新</button></div>
+        <div id="tasks"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

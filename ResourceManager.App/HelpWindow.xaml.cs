@@ -162,6 +162,8 @@ public partial class HelpWindow : Window
              new("resource_manager_list_messages", "查看指定会话的消息和状态"),
              new("resource_manager_send_message", "发送文字消息"),
              new("resource_manager_send_resource_card", "发送已发布资源卡片"),
+             new("resource_manager_library_search", "检索资源库和版本记录"),
+             new("resource_manager_library_fetch", "下载并校验资源库指定版本"),
              new("resource_manager_list_servers", "查看服务器、成员和目录状态"),
              new("resource_manager_list_server_resources", "浏览服务器上的可见资源"),
              new("resource_manager_list_downloads", "查看下载任务和进度"),
@@ -216,8 +218,12 @@ public partial class HelpWindow : Window
             ?? throw new InvalidOperationException("ResourceManager AI Skill 模板未嵌入程序。");
         using var reader = new StreamReader(stream);
         var skill = reader.ReadToEnd().TrimEnd();
+        using var libraryStream = typeof(HelpWindow).Assembly.GetManifestResourceStream("ResourceManager.LibrarySkill.md")
+            ?? throw new InvalidOperationException("缺少资源库 Skill 模板。");
+        using var libraryReader = new StreamReader(libraryStream);
+        var librarySkill = libraryReader.ReadToEnd().TrimEnd();
         return $"""
-            请在你当前运行的 AI 客户端中接入本机 ResourceManager，并安装下面的用户级 Skill，使今后我只说“发给另一台设备”“找远端文件”等需求时，你也会考虑使用它。
+            请在你当前运行的 AI 客户端中接入本机 ResourceManager，并安装下面两个用户级 Skill，使今后我只说“发给另一台设备”“找远端文件”等需求时，你也会考虑使用它。
 
             ResourceManager.exe 绝对路径：{path}
             MCP 启动方式：以该 EXE 为命令，参数为 --mcp，服务器名称为 resource-manager。请不要把它当普通图形程序启动。连接前确认 ResourceManager 客户端正在本机运行。
@@ -230,6 +236,12 @@ public partial class HelpWindow : Window
 
             ```markdown
             {skill}
+            ```
+
+            以下内容请原样保存为 resource-library/SKILL.md：
+
+            ```markdown
+            {librarySkill}
             ```
             """;
     }

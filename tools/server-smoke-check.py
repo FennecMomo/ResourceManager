@@ -62,6 +62,15 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
                 raise AssertionError('Isolated server not ready')
             capabilities = json.loads(request(base + '/api/v1/workspace/capabilities')[1])
             assert capabilities['version'] == version and capabilities['protocol'] == 'workspace-v1'
+            assert {'library-v1', 'notices-v1'} <= set(capabilities['features'])
+            assert b'notices.html' in request(management + '/admin/')[1]
+            for suffix in ('notices.html', 'notices.js', 'notices.css', 'api/notices'):
+                assert request(management + '/admin/' + suffix)[0] == 200, suffix
+                assert request(base + '/admin/' + suffix)[0] == 403, suffix
+            assert json.loads(request(management + '/admin/api/notices')[1])['tasks'] == []
+            for route in ('library', 'notices'):
+                assert request(base + '/api/v1/workspace/' + route)[0] == 401
+            print('PASS: library, scheduled notices, admin assets and port separation')
             assert 'published-resources-v1' in capabilities['features']
             assert request(base + '/admin/api/workspace/members')[0] == 403
             assert request(base + '/admin/api/issues')[0] == 403

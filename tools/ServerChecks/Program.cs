@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -99,6 +100,42 @@ internal static class Program
                 var fetch = await window.HandleAiBridgeAsync(new(1, "library_fetch", Environment.ProcessId,
                     System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, itemId = first.Id, version = 1 })), default);
                 Require(fetch.Success && File.ReadAllText(System.Text.Json.JsonSerializer.SerializeToElement(fetch.Data).GetProperty("path").GetString()!) == "Shared through server", "AI fetch pins version and returns verified file");
+                var now = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
+                var plan = new NoticePlan("例会", "请参加例会", [editor], now.AddSeconds(-1), true, 3);
+                Require(plan.Due(plan.Start.AddTicks(-1)) == 0 && plan.Due(plan.Start) == 1 &&
+                    plan.Due(plan.Start.AddDays(1)) == 2 && plan.Due(plan.Start.AddDays(10)) == 3 &&
+                    (plan with { Limit = 0 }).Due(plan.Start.AddDays(10)) == 11, "daily boundaries, finite and unlimited");
+                using var admin = new System.Net.Http.HttpClient { BaseAddress = new Uri(one.Address) };
+                async Task<string> ScheduleNotice(NoticePlan value)
+                {
+                    using var response = await admin.PostAsJsonAsync("/admin/api/notices", value);
+                    response.EnsureSuccessStatusCode();
+                    return (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetString()!;
+                }
+                var taskId = await ScheduleNotice(plan);
+                var notice = (await other.PendingNoticesAsync(otherBinding, session, default)).Single();
+                Require(notice.Id == taskId && notice.Number == 1 && (await client.PendingNoticesAsync(row.Binding, row.Session!, default)).Length == 0, "targeted delivery only");
+                var popup = new ReminderWindow("测试服务器", notice);
+                var timer = (DispatcherTimer)typeof(ReminderWindow).GetField("autoCloseTimer", Private)!.GetValue(popup)!;
+                popup.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                Require(!timer.IsEnabled && !popup.ShowActivated && popup.Topmost && !popup.IsVisible, "scheduled notice has no auto close and does not activate");
+                popup.Close();
+                await ExpectDenied(() => client.AcknowledgeNoticeAsync(row.Binding, row.Session!, notice, default), System.Net.HttpStatusCode.NotFound, "other device cannot acknowledge");
+                await ExpectDenied(() => other.AcknowledgeNoticeAsync(otherBinding, session, notice with { Number = 2 }, default), conflict, "cannot acknowledge future delivery");
+                Require((await other.PendingNoticesAsync(otherBinding, session, default)).Single() == notice, "unacknowledged delivery retained");
+                await other.AcknowledgeNoticeAsync(otherBinding, session, notice, default);
+                await other.AcknowledgeNoticeAsync(otherBinding, session, notice, default);
+                Require((await other.PendingNoticesAsync(otherBinding, session, default)).Length == 0, "manual confirmation idempotent");
+                var ownId = store.GetSettings().Profile.DeviceId;
+                var once = plan with { Recipients = [editor, ownId], Daily = false, Limit = 1 };
+                var stoppedId = await ScheduleNotice(once);
+                Require((await client.PendingNoticesAsync(row.Binding, row.Session!, default)).Single().Id == stoppedId &&
+                    (await other.PendingNoticesAsync(otherBinding, session, default)).Single().Id == stoppedId, "multiple recipients");
+                (await admin.DeleteAsync("/admin/api/notices/" + stoppedId)).EnsureSuccessStatusCode();
+                Require((await client.PendingNoticesAsync(row.Binding, row.Session!, default)).Length == 0, "stop prevents new delivery");
+                var persistedId = await ScheduleNotice(once with { Recipients = [ownId] });
+                var summary = await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/admin/api/notices");
+                Require(summary.GetProperty("tasks").GetArrayLength() == 3, "admin lists tasks");
                 var shared = otherStore.AddResource(sharedPath, PublishMode.Reference);
                 otherStore.SetServerPublication(otherBinding.Id, "resource", shared.Id, true);
                 var updatePath = Path.Combine(rootDir, "ResourceManager.exe"); File.Copy(Path.ChangeExtension(typeof(MainWindow).Assembly.Location, ".exe"), updatePath);
@@ -149,7 +186,7 @@ internal static class Program
                 var permissionDialog = new StoredPermissionDialog(row.Binding.Cached!.Members, new(GroupAccess.Private, []));
                 Require(permissionDialog.Permission.Access == GroupAccess.Private && !permissionDialog.IsVisible, "stored permission editor preserves private selection without opening a window"); permissionDialog.Close();
                 var clientVersion = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
-                Require(row.VersionDetail.Contains("0.3.0") && row.VersionDetail.Contains(clientVersion), "server and client versions are independently displayed");
+                Require(row.VersionDetail.Contains("0.5.0") && row.VersionDetail.Contains(clientVersion), "server and client versions are independently displayed");
                 typeof(MainWindow).GetField("editingServer", Private)!.SetValue(window, true);
                 var control = await window.HandleLocalControlAsync(new(1, "shutdown", Environment.ProcessId), default);
                 Require(!control.Success && control.Error == "editing_server", "background shutdown protects server editor");
@@ -166,6 +203,7 @@ internal static class Program
                     c.Catalog.Resources.Count == 2 && !c.Online));
                 Require(!row.Catalogs.Single(c => c.Owner == otherStore.GetSettings().Profile.DeviceId).Online, "persisted catalog survives restart while offline publisher is not downloadable");
                 Require((await client.LibraryAsync(row.Binding, row.Session!, default)).Single().Versions.Length == 2, "library survives server restart");
+                Require((await client.PendingNoticesAsync(row.Binding, row.Session!, default)).Single().Id == persistedId, "unread notice survives server restart");
                 var replacement = await client.JoinAsync(row.Binding);
                 await Until(() => row.Status == "连接受限");
                 await Task.Delay(1500);
@@ -193,7 +231,7 @@ internal static class Program
         public static async Task<Host> Start(string path, string address = "http://127.0.0.1:0")
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls(address);
-            builder.Services.AddSingleton(new ServerStore(path, "Test")); builder.Services.AddSingleton(new ServerRuntimeOptions(path, "Test", 1, 2, 3, "0.3.0"));
+            builder.Services.AddSingleton(new ServerStore(path, "Test")); builder.Services.AddSingleton(new ServerRuntimeOptions(path, "Test", 1, 2, 3, "0.5.0"));
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
             var app = builder.Build(); app.MapWorkspace(); await app.StartAsync(); return new(app);
         }

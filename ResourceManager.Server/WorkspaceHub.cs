@@ -33,13 +33,16 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS catalogs(owner TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS library_versions(storage TEXT PRIMARY KEY,item TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS notice_ack(notice TEXT NOT NULL,device TEXT NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(notice,device));
+            CREATE INDEX IF NOT EXISTS notice_device ON notice_ack(device);
             UPDATE members SET online=0;
             """; cmd.ExecuteNonQuery();
         var key = store.GetSetting("workspace_signing_key");
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1"]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "notices-v1"]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {
@@ -155,6 +158,7 @@ public static partial class WorkspaceEndpoints
         app.MapWorkspaceResources();
         app.MapWorkspaceStorage();
         app.MapLibrary();
+        app.MapNotices();
         app.MapGet("/api/v1/workspace/capabilities", (WorkspaceHub hub) => Results.Ok(hub.Capabilities));
         app.MapPost("/api/v1/workspace/join", (WorkspaceRegistration request, HttpContext context, WorkspaceHub hub) =>
             Execute(() => { try { return Results.Ok(hub.Join(request, context.Connection.RemoteIpAddress?.ToString() ?? "unknown")); } catch (WorkspaceException ex) { hub.Audit("session.denied", request.Profile?.DeviceId ?? "", "", ((int)ex.Code).ToString()); throw; } }));

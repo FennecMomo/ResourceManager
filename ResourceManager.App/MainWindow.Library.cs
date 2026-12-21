@@ -21,7 +21,9 @@ public partial class MainWindow
         if (command == "library_search")
         {
             var query = Optional(args, "query", 200) ?? "";
-            var offset = checked((int)(OptionalLong(args, "offset") ?? 0));
+            var start = OptionalLong(args, "offset") ?? 0;
+            if (start is < 0 or > int.MaxValue) return new(false, "invalid_offset");
+            var offset = (int)start;
             var matches = items.Where(i => i.Matches(query)).ToArray();
             return new(true, Data: new { total = matches.Length, items = matches.Skip(offset).Take(20) });
         }
@@ -36,6 +38,8 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
+        if (libraryBusy) return;
+        if (Servers.Count == 0) DisplayLibrary();
         LibraryCategory.ItemsSource = LibraryItem.Categories;
         if (LibraryCategory.SelectedIndex < 0) LibraryCategory.SelectedIndex = 0;
         if (LibraryServer.SelectedIndex < 0 && Servers.Count > 0)

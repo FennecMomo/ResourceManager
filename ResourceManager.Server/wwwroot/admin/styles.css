@@ -119,3 +119,5 @@ textarea { width: 100%; min-height: 130px; height: auto; padding: 10px 11px; res
   .workspace { grid-template-columns: 1fr; }
   .detail { min-height: 400px; }
 }
+nav .notice-nav { display:flex; align-items:center; height:44px; padding:0 16px; margin-top:6px; border-radius:10px; font-weight:600; color:#53647b; text-decoration:none; }
+nav .notice-nav:hover, nav .notice-nav.active { background:#eaf2ff; color:#2867d9; }

@@ -8,6 +8,21 @@ public partial class ReminderWindow : Window
 {
     private readonly DispatcherTimer autoCloseTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
+    public ReminderWindow(string server, ScheduledNotice notice)
+    {
+        InitializeComponent();
+        Title = ReminderHeading.Text = "定时提醒";
+        SenderText.Text = server;
+        ResourceNameText.Text = notice.Title;
+        ResourceMetaText.Visibility = DownloadButton.Visibility = MuteButton.Visibility = Visibility.Collapsed;
+        NoteScroll.MaxHeight = Math.Clamp(SystemParameters.WorkArea.Height - 370, 90, 240);
+        NoteText.Text = notice.Message;
+        SentText.Text = $"服务器时间 {notice.ScheduledLocal:yyyy-MM-dd HH:mm}   ·   第 {notice.Number} 次";
+        DismissButton.Content = "我知道了";
+        DismissButton.Style = (Style)FindResource("BaseButton");
+        // Only peer resource reminders subscribe to the five-second timer.
+    }
+
     public ReminderWindow(PeerInfo sender, RemoteResource resource, DateTimeOffset sentUtc)
     {
         InitializeComponent();

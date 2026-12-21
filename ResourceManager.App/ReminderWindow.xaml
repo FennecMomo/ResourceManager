@@ -44,20 +44,22 @@
         </Style>
     </Window.Resources>
     <StackPanel Margin="24">
-        <TextBlock Text="收到资源提醒" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+        <TextBlock x:Name="ReminderHeading" Text="收到资源提醒" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
         <TextBlock x:Name="SenderText" Foreground="{StaticResource Muted}" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap"/>
         <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,18,0,0">
             <StackPanel>
                 <TextBlock x:Name="ResourceNameText" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="ResourceMetaText" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"/>
+                <ScrollViewer x:Name="NoteScroll" VerticalScrollBarVisibility="Auto">
                 <TextBlock x:Name="NoteText" Foreground="{StaticResource Ink}" FontSize="13" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                </ScrollViewer>
             </StackPanel>
         </Border>
         <TextBlock x:Name="SentText" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,10,0,0"/>
         <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
             <Button x:Name="DownloadButton" Content="下载资源" Click="Download_Click" Margin="0,0,8,0"/>
             <Button x:Name="MuteButton" Content="静音此设备 1 小时" Click="Mute_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
-            <Button Content="关闭" Click="Close_Click" Style="{StaticResource QuietButton}"/>
+            <Button x:Name="DismissButton" Content="关闭" Click="Close_Click" Style="{StaticResource QuietButton}"/>
         </StackPanel>
     </StackPanel>
 </Window>

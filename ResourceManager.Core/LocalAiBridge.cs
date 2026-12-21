@@ -13,6 +13,8 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
 {
     public static string PipeName(int processId) => $"FennecMomo.ResourceManager.Ai.v1.{processId}";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal static TimeSpan CommandTimeout(string command) =>
+        command == "library_fetch" ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(2);
     public const int MaxRequestCharacters = 32768;
     private static readonly HashSet<string> Commands =
     [
@@ -65,6 +67,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
                         text.Append(buffer[0]);
                     }
                     var request = JsonSerializer.Deserialize<AiBridgeRequest>(text.ToString(), Json);
+                    if (request?.Command == "library_fetch") deadline.CancelAfter(CommandTimeout(request.Command));
                     response = request is null || request.Protocol != 1 || request.ProcessId != Environment.ProcessId
                         ? new(false, "invalid_protocol_or_process")
                         : !Commands.Contains(request.Command)
@@ -119,7 +122,7 @@ public sealed class LocalAiBridgeClient
             throw new InvalidOperationException("ResourceManager 客户端未运行。请先启动客户端。");
         if (targets.Length == 1)
         {
-            try { return Data(await SendAsync(targets[0], command, arguments, TimeSpan.FromMinutes(2), token)); }
+            try { return Data(await SendAsync(targets[0], command, arguments, LocalAiBridge.CommandTimeout(command), token)); }
             catch (Exception ex) when (ex is IOException or TimeoutException)
             {
                 throw new InvalidOperationException("ResourceManager 客户端版本不支持 MCP，或本机通道暂不可用。", ex);
@@ -138,7 +141,7 @@ public sealed class LocalAiBridgeClient
         var available = (await Task.WhenAll(targets.Select(ProbeAsync))).OfType<int>().ToArray();
         if (available.Length == 0) throw new InvalidOperationException("ResourceManager 客户端未运行或版本不支持 MCP。请先启动新版客户端。");
         if (available.Length != 1) throw new InvalidOperationException("检测到多个 ResourceManager 实例；请设置 RESOURCEMANAGER_CLIENT_PID 指定目标。");
-        return Data(await SendAsync(available[0], command, arguments, TimeSpan.FromMinutes(2), token));
+        return Data(await SendAsync(available[0], command, arguments, LocalAiBridge.CommandTimeout(command), token));
     }
 
     private static JsonElement Data(JsonElement response)

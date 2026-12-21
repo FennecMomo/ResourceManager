@@ -43,6 +43,7 @@ internal static class Program
                     (message, error) => throw new Exception(message, error));
                 var main = new MainWindow(false, services, false, () => Task.CompletedTask);
                 var root = (FrameworkElement)main.Content;
+                Require(root is Border outline && outline.BorderThickness == new Thickness(1) && outline.BorderBrush != null, "normal main window has a visible outline");
                 root.Measure(new Size(1010, 670));
                 root.Arrange(new Rect(0, 0, 1010, 670));
                 root.UpdateLayout();
@@ -70,7 +71,7 @@ internal static class Program
 
                 var navigation = (ListBox)main.FindName("NavList");
                 var tabs = (TabControl)main.FindName("Tabs");
-                Require(navigation.Items.Count == 9 && tabs.Items.Count == 9, "only the nine supported pages remain");
+                Require(navigation.Items.Count == 10 && tabs.Items.Count == 10, "ten pages including resource library");
                 navigation.SelectedIndex = 8;
                 root.UpdateLayout();
                 Require(tabs.SelectedIndex == 8 && ((TextBlock)main.FindName("PageTitleText")).Text == "更新历程",
@@ -123,9 +124,10 @@ internal static class Program
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
                 Require(help.Chapters.All(c => c.Steps.Count == 3 && c.Steps.All(s => !string.IsNullOrWhiteSpace(s.Screenshot)) && !string.IsNullOrWhiteSpace(c.Tip)),
                     "every chapter includes three screenshot steps and a note");
-                Require(help.Chapters.Last().Tools?.Count == 45, "MCP chapter documents every current tool");
+                Require(help.Chapters.Last().Tools?.Count == 47, "MCP chapter documents every current tool");
                 var aiChapter = help.Chapters.Last();
                 Require(aiChapter.AiSetupPrompt?.Contains("resource-manager/SKILL.md") == true &&
+                    aiChapter.AiSetupPrompt.Contains("resource-library/SKILL.md") && aiChapter.AiSetupPrompt.Contains("resource_manager_library_fetch") &&
                     aiChapter.AiSetupPrompt.Contains("--mcp") && aiChapter.AiSetupPrompt.Contains("resource_manager_status"),
                     "MCP chapter includes an AI setup prompt and the embedded skill");
                 var installedPath = @"C:\Program Files\ResourceManager\ResourceManager.exe";

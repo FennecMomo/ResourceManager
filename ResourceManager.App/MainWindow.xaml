@@ -986,7 +986,7 @@
                             </StackPanel>
                         </DockPanel>
                         <Grid x:Name="ServerContentHost" Grid.Row="1">
-                            <TextBlock Text="添加服务器的公网 HTTPS 地址，即可加入并查看在线设备。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="添加服务器的 HTTPS 地址，即可加入并查看在线设备。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Servers.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                             </TextBlock>
                             <TabControl x:Name="ServerTabs" ItemsSource="{Binding Servers}" Background="Transparent" BorderThickness="0">
@@ -1076,7 +1076,7 @@
                                         <StackPanel x:Name="LibrarySubmit">
                                             <TextBlock Text="提交说明" FontWeight="SemiBold" Margin="0,16,0,6"/>
                                             <TextBox x:Name="LibraryNote" MaxLength="500" MinHeight="54" TextWrapping="Wrap" AcceptsReturn="True"/>
-                                            <TextBlock Text="提交后，服务器全体成员可下载此版本。文件夹会包含所有子目录和文件。" Margin="0,10" TextWrapping="Wrap"/>
+                                            <TextBlock Text="提交后，服务器全体成员可下载此版本。文件夹递归上传，跳过 .git，请先移除敏感文件。" Margin="0,10" TextWrapping="Wrap"/>
                                             <WrapPanel>
                                                 <Button Content="提交文件…" Click="SubmitLibrary" Margin="0,0,8,0"/>
                                                 <Button Content="提交文件夹…" Tag="folder" Style="{StaticResource SecondaryButton}" Click="SubmitLibrary"/>

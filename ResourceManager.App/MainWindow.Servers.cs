@@ -48,6 +48,9 @@ public partial class MainWindow
                         row.Session = await workspaceClient!.JoinAsync(row.Binding, joinDeadline.Token); profile = currentProfile; cursor = "";
                         var capabilities = await workspaceClient.InspectAsync(row.Address, joinDeadline.Token);
                         row.ServerVersion = capabilities.Version;
+                        row.SupportsNotices = capabilities.Features?.Contains("notices-v1") == true;
+                        if (chatDesktopIntegration && row.SupportsNotices && row.NoticeWorker is not { IsCompleted: false })
+                            row.NoticeWorker = PollNoticesAsync(row, token);
                         row.SupportsResources = capabilities.Features?.Contains("published-resources-v1") == true;
                         row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
                         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
@@ -133,6 +136,8 @@ public partial class MainWindow
     {
         row.Cancellation?.Cancel();
         if (row.Worker is not null) await row.Worker;
+        if (row.NoticeWorker is not null) await row.NoticeWorker;
+        row.NoticeWorker = null;
         if (row.CatalogRefreshWorker is not null) await row.CatalogRefreshWorker;
         if (row.Session is { } session)
         {
@@ -200,6 +205,9 @@ public partial class MainWindow
         internal bool SupportsResources;
         internal bool SupportsStorage;
         internal bool SupportsLibrary;
+        internal bool SupportsNotices;
+        internal Task? NoticeWorker;
+        internal readonly SemaphoreSlim NoticeWake = new(0, 1);
         internal string? ServerVersion;
         internal string? SyncError;
         internal CancellationTokenSource? PublicationCancellation;
@@ -263,7 +271,7 @@ internal sealed class ServerAddressDialog : Window
         Title = binding is null ? "添加服务器" : "编辑服务器"; Width = 490; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         var panel = new StackPanel { Margin = new Thickness(24) };
         panel.Children.Add(new TextBlock { Text = "服务器名称" }); var name = new TextBox { Text = binding?.Name ?? "我的服务器", MaxLength = 80, Margin = new Thickness(0, 6, 0, 14) }; panel.Children.Add(name);
-        panel.Children.Add(new TextBlock { Text = "公网 HTTPS 地址" }); var address = new TextBox { Text = binding?.Address ?? "https://", Margin = new Thickness(0, 6, 0, 14) }; panel.Children.Add(address);
+        panel.Children.Add(new TextBlock { Text = "服务器 HTTPS 地址" }); var address = new TextBox { Text = binding?.Address ?? "https://", Margin = new Thickness(0, 6, 0, 14) }; panel.Children.Add(address);
         panel.Children.Add(new TextBlock { Text = "输入地址后直接加入，无需邀请码或账号。", TextWrapping = TextWrapping.Wrap });
         var error = new TextBlock { Foreground = System.Windows.Media.Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 10) }; panel.Children.Add(error);
         var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
