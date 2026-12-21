@@ -93,6 +93,22 @@ function issueBadges(issue) {
 }
 
 function renderList() {
+  const meterButtons = [['all','全部反馈'],['PendingReview','待接受'],['Accepted','已接受'],['Completed','已完成']].map(([value,label]) => {
+    const button = document.createElement('button');
+    const count = document.createElement('strong');
+    count.textContent = state.all.filter(i => value === 'all' || normalizedStatus(i) === value).length;
+    button.append(label, count);
+    button.setAttribute('aria-pressed', String($('statusFilter').value === value));
+    button.onclick = () => {
+      $('sourceFilter').value = 'all';
+      $('categoryFilter').value = 'all';
+      $('search').value = '';
+      $('statusFilter').value = value;
+      selectIssue(null);
+    };
+    return button;
+  });
+  $('meters').replaceChildren(...meterButtons);
   const list = $('issueList');
   list.replaceChildren();
   const items = filtered();

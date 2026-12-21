@@ -63,7 +63,11 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
             capabilities = json.loads(request(base + '/api/v1/workspace/capabilities')[1])
             assert capabilities['version'] == version and capabilities['protocol'] == 'workspace-v1'
             assert {'library-v1', 'notices-v1'} <= set(capabilities['features'])
+            assert 'library-edit-v1' in capabilities['features']
             assert b'notices.html' in request(management + '/admin/')[1]
+            assert b'id="meters"' in request(management + '/admin/')[1]
+            assert b'id="edit"' in request(management + '/admin/notices.html')[1]
+            assert b'?permanent=true' in request(management + '/admin/notices.js')[1]
             for suffix in ('notices.html', 'notices.js', 'notices.css', 'api/notices'):
                 assert request(management + '/admin/' + suffix)[0] == 200, suffix
                 assert request(base + '/admin/' + suffix)[0] == 403, suffix

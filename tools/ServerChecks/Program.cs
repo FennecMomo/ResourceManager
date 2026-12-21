@@ -162,15 +162,34 @@ internal static class Program
                 await other.AcknowledgeNoticeAsync(otherBinding, session, notice, default);
                 Require((await other.PendingNoticesAsync(otherBinding, session, default)).Length == 0, "manual confirmation idempotent");
                 var ownId = store.GetSettings().Profile.DeviceId;
+                var edited = plan with { Title = "修改标题", Message = "修改内容" };
+                (await admin.PutAsJsonAsync("/admin/api/notices/" + taskId, edited)).EnsureSuccessStatusCode();
+                Require((await other.PendingNoticesAsync(otherBinding, session, default)).Length == 0, "editing message preserves confirmation");
+                var newTime = DateTime.SpecifyKind(DateTime.Now.AddMilliseconds(-200), DateTimeKind.Unspecified);
+                (await admin.PutAsJsonAsync("/admin/api/notices/" + taskId, edited with { Start = newTime })).EnsureSuccessStatusCode();
+                var renewed = (await other.PendingNoticesAsync(otherBinding, session, default)).Single();
+                Require(renewed.Id != taskId && renewed.Title == edited.Title && renewed.Number == 1, "rescheduling rotates delivery and resets progress");
+                await ExpectDenied(() => other.AcknowledgeNoticeAsync(otherBinding, session, notice, default), System.Net.HttpStatusCode.NotFound, "late confirmation does not consume rescheduled task");
+                await other.AcknowledgeNoticeAsync(otherBinding, session, renewed, default);
                 var once = plan with { Recipients = [editor, ownId], Daily = false, Limit = 1 };
                 var stoppedId = await ScheduleNotice(once);
                 Require((await client.PendingNoticesAsync(row.Binding, row.Session!, default)).Single().Id == stoppedId &&
                     (await other.PendingNoticesAsync(otherBinding, session, default)).Single().Id == stoppedId, "multiple recipients");
-                (await admin.DeleteAsync("/admin/api/notices/" + stoppedId)).EnsureSuccessStatusCode();
+                (await admin.PostAsJsonAsync("/admin/api/notices/" + stoppedId + "/stop", new { })).EnsureSuccessStatusCode();
                 Require((await client.PendingNoticesAsync(row.Binding, row.Session!, default)).Length == 0, "stop prevents new delivery");
                 var persistedId = await ScheduleNotice(once with { Recipients = [ownId] });
                 var summary = await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/admin/api/notices");
                 Require(summary.GetProperty("tasks").GetArrayLength() == 3, "admin lists tasks");
+                (await admin.PutAsJsonAsync("/admin/api/notices/" + stoppedId, once with { Title = "已停止编辑" })).EnsureSuccessStatusCode();
+                Require((await other.PendingNoticesAsync(otherBinding, session, default)).Length == 0, "editing stopped task does not implicitly reactivate it");
+                (await admin.PutAsJsonAsync("/admin/api/notices/" + stoppedId + "?enable=true", once with
+                    { Start = DateTime.SpecifyKind(DateTime.Now.AddMilliseconds(-100), DateTimeKind.Unspecified), Recipients = [editor] })).EnsureSuccessStatusCode();
+                Require((await other.PendingNoticesAsync(otherBinding, session, default)).Length == 1, "explicit enable resumes delivery");
+                (await admin.DeleteAsync("/admin/api/notices/" + stoppedId + "?permanent=true")).EnsureSuccessStatusCode();
+                var afterDelete = await admin.GetFromJsonAsync<System.Text.Json.JsonElement>("/admin/api/notices");
+                Require(afterDelete.GetProperty("tasks").GetArrayLength() == 2 && (await other.PendingNoticesAsync(otherBinding, session, default)).Length == 0,
+                    "permanent delete removes task and pending deliveries");
+                await ExpectDenied(() => other.AcknowledgeNoticeAsync(otherBinding, session, renewed with { Number = 2 }, default), conflict, "new generation still rejects early acknowledgment");
                 var shared = otherStore.AddResource(sharedPath, PublishMode.Reference);
                 otherStore.SetServerPublication(otherBinding.Id, "resource", shared.Id, true);
                 var updatePath = Path.Combine(rootDir, "ResourceManager.exe"); File.Copy(Path.ChangeExtension(typeof(MainWindow).Assembly.Location, ".exe"), updatePath);

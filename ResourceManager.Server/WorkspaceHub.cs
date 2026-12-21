@@ -36,6 +36,7 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS library_versions(storage TEXT PRIMARY KEY,item TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS notice_delivery(notice TEXT PRIMARY KEY,delivery TEXT UNIQUE NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_ack(notice TEXT NOT NULL,device TEXT NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(notice,device));
             CREATE INDEX IF NOT EXISTS notice_device ON notice_ack(device);
             UPDATE members SET online=0;

@@ -1,6 +1,6 @@
-# ResourceManager.Server 0.5.0
+# ResourceManager.Server 0.6.1
 
-0.5.0 增加管理页「定时提醒」，0.4.0 增加团队资源库。使用 Windows 1.5.0 或更高版本。升级前停服，备份数据、配置和外置上传目录。操作见 DEPLOYMENT.md。
+0.6.1 更新管理页面，支持编辑、停止、启用和删除定时提醒。0.6.0 支持资源封面、简介及在线授权。使用 Windows 1.6.0 或更高版本。升级前停服，备份数据、配置和外置上传目录。操作见 DEPLOYMENT.md。
 
 独立的局域网反馈与公网工作空间服务端。保持 `feedback-v1` 兼容，`workspace-v1` 支持自动设备登记、在线名单、资源目录与分片中继；能力 `published-resources-v1` 对应客户端 0.6.2 起的本机发布，`stored-resources-v1` 对应客户端 0.6.4 的持久上传。客户端与服务端独立版本。
 

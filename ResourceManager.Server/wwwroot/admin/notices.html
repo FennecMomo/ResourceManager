@@ -4,36 +4,66 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>定时提醒 · 资源管理器</title>
-  <link rel="stylesheet" href="/admin/styles.css">
-  <link rel="stylesheet" href="/admin/notices.css">
-  <script src="/admin/notices.js" defer></script>
+  <link rel="stylesheet" href="/admin/styles.css?v=061">
+  <link rel="stylesheet" href="/admin/notices.css?v=061">
+  <script src="/admin/notices.js?v=061" defer></script>
 </head>
 <body>
   <aside>
     <div class="brand"><div class="logo">R</div><div><strong>资源管理器</strong><small>服务端管理</small></div></div>
-    <nav><a class="notice-nav" href="/admin/">Issue</a><a class="notice-nav active" href="/admin/notices.html">定时提醒</a></nav>
+    <nav>
+      <a href="/admin/"><svg viewBox="0 0 24 24"><path d="M3 4H21V17H12L6 21V17H3Z M7 9H17M7 12H13"/></svg>反馈管理</a>
+      <a href="/admin/notices.html" aria-current="page"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0"/></svg>定时提醒</a>
+    </nav>
+    <div class="server"><strong id="serverName"></strong><small id="serverVersion"></small></div>
   </aside>
   <main>
-    <header><h1>定时提醒</h1><div id="clock"></div></header>
-    <div class="columns">
-      <form class="card" id="plan">
-        <h2>新建提醒</h2>
-        <label>标题<input name="title" required maxlength="80"></label>
-        <label>提醒内容<textarea name="message" required maxlength="2000" rows="5"></textarea></label>
-        <fieldset><legend>接收设备</legend><div id="members"></div></fieldset>
-        <label>首次提醒时间（服务器时间）<input name="start" type="datetime-local" required></label>
-        <div class="schedule">
-          <label>重复<select name="repeat"><option value="once">仅一次</option><option value="daily">每天同一时间</option></select></label>
-          <label id="times" hidden>总次数（0 为不限）<input name="limit" type="number" required min="0" max="2147483647" value="0" disabled></label>
-        </div>
-        <button id="submit" type="submit">创建提醒</button>
-        <output id="result" role="status"></output>
-      </form>
-      <section>
-        <div class="heading"><h2>提醒任务</h2><button id="refresh">刷新</button></div>
-        <div id="tasks"></div>
-      </section>
-    </div>
+    <header>
+      <h1>定时提醒</h1>
+      <div class="row"><time id="clock"></time><button id="refresh" class="secondary">刷新</button><button id="create">＋ 新建提醒</button></div>
+    </header>
+    <div class="meters" id="meters" aria-label="按任务状态筛选"></div>
+    <section class="card task-list">
+      <div class="task-heading">
+        <h2>提醒任务</h2>
+        <input id="query" type="search" aria-label="搜索提醒" placeholder="搜索标题、内容或接收人">
+        <select id="frequency" aria-label="重复方式"><option value="">全部频次</option><option value="once">仅一次</option><option value="daily">每天</option></select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>标题与内容</th><th>接收人</th><th>执行时间</th><th>触发次数</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="tasks"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden></div>
+      </div>
+    </section>
   </main>
+
+  <dialog id="edit">
+    <form class="dialog-card" id="plan">
+      <div class="dialog-title"><h2 id="editorTitle">新建提醒</h2><button class="quiet" type="button" data-close aria-label="关闭">✕</button></div>
+      <label>标题<input name="title" required maxlength="80"></label>
+      <label>提醒内容<textarea name="message" required maxlength="2000" rows="4"></textarea></label>
+      <div class="schedule">
+        <label>首次时间（服务器时间）<input name="start" type="datetime-local" step="1" required></label>
+        <label>重复<select name="repeat"><option value="once">仅一次</option><option value="daily">每天</option></select></label>
+        <label id="times" hidden>总次数（0 为不限）<input name="limit" type="number" required min="0" max="2147483647" value="0" disabled></label>
+      </div>
+      <div class="members-title"><strong id="selectedCount">接收人</strong><button type="button" class="quiet" id="selectOnline">选中在线</button><button type="button" class="quiet" id="selectAll">全选</button><button type="button" class="quiet" id="clear">清空</button></div>
+      <div id="members"></div>
+      <p class="warning" id="changeWarning" hidden></p>
+      <div id="formError" role="alert"></div>
+      <div class="dialog-actions"><button type="button" data-close class="secondary">取消</button><button id="submit" type="submit">创建提醒</button></div>
+    </form>
+  </dialog>
+  <dialog id="info"><div class="dialog-card">
+    <div class="dialog-title"><h2>任务详情</h2><button class="quiet" data-close>关闭</button></div>
+    <div id="infoBody"></div>
+  </div></dialog>
+  <dialog id="confirm"><div class="dialog-card">
+    <h2 id="promptTitle"></h2><p id="promptBody"></p>
+    <div class="dialog-actions"><button data-close class="secondary">取消</button><button id="proceed" class="action-rejected"></button></div>
+  </div></dialog>
+  <div id="toast" role="status"></div>
 </body>
 </html>

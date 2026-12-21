@@ -4,17 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ResourceManager Server</title>
-  <link rel="stylesheet" href="/admin/styles.css">
+  <link rel="stylesheet" href="/admin/styles.css?v=061">
 </head>
 <body>
   <aside>
     <div class="brand"><div class="logo">R</div><div><strong>资源管理器</strong><small>服务端管理</small></div></div>
-    <nav><button class="active">☷ <span>Issue</span></button><a class="notice-nav" href="/admin/notices.html">定时提醒</a></nav>
-    <div class="trust"><strong>可信局域网</strong><p>提交接口使用 HTTP，请勿映射到公网。</p></div>
-  </aside>
+    <nav>
+      <a href="/admin/" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 4H21V17H12L6 21V17H3Z M7 9H17M7 12H13"/></svg>反馈管理</a>
+      <a href="/admin/notices.html"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0"/></svg>定时提醒</a>
+    </nav>
+    <div class="server"><strong id="serverName"></strong><small id="serverVersion"></small></div>
+    </aside>
   <main>
-    <header><div><h1>Issue</h1><p>统一查看本地反馈与一个 GitHub 仓库</p></div><div class="server"><strong id="serverName">正在读取…</strong><small id="serverVersion"></small></div></header>
+    <header><h1>反馈管理</h1><div class="row"><button id="refresh" class="secondary">刷新</button><button id="settingsButton">GitHub 设置</button></div></header>
+    <div class="meters" id="meters" aria-label="按反馈状态筛选"></div>
     <section class="toolbar card">
+      <input id="search" placeholder="搜索标题或正文" aria-label="搜索反馈">
       <select id="sourceFilter"><option value="all">全部来源</option><option value="local">本地反馈</option><option value="github">GitHub</option></select>
       <select id="categoryFilter"><option value="all">全部分类</option><option value="Problem">问题</option><option value="Suggestion">建议</option><option value="Experience">体验</option><option value="Other">其他</option><option value="none">未分类</option></select>
       <select id="statusFilter">
@@ -26,9 +31,6 @@
         <option value="Completed">已完成</option>
         <option value="UserClosed">用户已关闭</option>
       </select>
-      <input id="search" placeholder="搜索标题或正文">
-      <button id="refresh">刷新</button>
-      <button id="settingsButton" class="secondary">GitHub 设置</button>
     </section>
     <section class="workspace">
       <div class="card issue-list"><div id="issueList" class="list"></div><div id="empty" class="empty">还没有 Issue。</div></div>
@@ -60,6 +62,6 @@
     </form>
   </dialog>
   <div id="toast" role="status"></div>
-  <script src="/admin/app.js"></script>
+  <script src="/admin/app.js?v=061"></script>
 </body>
 </html>
