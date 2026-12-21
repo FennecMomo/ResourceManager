@@ -649,6 +649,7 @@ public partial class MainWindow : Window
             ("设置", "管理资料、连接方式和运行偏好"),
             ("服务器", "通过公网地址加入服务器，查看在线设备"),
             ("更新历程", "沿着时间轴回看每个版本的功能新增与变化"),
+            ("资源库", ""),
         };
         var page = pages[Math.Clamp(Tabs.SelectedIndex, 0, pages.Length - 1)];
         AnimatePageChange(Tabs.SelectedIndex);
@@ -671,6 +672,7 @@ public partial class MainWindow : Window
         if (Tabs.SelectedIndex == 4) RefreshDownloadsView();
         if (Tabs.SelectedIndex == 5) await RefreshFeedbackTargetHealthAsync();
         if (Tabs.SelectedIndex == 6) await RefreshRouterInfoAsync();
+        if (Tabs.SelectedItem == LibraryTab) OpenLibrary();
     }
 
     private void PeersGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshSelectedResources();

@@ -73,3 +73,7 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 1.0.1：`resource_manager_send_private_resource` 支持可选 `mode`（`Reference` 或 `Copy`，默认 `Copy`）。准备阶段可以在客户端聊天页取消；`get_private_resource_operation` 可返回 `Canceled`。引用不复制原文件，原路径必须在接收方下载时仍可用。
 
 1.0.3：`list_messages` 的消息条目新增 `progress`，包含 `read`、`downloadState`、字节进度和 `observedUtc`。发送消息的值是最后取得的远端回执，可能为 null；该只读工具不主动标记已读。
+
+## 资源库（Windows 1.4.0，Server 0.4.0 起）
+
+先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset) 每页返回 20 个条目及其版本。resource_manager_library_fetch(serverId, itemId, version) 下载并校验，返回 path。version 为 0 表示最新。两者均不改写服务器。详见 [资源库](library.md)。

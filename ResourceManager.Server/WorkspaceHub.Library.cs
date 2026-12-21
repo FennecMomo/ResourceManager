@@ -1,0 +1,114 @@
+using System.Net;
+using System.Text.Json;
+using ResourceManager.Core;
+
+namespace ResourceManager.Server;
+
+public sealed partial class WorkspaceHub
+{
+    private bool Pinned(string id)
+    {
+        using var db = Open();
+        using var find = Command(db, "SELECT 1 FROM library_versions WHERE storage=$id", "$id", id);
+        return find.ExecuteScalar() != null;
+    }
+
+    private void RequireUnpinned(string id)
+    {
+        if (Pinned(id)) throw new WorkspaceException("资源库历史版本不可修改或删除。", HttpStatusCode.Conflict);
+    }
+
+    private LibraryItem? FindLibrary(string id)
+    {
+        using var db = Open();
+        using var find = Command(db, "SELECT json FROM library WHERE id=$id", "$id", id);
+        return find.ExecuteScalar() is string json ? JsonSerializer.Deserialize<LibraryItem>(json, WorkspaceProtocol.Json) : null;
+    }
+
+    public LibraryItem[] Library(string token, string device)
+    {
+        lock (gate) Authenticate(token, device, false);
+        using var db = Open();
+        using var cmd = Command(db, "SELECT json FROM library ORDER BY rowid DESC");
+        using var reader = cmd.ExecuteReader();
+        var items = new List<LibraryItem>();
+        while (reader.Read()) items.Add(JsonSerializer.Deserialize<LibraryItem>(reader.GetString(0), WorkspaceProtocol.Json)!);
+        return items.ToArray();
+    }
+
+    public Task<LibraryItem> CommitLibrary(string token, string device, LibraryCommit request, CancellationToken ct) =>
+        StorageAction(request.Storage, () =>
+        {
+            lock (gate)
+            {
+                Authenticate(token, device, false);
+                RequireUnpinned(request.Storage);
+                var stored = ReadStored(request.Storage);
+                if (stored.Owner != device || !stored.Complete || stored.Spec.Access != GroupAccess.Private || stored.Spec.Update != null)
+                    throw new WorkspaceException("请使用自己上传完成的私有资源。", HttpStatusCode.Forbidden);
+                if (request.Note is null || request.Note.Length > 500 || string.IsNullOrWhiteSpace(request.Name) ||
+                    request.Name.Length > 100 || !LibraryItem.Categories.Contains(request.Category))
+                    throw new WorkspaceException("资源名称、分类或说明无效。", HttpStatusCode.BadRequest);
+
+                var item = request.Id == "" ? new LibraryItem(Guid.NewGuid().ToString("N"), request.Name.Trim(),
+                    request.Category, device, [], []) : FindLibrary(request.Id) ?? throw new WorkspaceException("资源不存在。", HttpStatusCode.NotFound);
+                if (item.Owner != device && !item.Editors.Contains(device))
+                    throw new WorkspaceException("发布者尚未授权此设备提交版本。", HttpStatusCode.Forbidden);
+                if (request.BaseVersion != item.Versions.Length)
+                    throw new WorkspaceException("已有更新，请刷新并核对最新版本后重新提交。", HttpStatusCode.Conflict);
+
+                var version = new LibraryVersion(item.Versions.Length + 1, request.Storage, stored.Spec.Name,
+                    stored.Spec.Kind, Entries(request.Storage).Sum(e => e.Size), device, DateTimeOffset.UtcNow, request.Note.Trim());
+                item = item with { Versions = [version, .. item.Versions] };
+                using var db = Open();
+                using var tx = db.BeginTransaction();
+                using var save = Command(db, "INSERT INTO library VALUES($id,$json) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
+                    "$id", item.Id, "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json));
+                save.Transaction = tx;
+                save.ExecuteNonQuery();
+                using var pin = Command(db, "INSERT INTO library_versions VALUES($storage,$id)", "$storage", request.Storage, "$id", item.Id);
+                pin.Transaction = tx;
+                pin.ExecuteNonQuery();
+                tx.Commit();
+                Audit("library.commit", device, request.Storage, "OK");
+                Signal();
+                return Task.FromResult(item);
+            }
+        }, ct);
+
+    public LibraryItem SetEditor(string token, string device, string id, LibraryGrant grant)
+    {
+        lock (gate)
+        {
+            Authenticate(token, device, false);
+            var item = FindLibrary(id) ?? throw new KeyNotFoundException();
+            if (item.Owner != device) throw new WorkspaceException("只有发布者可以管理权限。", HttpStatusCode.Forbidden);
+            if (grant.Device == device || !Guid.TryParse(grant.Device, out _) ||
+                grant.Allow && !Snapshot().Members.Any(m => m.Profile.DeviceId == grant.Device))
+                throw new WorkspaceException("请选择其他有效成员。", HttpStatusCode.BadRequest);
+            var editors = item.Editors.ToHashSet();
+            if (grant.Allow) editors.Add(grant.Device);
+            else editors.Remove(grant.Device);
+            item = item with { Editors = editors.ToArray() };
+            using var db = Open();
+            using var save = Command(db, "UPDATE library SET json=$json WHERE id=$id", "$id", id,
+                "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json));
+            save.ExecuteNonQuery();
+            Audit(grant.Allow ? "library.grant" : "library.revoke", device, id, grant.Device);
+            return item;
+        }
+    }
+}
+
+public static partial class WorkspaceEndpoints
+{
+    private static void MapLibrary(this WebApplication app)
+    {
+        const string route = "/api/v1/workspace/library";
+        app.MapGet(route, (HttpContext c, WorkspaceHub h) => Execute(() => Results.Ok(h.Library(Token(c), Device(c)))));
+        app.MapPost(route, (HttpContext c, WorkspaceHub h, LibraryCommit request, CancellationToken ct) =>
+            StorageResult(h, c, request.Storage, async () => Results.Ok(await h.CommitLibrary(Token(c), Device(c), request, ct))));
+        app.MapPatch(route + "/{id}/editors", (HttpContext c, WorkspaceHub h, string id, LibraryGrant grant) =>
+            Execute(() => Results.Ok(h.SetEditor(Token(c), Device(c), id, grant))));
+    }
+}

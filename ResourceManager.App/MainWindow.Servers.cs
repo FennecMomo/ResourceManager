@@ -49,6 +49,7 @@ public partial class MainWindow
                         var capabilities = await workspaceClient.InspectAsync(row.Address, joinDeadline.Token);
                         row.ServerVersion = capabilities.Version;
                         row.SupportsResources = capabilities.Features?.Contains("published-resources-v1") == true;
+                        row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
                         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
                     }
                     using var watchDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -198,6 +199,7 @@ public partial class MainWindow
         public string Detail => Binding.Error ?? SyncError ?? (Status == "在线" ? $"{Members.Count(m => m.State == "在线")} 台设备在线 · {Members.Count} 台已登记" + (SupportsResources ? "" : " · 资源功能需要服务端 0.2.0") : "保留上次名单，等待服务器连接。");
         internal bool SupportsResources;
         internal bool SupportsStorage;
+        internal bool SupportsLibrary;
         internal string? ServerVersion;
         internal string? SyncError;
         internal CancellationTokenSource? PublicationCancellation;

@@ -57,6 +57,48 @@ internal static class Program
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                var first = await client.PublishLibraryAsync(row.Binding, () => row.Session, null, "示例", "代码模块", "初版", sharedPath, null, default);
+                var editor = otherStore.GetSettings().Profile.DeviceId;
+                async Task ExpectDenied(Func<Task> operation, System.Net.HttpStatusCode code, string label)
+                {
+                    try { await operation(); throw new Exception("expected rejection: " + label); }
+                    catch (WorkspaceException ex) when (ex.Code == code) { Require(true, label); }
+                }
+                var forbidden = System.Net.HttpStatusCode.Forbidden;
+                var conflict = System.Net.HttpStatusCode.Conflict;
+                var folder = Path.Combine(rootDir, "module");
+                Directory.CreateDirectory(Path.Combine(folder, "empty"));
+                File.WriteAllText(Path.Combine(folder, "test.cs"), "class Demo {}");
+                Task<LibraryItem> Submit(LibraryItem basis) => other.PublishLibraryAsync(otherBinding, () => session, basis, basis.Name, basis.Category, "第二版", folder, null, default);
+                await ExpectDenied(() => Submit(first), forbidden, "readers cannot commit");
+                await ExpectDenied(() => other.SetEditorAsync(otherBinding, session, first.Id, new(editor, true), default), forbidden, "readers cannot self-grant");
+                await client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(editor, true), default);
+                var second = await Submit(first);
+                Require(second.Versions.Length == 2 && second.Versions[0].Author == editor, "authorized editor commits folder");
+                await ExpectDenied(() => Submit(first), conflict, "stale base cannot overwrite newer commit");
+                await client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(editor, false), default);
+                await ExpectDenied(() => Submit(second), forbidden, "revoked editor cannot commit");
+                await ExpectDenied(() => other.DeleteStoredAsync(otherBinding, session, second.Versions[0].Storage, default), conflict, "pinned storage protected");
+                var oldFile = await other.FetchLibraryAsync(otherBinding, () => session, second.Versions[1], rootDir, default);
+                Require(File.ReadAllText(oldFile) == "Shared through server", "historical file verified");
+                var latest = await client.FetchLibraryAsync(row.Binding, () => row.Session, second.Versions[0], rootDir, default);
+                Require(File.ReadAllText(Path.Combine(latest, "test.cs")) == "class Demo {}" && Directory.Exists(Path.Combine(latest, "empty")), "folder round trip with empty directory");
+                Control<ListBox>("NavList").SelectedIndex = 9;
+                if (Control<ComboBox>("LibraryServer").SelectedItem != row)
+                {
+                    await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
+                    Control<ComboBox>("LibraryServer").SelectedItem = row;
+                }
+                await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
+                Require(Control<ComboBox>("LibraryHistory").Items.Count == 2, "library tab loads both revisions");
+                Control<TextBox>("LibraryQuery").Text = "missing-search-result";
+                Require(Control<ListBox>("LibraryList").Items.Count == 0, "library filter clears nonmatches");
+                var search = await window.HandleAiBridgeAsync(new(1, "library_search", Environment.ProcessId,
+                    System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, query = "代码" })), default);
+                Require(search.Success && System.Text.Json.JsonSerializer.Serialize(search.Data).Contains(first.Id), "AI search resolves item");
+                var fetch = await window.HandleAiBridgeAsync(new(1, "library_fetch", Environment.ProcessId,
+                    System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, itemId = first.Id, version = 1 })), default);
+                Require(fetch.Success && File.ReadAllText(System.Text.Json.JsonSerializer.SerializeToElement(fetch.Data).GetProperty("path").GetString()!) == "Shared through server", "AI fetch pins version and returns verified file");
                 var shared = otherStore.AddResource(sharedPath, PublishMode.Reference);
                 otherStore.SetServerPublication(otherBinding.Id, "resource", shared.Id, true);
                 var updatePath = Path.Combine(rootDir, "ResourceManager.exe"); File.Copy(Path.ChangeExtension(typeof(MainWindow).Assembly.Location, ".exe"), updatePath);
@@ -123,6 +165,7 @@ internal static class Program
                 await Until(() => row.Catalogs.Any(c => c.Owner == otherStore.GetSettings().Profile.DeviceId &&
                     c.Catalog.Resources.Count == 2 && !c.Online));
                 Require(!row.Catalogs.Single(c => c.Owner == otherStore.GetSettings().Profile.DeviceId).Online, "persisted catalog survives restart while offline publisher is not downloadable");
+                Require((await client.LibraryAsync(row.Binding, row.Session!, default)).Single().Versions.Length == 2, "library survives server restart");
                 var replacement = await client.JoinAsync(row.Binding);
                 await Until(() => row.Status == "连接受限");
                 await Task.Delay(1500);

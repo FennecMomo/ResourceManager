@@ -164,6 +164,7 @@ public sealed partial class WorkspaceHub
         using var db = Open(); using var exists = Command(db, "SELECT owner FROM stored_resources WHERE id=$id", "$id", id); var owner = exists.ExecuteScalar() as string;
         if (owner is null) return Task.FromResult(true);
         if (!admin && owner != device) throw new WorkspaceException("只能删除自己的资源。", HttpStatusCode.Forbidden);
+        RequireUnpinned(id);
         // Hide immediately, then remove bytes. A failed deletion remains hidden and can be retried.
         using (var hide = Command(db, "UPDATE stored_resources SET complete=-1 WHERE id=$id", "$id", id)) hide.ExecuteNonQuery();
         lock (gate) Signal();
@@ -174,13 +175,13 @@ public sealed partial class WorkspaceHub
     }, cancellation);
     public Task<bool> ChangeStoredPermission(string token, string device, string id, StoredPermission permission, CancellationToken cancellation) => StorageAction(id, () =>
     {
-        Own(token, device, id, false); ValidatePermission(permission); var item = ReadStored(id);
+        Own(token, device, id, false); RequireUnpinned(id); ValidatePermission(permission); var item = ReadStored(id);
         using var db = Open(); using var cmd = Command(db, "UPDATE stored_resources SET json=$json WHERE id=$id", "$id", id, "$json", JsonSerializer.Serialize(item.Spec with { Access = permission.Access, Allowed = permission.Allowed }, WorkspaceProtocol.Json)); cmd.ExecuteNonQuery();
         Audit("resource.permissions", device, id, "OK"); lock (gate) Signal(); return Task.FromResult(true);
     }, cancellation);
     private WorkspacePublishedResource[] StoredCatalog(string owner)
     {
-        using var db = Open(); using var cmd = Command(db, "SELECT id,json FROM stored_resources WHERE owner=$owner AND complete=1", "$owner", owner); using var r = cmd.ExecuteReader(); var result = new List<WorkspacePublishedResource>();
+        using var db = Open(); using var cmd = Command(db, "SELECT id,json FROM stored_resources WHERE owner=$owner AND complete=1 AND id NOT IN (SELECT storage FROM library_versions)", "$owner", owner); using var r = cmd.ExecuteReader(); var result = new List<WorkspacePublishedResource>();
         while (r.Read())
         {
             var spec = JsonSerializer.Deserialize<StoredResourceSpec>(r.GetString(1), WorkspaceProtocol.Json)!; var entries = Entries(spec.Id); var total = entries.Sum(e => e.Size); var modified = entries.Select(e => e.Modified).DefaultIfEmpty(DateTimeOffset.UnixEpoch).Max();
@@ -198,8 +199,10 @@ public sealed partial class WorkspaceHub
             if (request.Requester != device || request.ServerId != store.ServerId || request.Path is null || request.Nonce is null || request.Signature is null || !WorkspaceResourceRules.Valid(request, member.PublicKey!)) throw new WorkspaceException("读取签名无效。", HttpStatusCode.Forbidden);
         }
         var item = ReadStored(request.ResourceId);
-        if (!item.Complete || !Snapshot().Members.Any(m => m.Profile.DeviceId == item.Owner)) return new(404, []);
-        if (item.Owner != request.Owner || item.Owner != device && item.Spec.Access != GroupAccess.Public && !(item.Spec.Access == GroupAccess.AllowList && item.Spec.Allowed.Contains(device))) return new(403, []);
+        var pinned = Pinned(request.ResourceId);
+        if (!item.Complete || !pinned && !Snapshot().Members.Any(m => m.Profile.DeviceId == item.Owner)) return new(404, []);
+        if (item.Owner != request.Owner || !pinned && item.Owner != device && item.Spec.Access != GroupAccess.Public && !(item.Spec.Access == GroupAccess.AllowList && item.Spec.Allowed.Contains(device))) return new(403, []);
+        if (pinned && request.Operation == "describe") return WorkspaceResourceRules.Json(new RemoteResource(item.Spec.Id, item.Spec.Name, item.Spec.Kind, PublishMode.Copy, Entries(request.ResourceId).Sum(e => e.Size), DateTimeOffset.UnixEpoch, true, "", "library", true));
         if (request.Operation == "describe") return WorkspaceResourceRules.Json(StoredCatalog(item.Owner).Single(r => r.Resource.Id == request.ResourceId).Resource);
         if (request.Operation == "tree") return WorkspaceResourceRules.Json(Entries(request.ResourceId).Select(e => new RemoteFile(item.Spec.Kind == ResourceKind.File ? "" : e.Path, e.Size, e.Modified, e.Directory)).ToArray());
         var relative = item.Spec.Kind == ResourceKind.File && request.Path == "" ? item.Spec.Name : request.Path;

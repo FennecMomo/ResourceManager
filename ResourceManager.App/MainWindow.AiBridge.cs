@@ -35,6 +35,9 @@ public partial class MainWindow
             var args = request.Arguments;
             switch (request.Command)
             {
+                case "library_search":
+                case "library_fetch":
+                    return await LibraryBridge(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {

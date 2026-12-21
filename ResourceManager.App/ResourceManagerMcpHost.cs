@@ -33,6 +33,16 @@ public static class ResourceManagerMcpTools
     private static async Task<string> Call(string command, object? arguments = null) =>
         (await Client().CallAsync(command, arguments)).GetRawText();
 
+    [McpServerTool(Name = "resource_manager_library_search", ReadOnly = true),
+     Description("搜索指定服务器的资源库，返回资源 ID、分类与版本历史。serverId 来自 list_servers。")]
+    public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0) =>
+        Call("library_search", new { serverId, query, offset });
+
+    [McpServerTool(Name = "resource_manager_library_fetch"),
+     Description("下载资源库指定版本到独立本机目录并校验，返回路径。version 为 0 时取最新。不会执行或导入文件。")]
+    public static Task<string> LibraryFetch(string serverId, string itemId, int version = 0) =>
+        Call("library_fetch", new { serverId, itemId, version });
+
     [McpServerTool(Name = "resource_manager_status", ReadOnly = true, OpenWorld = false),
      Description("读取正在运行的 ResourceManager 客户端状态、版本和资料目录；不唤起窗口。")]
     public static Task<string> GetStatus() => Call("status");
