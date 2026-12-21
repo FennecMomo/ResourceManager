@@ -52,6 +52,7 @@ public partial class MainWindow
                         if (chatDesktopIntegration && row.SupportsNotices && row.NoticeWorker is not { IsCompleted: false })
                             row.NoticeWorker = PollNoticesAsync(row, token);
                         row.SupportsResources = capabilities.Features?.Contains("published-resources-v1") == true;
+                        row.SupportsLibraryEditing = capabilities.Features?.Contains("library-edit-v1") == true;
                         row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
                         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
                     }
@@ -205,6 +206,7 @@ public partial class MainWindow
         internal bool SupportsResources;
         internal bool SupportsStorage;
         internal bool SupportsLibrary;
+        internal bool SupportsLibraryEditing;
         internal bool SupportsNotices;
         internal Task? NoticeWorker;
         internal readonly SemaphoreSlim NoticeWake = new(0, 1);

@@ -73,7 +73,13 @@ internal static class Program
                 Task<LibraryItem> Submit(LibraryItem basis) => other.PublishLibraryAsync(otherBinding, () => session, basis, basis.Name, basis.Category, "第二版", folder, null, default);
                 await ExpectDenied(() => Submit(first), forbidden, "readers cannot commit");
                 await ExpectDenied(() => other.SetEditorAsync(otherBinding, session, first.Id, new(editor, true), default), forbidden, "readers cannot self-grant");
-                await client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(editor, true), default);
+                var grant = await client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(editor, true), default);
+                Require(grant.Contacts![editor].Ip == "127.0.0.1", "online grant records endpoint");
+                var lanId = Guid.NewGuid().ToString();
+                await ExpectDenied(() => client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(lanId, true), default), System.Net.HttpStatusCode.BadRequest, "unknown device requires a detected LAN address");
+                var lanGrant = await client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(lanId, true, new("模拟客户端", "192.168.10.8")), default);
+                Require(lanGrant.Contacts![lanId].Ip == "192.168.10.8", "LAN selection persists IP");
+                await client.SetEditorAsync(row.Binding, row.Session!, first.Id, new(lanId, false), default);
                 var second = await Submit(first);
                 Require(second.Versions.Length == 2 && second.Versions[0].Author == editor, "authorized editor commits folder");
                 await ExpectDenied(() => Submit(first), conflict, "stale base cannot overwrite newer commit");
@@ -84,6 +90,14 @@ internal static class Program
                 Require(File.ReadAllText(oldFile) == "Shared through server", "historical file verified");
                 var latest = await client.FetchLibraryAsync(row.Binding, () => row.Session, second.Versions[0], rootDir, default);
                 Require(File.ReadAllText(Path.Combine(latest, "test.cs")) == "class Demo {}" && Directory.Exists(Path.Combine(latest, "empty")), "folder round trip with empty directory");
+                var artwork = LibraryArtwork.Encode(Path.GetFullPath("ResourceManager.App/Assets/ResourceManager.png"));
+                var edit = new LibraryEdit("示例", "代码模块", "资源简介", 0, artwork);
+                await ExpectDenied(() => other.EditLibraryAsync(otherBinding, session, first.Id, edit, default), forbidden, "reader cannot edit metadata");
+                var changedItem = await client.EditLibraryAsync(row.Binding, row.Session!, first.Id, edit, default);
+                Require(changedItem.HasCover && changedItem.Versions.Length == 2 && changedItem.Revision == 1, "metadata edit preserves file versions");
+                var cover = await other.LibraryCoverAsync(otherBinding, session, first.Id, default);
+                Require(artwork.SequenceEqual(cover.Bytes!) && LibraryArtwork.Decode(cover.Bytes!).PixelWidth > 0, "server cover round trip");
+                await ExpectDenied(() => client.EditLibraryAsync(row.Binding, row.Session!, first.Id, edit, default), conflict, "stale metadata edit rejected");
                 Control<ListBox>("NavList").SelectedIndex = 9;
                 if (Control<ComboBox>("LibraryServer").SelectedItem != row)
                 {
@@ -92,6 +106,27 @@ internal static class Program
                 }
                 await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
                 Require(Control<ComboBox>("LibraryHistory").Items.Count == 2, "library tab loads both revisions");
+                var shell = (FrameworkElement)window.Content;
+                void LayoutLibrary()
+                {
+                    shell.Measure(new Size(1010, 670));
+                    shell.Arrange(new Rect(0, 0, 1010, 670));
+                    shell.UpdateLayout();
+                }
+                LayoutLibrary();
+                Require(Control<System.Windows.Controls.Image>("LibraryPicture").Source != null &&
+                    Control<Border>("LibraryDetails").ActualWidth >= 280, "library inspector fits minimum size");
+                Control<Button>("LibraryModify").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                LayoutLibrary();
+                Require(Control<Border>("LibraryEditor").Visibility == Visibility.Visible &&
+                    Control<Grid>("LibraryBrowse").Visibility == Visibility.Collapsed &&
+                    Control<TextBox>("LibraryIntro").Text == "资源简介", "modify opens separate prefilled page");
+                Require(Control<ComboBox>("LibraryMember").Items.Count == 1, "online other member listed");
+                Control<TextBox>("LibraryIntro").Text = "修改后的简介";
+                Control<Button>("LibrarySave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
+                Require(Control<TextBlock>("LibrarySummary").Text == "修改后的简介" &&
+                    Control<ComboBox>("LibraryHistory").Items.Count == 2, "save returns to selected card with history intact");
                 Control<TextBox>("LibraryQuery").Text = "missing-search-result";
                 Require(Control<ListBox>("LibraryList").Items.Count == 0, "library filter clears nonmatches");
                 var search = await window.HandleAiBridgeAsync(new(1, "library_search", Environment.ProcessId,

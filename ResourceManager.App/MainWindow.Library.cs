@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows.Media;
+using System.ComponentModel;
 using System.Text.Json;
 using System.Windows;
 using ResourceManager.Core;
@@ -9,9 +11,37 @@ public partial class MainWindow
 {
     private LibraryItem[] libraryItems = [];
     private bool libraryBusy;
-    private LibraryItem? SelectedLibrary => LibraryList.SelectedItem as LibraryItem;
+    private LibraryItem? SelectedLibrary => (LibraryList.SelectedItem as LibraryCard)?.Item;
+    private LibraryItem? editingItem;
+    private byte[]? pendingCover;
+    private string? pendingSource;
+    private bool libraryEditing;
+    private sealed class LibraryCard(LibraryItem item) : INotifyPropertyChanged
+    {
+        public LibraryItem Item => item;
+        public void UpdateAccess(LibraryItem updated) =>
+            item = item with { Editors = updated.Editors, Contacts = updated.Contacts };
+        public string TypeVersion => $"{item.Category}   v{item.Versions.Length}";
+        public string Size => LibrarySize(item.Versions[0].Bytes);
+        public ImageSource Picture { get; private set; } = LibraryArtwork.Default(item.Category);
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public void SetPicture(ImageSource image)
+        {
+            Picture = image;
+            PropertyChanged?.Invoke(this, new(nameof(Picture)));
+        }
+    }
+    private LibraryCard[] cards = [];
+    private CancellationTokenSource? coverLoad;
+    private static string LibrarySize(long size) => size switch
+    {
+        >= 1073741824 => $"{size/1073741824d:0.#} GB",
+        >= 1048576 => $"{size/1048576d:0.#} MB",
+        >= 1024 => $"{size/1024d:0.#} KB",
+        _ => $"{size} B"
+    };
     private string LibraryDevice => store.GetSettings().Profile.DeviceId;
-    private sealed record EditorChoice(string Id, string Label);
+    private sealed record EditorChoice(string Id, string Label, LibraryContact? Contact = null);
 
     private async Task<AiBridgeResponse> LibraryBridge(string command, JsonElement args, CancellationToken token)
     {
@@ -38,7 +68,12 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
-        if (libraryBusy) return;
+        if (libraryBusy || libraryEditing) return;
+        if (LibraryFilter.ItemsSource == null)
+        {
+            LibraryFilter.ItemsSource = new[] { "全部分类" }.Concat(LibraryItem.Categories);
+            LibraryFilter.SelectedIndex = 0;
+        }
         if (Servers.Count == 0) DisplayLibrary();
         LibraryCategory.ItemsSource = LibraryItem.Categories;
         if (LibraryCategory.SelectedIndex < 0) LibraryCategory.SelectedIndex = 0;
@@ -71,7 +106,10 @@ public partial class MainWindow
     private void LibraryServerChanged(object sender, RoutedEventArgs e)
     {
         if (LibraryList == null) return;
+        coverLoad?.Cancel();
+        cards = [];
         libraryItems = [];
+        EndEditing();
         LibraryList.ItemsSource = null;
         DisplayLibrary();
         LibraryNote.Clear();
@@ -82,97 +120,263 @@ public partial class MainWindow
     private void ReloadLibrary() => RunLibrary(async row =>
     {
         libraryItems = await workspaceClient!.LibraryAsync(row.Binding, row.Session!, default);
+        cards = libraryItems.Select(item => new LibraryCard(item)).ToArray();
         ShowLibrary(SelectedLibrary?.Id);
+        LoadPictures(row);
         LibraryFeedback.Text = libraryItems.Length == 0 ? "尚无资源，可以新建资源。" : "";
     });
 
-    private void FilterLibrary(object sender, RoutedEventArgs e) => ShowLibrary(SelectedLibrary?.Id);
+    private async void LoadPictures(ServerTabRow row)
+    {
+        coverLoad?.Cancel();
+        coverLoad?.Dispose();
+        coverLoad = new();
+        var token = coverLoad.Token;
+        foreach (var card in cards.Where(c => c.Item.HasCover))
+        {
+            if (token.IsCancellationRequested || row.Session == null || exiting) return;
+            try
+            {
+                var result = await workspaceClient!.LibraryCoverAsync(row.Binding, row.Session, card.Item.Id, token);
+                if (token.IsCancellationRequested) return;
+                if (result.Bytes is not { Length: > 0 and <= 524288 }) continue;
+                card.SetPicture(LibraryArtwork.Decode(result.Bytes));
+                if (LibraryList.SelectedItem == card) LibraryPicture.Source = card.Picture;
+                if (editingItem?.Id == card.Item.Id && pendingCover == null) LibraryEditPicture.Source = card.Picture;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception ex) { AppLog.Write("资源封面不可用", ex); }
+        }
+    }
+
+    private void FilterLibrary(object sender, RoutedEventArgs e)
+    {
+        if (LibraryList != null) ShowLibrary(SelectedLibrary?.Id);
+    }
+
     private void ShowLibrary(string? id)
     {
-        var list = libraryItems.Where(i => i.Matches(LibraryQuery.Text)).ToArray();
+        var list = cards.Where(c => c.Item.Matches(LibraryQuery.Text) &&
+            (LibraryFilter.SelectedIndex <= 0 || c.Item.Category == LibraryFilter.SelectedItem as string)).ToArray();
         LibraryList.ItemsSource = list;
-        LibraryList.SelectedItem = list.FirstOrDefault(i => i.Id == id) ?? list.FirstOrDefault();
+        LibraryList.SelectedItem = list.FirstOrDefault(c => c.Item.Id == id) ?? list.FirstOrDefault();
+        LibraryEmpty.Visibility = list.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         DisplayLibrary();
     }
 
-    private void NewLibraryItem(object sender, RoutedEventArgs e)
-    {
-        LibraryList.SelectedIndex = -1;
-        LibraryName.Clear();
-        LibraryNote.Clear();
-        DisplayLibrary(true);
-    }
-
     private void LibrarySelectionChanged(object sender, RoutedEventArgs e) => DisplayLibrary();
-    private void DisplayLibrary(bool create = false)
+    private void DisplayLibrary()
     {
         var item = SelectedLibrary;
-        LibraryTitle.Text = create ? "新建资源" : item?.Name ?? "请选择或新建资源";
-        LibraryCreate.Visibility = create ? Visibility.Visible : Visibility.Collapsed;
         LibraryDetails.Visibility = item == null ? Visibility.Collapsed : Visibility.Visible;
-        LibrarySubmit.Visibility = create || item?.CanEdit(LibraryDevice) == true ? Visibility.Visible : Visibility.Collapsed;
         if (item == null || LibraryServer.SelectedItem is not ServerTabRow row) return;
-        string Name(string id) => row.Members.FirstOrDefault(m => m.DeviceId == id)?.Nickname ?? id;
-        LibraryOwner.Text = $"{item.Category}   ·   发布者 {Name(item.Owner)}";
-        LibraryAccess.Visibility = item.Owner == LibraryDevice ? Visibility.Visible : Visibility.Collapsed;
-        LibraryEditors.Text = item.Editors.Length == 0 ? "仅发布者可提交" : string.Join("、", item.Editors.Select(Name));
-        LibraryMember.ItemsSource = row.Members.Select(m => m.DeviceId).Union(item.Editors).Where(id => id != item.Owner)
-            .Select(id => new EditorChoice(id, $"{Name(id)} · {id[..8]}")).ToArray();
+        LibraryPicture.Source = ((LibraryCard)LibraryList.SelectedItem).Picture;
+        LibraryTitle.Text = item.Name;
+        var owner = item.Owner == LibraryDevice ? "我" : row.Members.FirstOrDefault(m => m.DeviceId == item.Owner)?.Nickname ?? item.Owner;
+        LibraryOwner.Text = $"{item.Category}   ·   发布者 {owner}";
+        LibrarySummary.Text = item.Description;
+        LibrarySummary.Visibility = item.Description.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        LibraryModify.Visibility = item.CanEdit(LibraryDevice) ? Visibility.Visible : Visibility.Collapsed;
         LibraryHistory.ItemsSource = item.Versions;
         LibraryHistory.SelectedIndex = 0;
     }
 
     private void LibraryVersionChanged(object sender, RoutedEventArgs e)
     {
-        if (LibraryHistory.SelectedItem is LibraryVersion version && LibraryServer.SelectedItem is ServerTabRow row)
-            LibraryDescription.Text = $"提交者 {row.Members.FirstOrDefault(m => m.DeviceId == version.Author)?.Nickname ?? version.Author}\n{version.Note}";
-    }
-
-    private void AcceptLibrary(LibraryItem item)
-    {
-        libraryItems = [item, .. libraryItems.Where(i => i.Id != item.Id)];
-        LibraryQuery.Clear();
-        ShowLibrary(item.Id);
-    }
-
-    private void ChangeEditor(object sender, RoutedEventArgs e)
-    {
-        if (SelectedLibrary is not { } item || LibraryMember.SelectedItem is not EditorChoice member)
-        { LibraryFeedback.Text = "请选择需要调整权限的设备。"; return; }
-        var allow = ((FrameworkElement)sender).Tag is "allow";
-        RunLibrary(async row =>
+        if (LibraryHistory.SelectedItem is LibraryVersion v && LibraryServer.SelectedItem is ServerTabRow row)
         {
-            AcceptLibrary(await workspaceClient!.SetEditorAsync(row.Binding, row.Session!, item.Id, new(member.Id, allow), default));
-            LibraryFeedback.Text = allow ? "已授予提交权限。" : "已撤销提交权限。";
-        });
+            var author = row.Members.FirstOrDefault(m => m.DeviceId == v.Author)?.Nickname ?? v.Author;
+            LibraryDescription.Text = $"{v.FileName}   ·   {LibrarySize(v.Bytes)}\n{author}   ·   {v.Created.LocalDateTime:yyyy-MM-dd HH:mm}\n{v.Note}";
+        }
     }
 
-    private void SubmitLibrary(object sender, RoutedEventArgs e)
+    private void NewLibraryItem(object sender, RoutedEventArgs e) => BeginEditing(null);
+    private void EditLibraryItem(object sender, RoutedEventArgs e)
     {
-        var item = SelectedLibrary;
-        var name = item?.Name ?? LibraryName.Text.Trim();
-        if (name.Length == 0) { LibraryFeedback.Text = "请输入资源名称。"; return; }
-        string path;
+        if (SelectedLibrary is { } item) BeginEditing(item);
+    }
+    private void BeginEditing(LibraryItem? item)
+    {
+        if (LibraryServer.SelectedItem is not ServerTabRow { Status: "在线" } row)
+        { LibraryFeedback.Text = "请先连接服务器。"; return; }
+        editingItem = item;
+        libraryEditing = true;
+        LibraryBrowse.Visibility = Visibility.Collapsed;
+        LibraryEditor.Visibility = Visibility.Visible;
+        LibraryEditTitle.Text = item == null ? "新建资源" : "修改资源";
+        LibraryName.Text = item?.Name ?? "";
+        LibraryIntro.Text = item?.Description ?? "";
+        LibraryCategory.SelectedItem = item?.Category ?? LibraryItem.Categories[0];
+        LibraryNote.Clear();
+        pendingCover = null;
+        pendingSource = null;
+        LibraryEditPicture.Source = item == null ? LibraryArtwork.Default((string)LibraryCategory.SelectedItem) : LibraryPicture.Source;
+        LibraryFeedback.Clear();
+        LibraryAccess.Visibility = item?.Owner == LibraryDevice ? Visibility.Visible : Visibility.Collapsed;
+        LibraryName.IsEnabled = LibraryCategory.IsEnabled = item == null || row.SupportsLibraryEditing;
+        LibraryIntro.IsEnabled = LibraryCoverButtons.IsEnabled = row.SupportsLibraryEditing;
+        if (!row.SupportsLibraryEditing) LibraryFeedback.Text = "当前服务器仅支持文件提交。编辑封面与资料需要服务端 0.6.0。";
+        UpdateSource();
+        FillEditors();
+    }
+    private void EndEditing()
+    {
+        libraryEditing = false;
+        editingItem = null;
+        pendingCover = null;
+        pendingSource = null;
+        LibraryEditor.Visibility = Visibility.Collapsed;
+        LibraryBrowse.Visibility = Visibility.Visible;
+    }
+    private void CloseLibraryEditor(object sender, RoutedEventArgs e)
+    {
+        EndEditing();
+        LibraryFeedback.Clear();
+    }
+
+    private void LibraryCategoryChanged(object sender, RoutedEventArgs e)
+    {
+        if (LibraryCategory.SelectedItem is string category && (pendingCover is { Length: 0 } ||
+            pendingCover == null && editingItem?.HasCover != true)) LibraryEditPicture.Source = LibraryArtwork.Default(category);
+    }
+    private void SetCover(string path)
+    {
+        try
+        {
+            var bytes = LibraryArtwork.Encode(path);
+            LibraryEditPicture.Source = LibraryArtwork.Decode(bytes);
+            pendingCover = bytes;
+        }
+        catch (Exception ex) { LibraryFeedback.Text = "无法加载图片。" + ex.Message; }
+    }
+    private void PickLibraryCover(object sender, RoutedEventArgs e)
+    {
+        var picker = new Microsoft.Win32.OpenFileDialog { Filter = "图片|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
+        if (picker.ShowDialog(this) == true) SetCover(picker.FileName);
+    }
+    private void ResetLibraryCover(object sender, RoutedEventArgs e)
+    {
+        pendingCover = [];
+        LibraryCategoryChanged(sender, e);
+    }
+
+    private void UpdateSource()
+    {
+        LibrarySource.Text = pendingSource ?? (editingItem == null ? "选择要发布的文件或文件夹" :
+            $"当前 v{editingItem.Versions.Length} · {editingItem.Versions[0].FileName}\n不选新文件将保留当前版本。");
+        LibraryClearSource.Visibility = pendingSource == null ? Visibility.Collapsed : Visibility.Visible;
+        LibraryVersionFields.Visibility = pendingSource != null || editingItem == null ? Visibility.Visible : Visibility.Collapsed;
+        LibrarySave.Content = editingItem == null ? "发布资源" : pendingSource == null ? "保存修改" : $"提交 v{editingItem.Versions.Length+1}";
+    }
+    private void ClearLibrarySource(object sender, RoutedEventArgs e)
+    {
+        pendingSource = null;
+        UpdateSource();
+    }
+    private void ChooseLibrarySource(object sender, RoutedEventArgs e)
+    {
         if (((FrameworkElement)sender).Tag is "folder")
         {
             var picker = new Microsoft.Win32.OpenFolderDialog();
             if (picker.ShowDialog(this) != true) return;
-            path = picker.FolderName;
+            pendingSource = picker.FolderName;
         }
         else
         {
             var picker = new Microsoft.Win32.OpenFileDialog();
             if (picker.ShowDialog(this) != true) return;
-            path = picker.FileName;
+            pendingSource = picker.FileName;
+            if (LibraryCoverButtons.IsEnabled && pendingCover == null && editingItem?.HasCover != true &&
+                Path.GetExtension(pendingSource).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".bmp")
+            {
+                if (editingItem == null) LibraryCategory.SelectedItem = "图像";
+                SetCover(pendingSource);
+            }
         }
+        if (string.IsNullOrWhiteSpace(LibraryName.Text)) LibraryName.Text = Path.GetFileNameWithoutExtension(pendingSource);
+        UpdateSource();
+    }
+
+    private void SaveLibrary(object sender, RoutedEventArgs e)
+    {
+        var name = LibraryName.Text.Trim();
+        if (name.Length == 0) { LibraryFeedback.Text = "请输入资源名称。"; return; }
+        if (pendingSource == null && editingItem == null) { LibraryFeedback.Text = "请选择文件或文件夹。"; return; }
         RunLibrary(async row =>
         {
-            var progress = new Progress<UploadJob>(j => { if (libraryBusy) LibraryFeedback.Text = $"{j.Status}  {j.Sent:N0} / {j.Total:N0} B"; });
-            var saved = await workspaceClient!.PublishLibraryAsync(row.Binding, () => row.Session, item, name,
-                item?.Category ?? (string)LibraryCategory.SelectedItem, LibraryNote.Text, path, progress, default);
-            LibraryNote.Clear();
-            AcceptLibrary(saved);
-            LibraryFeedback.Text = $"已提交 {saved.Label}";
+            var category = (string)LibraryCategory.SelectedItem;
+            var details = row.SupportsLibraryEditing ? new LibraryEdit(name, category, LibraryIntro.Text, editingItem?.Revision ?? 0, pendingCover) : null;
+            LibraryItem saved;
+            if (pendingSource != null)
+            {
+                var progress = new Progress<UploadJob>(j => { if (libraryBusy) LibraryFeedback.Text = $"{j.Status}  {j.Sent:N0} / {j.Total:N0} B"; });
+                saved = await workspaceClient!.PublishLibraryAsync(row.Binding, () => row.Session, editingItem, name, category,
+                    LibraryNote.Text, pendingSource, progress, default, details);
+            }
+            else
+            {
+                if (details == null) throw new IOException("请升级服务端或选择新版本文件。");
+                saved = await workspaceClient!.EditLibraryAsync(row.Binding, row.Session!, editingItem!.Id, details, default);
+            }
+            var card = new LibraryCard(saved);
+            if (saved.HasCover && LibraryEditPicture.Source is ImageSource image) card.SetPicture(image);
+            cards = [card, .. cards.Where(c => c.Item.Id != saved.Id)];
+            EndEditing();
+            LibraryQuery.Clear();
+            LibraryFilter.SelectedIndex = 0;
+            ShowLibrary(saved.Id);
+            LibraryList.ScrollIntoView(card);
+            LibraryFeedback.Text = $"已保存 {saved.Label}";
+        });
+    }
+
+    private IEnumerable<EditorChoice> OnlineChoices(ServerTabRow row)
+    {
+        var known = new HashSet<string>(editingItem?.Editors ?? []) { LibraryDevice };
+        var registered = store.GetPeers().Select(p => p.DeviceId).ToHashSet();
+        foreach (var peer in Peers.Where(p => p.Status == "在线" && registered.Contains(p.Peer.DeviceId)))
+        {
+            if (!known.Add(peer.Peer.DeviceId)) continue;
+            yield return new(peer.Peer.DeviceId, $"{peer.Title}   ·   {peer.Ip}", new(peer.Nickname, peer.Ip));
+        }
+        foreach (var m in row.Binding.Cached?.Members ?? [])
+            if (m.Online && known.Add(m.Profile.DeviceId))
+                yield return new(m.Profile.DeviceId, $"{m.Profile.Nickname}   ·   {m.Ip ?? "工作区在线"}");
+    }
+    private void RefreshEditors(object sender, EventArgs e) => FillEditors();
+    private void FillEditors()
+    {
+        if (editingItem == null || LibraryServer.SelectedItem is not ServerTabRow row) return;
+        var current = (LibraryMember.SelectedItem as EditorChoice)?.Id;
+        var choices = OnlineChoices(row).ToArray();
+        LibraryMember.ItemsSource = choices;
+        LibraryMember.SelectedItem = choices.FirstOrDefault(c => c.Id == current);
+        LibraryNobody.Visibility = choices.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        LibraryEditors.ItemsSource = editingItem.Editors.Select(id =>
+        {
+            var contact = editingItem.Contacts?.GetValueOrDefault(id);
+            var name = contact?.Name ?? row.Members.FirstOrDefault(m => m.DeviceId == id)?.Nickname ?? id;
+            return new EditorChoice(id, contact == null ? name : $"{name}   ·   {contact.Ip}");
+        }).ToArray();
+    }
+    private void GrantLibrary(object sender, RoutedEventArgs e)
+    {
+        if (LibraryMember.SelectedItem is not EditorChoice selected || LibraryServer.SelectedItem is not ServerTabRow row ||
+            OnlineChoices(row).FirstOrDefault(c => c.Id == selected.Id) is not { } choice)
+        { FillEditors(); LibraryFeedback.Text = "请先选择在线人员。"; return; }
+        UpdateGrant(new(choice.Id, true, choice.Contact));
+    }
+    private void RevokeLibrary(object sender, RoutedEventArgs e) => UpdateGrant(new((string)((FrameworkElement)sender).Tag, false));
+    private void UpdateGrant(LibraryGrant grant)
+    {
+        if (editingItem == null) return;
+        RunLibrary(async row =>
+        {
+            var saved = await workspaceClient!.SetEditorAsync(row.Binding, row.Session!, editingItem.Id, grant, default);
+            editingItem = editingItem! with { Editors = saved.Editors, Contacts = saved.Contacts };
+            if (LibraryList.SelectedItem is LibraryCard selected) selected.UpdateAccess(saved);
+            FillEditors();
+            LibraryFeedback.Text = grant.Allow ? "授权已生效。" : "已撤销编辑权限。";
         });
     }
 

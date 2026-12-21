@@ -62,6 +62,7 @@ public sealed partial class WorkspaceHub
                 item = item with { Versions = [version, .. item.Versions] };
                 using var db = Open();
                 using var tx = db.BeginTransaction();
+                if (request.Details is { } details) item = ApplyEdit(tx, item, details);
                 using var save = Command(db, "INSERT INTO library VALUES($id,$json) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
                     "$id", item.Id, "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json));
                 save.Transaction = tx;
@@ -76,6 +77,55 @@ public sealed partial class WorkspaceHub
             }
         }, ct);
 
+    private static LibraryItem ApplyEdit(Microsoft.Data.Sqlite.SqliteTransaction tx, LibraryItem item, LibraryEdit edit)
+    {
+        if (item.Revision != edit.Revision)
+            throw new WorkspaceException("资源信息已更新，请刷新。", HttpStatusCode.Conflict);
+        if (string.IsNullOrWhiteSpace(edit.Name) || edit.Name.Length > 100 || !LibraryItem.Categories.Contains(edit.Category)
+            || edit.Description is null || edit.Description.Length > 1000 || edit.Cover?.Length > 524288)
+            throw new WorkspaceException("名称、分类、简介或封面无效。", HttpStatusCode.BadRequest);
+        if (edit.Cover is { } bytes)
+        {
+            if (bytes.Length != 0 && !(bytes.AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}) ||
+                bytes.AsSpan().StartsWith(new byte[]{255,216,255})))
+                throw new WorkspaceException("封面必须是 PNG 或 JPEG。", HttpStatusCode.BadRequest);
+            using var cover = Command(tx.Connection!, "INSERT OR REPLACE INTO library_covers VALUES($id,$bytes)",
+                "$id", item.Id, "$bytes", bytes);
+            cover.Transaction = tx;
+            cover.ExecuteNonQuery();
+        }
+        return item with { Name = edit.Name.Trim(), Category = edit.Category, Description = edit.Description.Trim(),
+            Revision = item.Revision + 1, HasCover = edit.Cover == null ? item.HasCover : edit.Cover.Length != 0 };
+    }
+
+    public LibraryCover Cover(string token, string device, string id)
+    {
+        lock (gate) Authenticate(token, device, false);
+        using var db = Open();
+        using var read = Command(db, "SELECT bytes FROM library_covers WHERE id=$id", "$id", id);
+        return new(read.ExecuteScalar() as byte[]);
+    }
+
+    public LibraryItem EditItem(string token, string device, string id, LibraryEdit edit)
+    {
+        lock (gate)
+        {
+            Authenticate(token, device, false);
+            var item = FindLibrary(id) ?? throw new KeyNotFoundException();
+            if (!item.CanEdit(device)) throw new WorkspaceException("没有修改权限。", HttpStatusCode.Forbidden);
+            using var db = Open();
+            using var tx = db.BeginTransaction();
+            item = ApplyEdit(tx, item, edit);
+            using var update = Command(db, "UPDATE library SET json=$json WHERE id=$id", "$id", id,
+                "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json));
+            update.Transaction = tx;
+            update.ExecuteNonQuery();
+            tx.Commit();
+            Audit("library.edit", device, id, "OK");
+            return item;
+        }
+    }
+
     public LibraryItem SetEditor(string token, string device, string id, LibraryGrant grant)
     {
         lock (gate)
@@ -83,13 +133,27 @@ public sealed partial class WorkspaceHub
             Authenticate(token, device, false);
             var item = FindLibrary(id) ?? throw new KeyNotFoundException();
             if (item.Owner != device) throw new WorkspaceException("只有发布者可以管理权限。", HttpStatusCode.Forbidden);
-            if (grant.Device == device || !Guid.TryParse(grant.Device, out _) ||
-                grant.Allow && !Snapshot().Members.Any(m => m.Profile.DeviceId == grant.Device))
+            if (grant.Device == device || !Guid.TryParse(grant.Device, out _))
                 throw new WorkspaceException("请选择其他有效成员。", HttpStatusCode.BadRequest);
             var editors = item.Editors.ToHashSet();
-            if (grant.Allow) editors.Add(grant.Device);
-            else editors.Remove(grant.Device);
-            item = item with { Editors = editors.ToArray() };
+            var contacts = item.Contacts ?? [];
+            if (grant.Allow)
+            {
+                var member = Snapshot().Members.FirstOrDefault(m => m.Profile.DeviceId == grant.Device && m.Online);
+                var contact = grant.LanPeer ?? (member?.Ip is string ip ? new LibraryContact(member.Profile.Nickname, ip) : null);
+                if (contact == null || string.IsNullOrWhiteSpace(contact.Name) || contact.Name.Length > 100 ||
+                    !IPAddress.TryParse(contact.Ip, out var address) || grant.LanPeer != null && IPAddress.IsLoopback(address))
+                    throw new WorkspaceException("请选择在线人员。", HttpStatusCode.BadRequest);
+                // The IP is an address-book snapshot. A different device reusing it never inherits the grant.
+                editors.Add(grant.Device);
+                contacts[grant.Device] = contact with { Ip = address.ToString() };
+            }
+            else
+            {
+                editors.Remove(grant.Device);
+                contacts.Remove(grant.Device);
+            }
+            item = item with { Editors = editors.ToArray(), Contacts = contacts };
             using var db = Open();
             using var save = Command(db, "UPDATE library SET json=$json WHERE id=$id", "$id", id,
                 "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json));
@@ -108,6 +172,10 @@ public static partial class WorkspaceEndpoints
         app.MapGet(route, (HttpContext c, WorkspaceHub h) => Execute(() => Results.Ok(h.Library(Token(c), Device(c)))));
         app.MapPost(route, (HttpContext c, WorkspaceHub h, LibraryCommit request, CancellationToken ct) =>
             StorageResult(h, c, request.Storage, async () => Results.Ok(await h.CommitLibrary(Token(c), Device(c), request, ct))));
+        app.MapGet(route + "/{id}/cover", (HttpContext c, WorkspaceHub h, string id) =>
+            Execute(() => Results.Ok(h.Cover(Token(c), Device(c), id))));
+        app.MapPatch(route + "/{id}", (HttpContext c, WorkspaceHub h, string id, LibraryEdit edit) =>
+            Execute(() => Results.Ok(h.EditItem(Token(c), Device(c), id, edit))));
         app.MapPatch(route + "/{id}/editors", (HttpContext c, WorkspaceHub h, string id, LibraryGrant grant) =>
             Execute(() => Results.Ok(h.SetEditor(Token(c), Device(c), id, grant))));
     }

@@ -665,6 +665,7 @@ public partial class MainWindow : Window
         currentPageIndex = targetPage;
         if (NavList.SelectedIndex != Tabs.SelectedIndex) NavList.SelectedIndex = Tabs.SelectedIndex;
         UpdatePageHeader();
+        if (Tabs.SelectedItem == LibraryTab && LibraryTab != null) OpenLibrary();
         if (!IsLoaded) return;
         if (Tabs.SelectedIndex is 0 or 3) await RefreshAllAsync();
         if (Tabs.SelectedIndex == 1) RefreshLocalView();
@@ -672,7 +673,7 @@ public partial class MainWindow : Window
         if (Tabs.SelectedIndex == 4) RefreshDownloadsView();
         if (Tabs.SelectedIndex == 5) await RefreshFeedbackTargetHealthAsync();
         if (Tabs.SelectedIndex == 6) await RefreshRouterInfoAsync();
-        if (Tabs.SelectedItem == LibraryTab) OpenLibrary();
+
     }
 
     private void PeersGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshSelectedResources();

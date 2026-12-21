@@ -5,19 +5,24 @@ namespace ResourceManager.Core;
 public sealed record LibraryVersion(int Number, string Storage, string FileName, ResourceKind Kind, long Bytes,
     string Author, DateTimeOffset Created, string Note)
 {
-    public string Label => $"v{Number}   {FileName}   ·   {Bytes:N0} B   ·   {Created.LocalDateTime:yyyy-MM-dd HH:mm}";
+    public string Label => $"v{Number}    ·    {Created.LocalDateTime:yyyy-MM-dd HH:mm}";
 }
-public sealed record LibraryItem(string Id, string Name, string Category, string Owner, string[] Editors, LibraryVersion[] Versions)
+public sealed record LibraryItem(string Id, string Name, string Category, string Owner, string[] Editors, LibraryVersion[] Versions,
+    string Description = "", int Revision = 0, bool HasCover = false, Dictionary<string, LibraryContact>? Contacts = null)
 {
     public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", "其他"];
     public string Label => $"{Name}   ·   v{Versions.Length}";
     public bool CanEdit(string device) => Owner == device || Editors.Contains(device);
     public bool Matches(string query) => string.IsNullOrWhiteSpace(query) ||
-        new[] { Name, Category, Id }.Concat(Versions.SelectMany(v => new[] { v.FileName, v.Note }))
+        new[] { Name, Category, Id, Description }.Concat(Versions.SelectMany(v => new[] { v.FileName, v.Note }))
             .Any(value => value.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
 }
-public sealed record LibraryCommit(string Id, int BaseVersion, string Storage, string Name, string Category, string Note);
-public sealed record LibraryGrant(string Device, bool Allow);
+public sealed record LibraryCommit(string Id, int BaseVersion, string Storage, string Name, string Category, string Note,
+    LibraryEdit? Details = null);
+public sealed record LibraryContact(string Name, string Ip);
+public sealed record LibraryGrant(string Device, bool Allow, LibraryContact? LanPeer = null);
+public sealed record LibraryEdit(string Name, string Category, string Description, int Revision, byte[]? Cover = null);
+public sealed record LibraryCover(byte[]? Bytes);
 
 public sealed partial class WorkspaceClient
 {
@@ -25,11 +30,15 @@ public sealed partial class WorkspaceClient
         SendJsonAsync<LibraryItem[]>(b, s, HttpMethod.Get, "library", null, t);
     public Task<LibraryItem> CommitLibraryAsync(ServerBinding b, WorkspaceSession s, LibraryCommit commit, CancellationToken t) =>
         SendJsonAsync<LibraryItem>(b, s, HttpMethod.Post, "library", commit, t);
+    public Task<LibraryItem> EditLibraryAsync(ServerBinding b, WorkspaceSession s, string id, LibraryEdit edit, CancellationToken t) =>
+        SendJsonAsync<LibraryItem>(b, s, HttpMethod.Patch, $"library/{Uri.EscapeDataString(id)}", edit, t);
+    public Task<LibraryCover> LibraryCoverAsync(ServerBinding b, WorkspaceSession s, string id, CancellationToken t) =>
+        SendJsonAsync<LibraryCover>(b, s, HttpMethod.Get, $"library/{Uri.EscapeDataString(id)}/cover", null, t);
     public Task<LibraryItem> SetEditorAsync(ServerBinding b, WorkspaceSession s, string id, LibraryGrant grant, CancellationToken t) =>
         SendJsonAsync<LibraryItem>(b, s, HttpMethod.Patch, $"library/{Uri.EscapeDataString(id)}/editors", grant, t);
 
     public async Task<LibraryItem> PublishLibraryAsync(ServerBinding binding, Func<WorkspaceSession?> session, LibraryItem? previous,
-        string name, string category, string note, string path, IProgress<UploadJob>? progress, CancellationToken ct)
+        string name, string category, string note, string path, IProgress<UploadJob>? progress, CancellationToken ct, LibraryEdit? details = null)
     {
         WorkspaceSession Active() => session() ?? throw new IOException("请先连接服务器。");
         // Probe before sending bytes to older servers.
@@ -40,7 +49,7 @@ public sealed partial class WorkspaceClient
         {
             await manager.RunAsync(job.Id, binding, session, progress, ct).ConfigureAwait(false);
             var result = await CommitLibraryAsync(binding, Active(), new(previous?.Id ?? "", previous?.Versions.Length ?? 0,
-                job.Id, name, category, note), ct).ConfigureAwait(false);
+                job.Id, name, category, note, details), ct).ConfigureAwait(false);
             store.RemoveUpload(job.Id);
             return result;
         }

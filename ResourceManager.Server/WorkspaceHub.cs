@@ -9,6 +9,7 @@ namespace ResourceManager.Server;
 
 public sealed partial class WorkspaceHub : BackgroundService
 {
+    private readonly Dictionary<string,string> memberAddresses = [];
     private readonly object gate = new();
     private readonly string connectionString;
     private readonly ServerStore store;
@@ -31,6 +32,7 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS stored_entries(resource TEXT NOT NULL,path TEXT NOT NULL COLLATE NOCASE,json TEXT NOT NULL,complete INTEGER NOT NULL,PRIMARY KEY(resource,path));
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,time TEXT NOT NULL,action TEXT NOT NULL,device TEXT NOT NULL,resource TEXT NOT NULL,outcome TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS catalogs(owner TEXT PRIMARY KEY,json TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS library_covers(id TEXT PRIMARY KEY,bytes BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS library_versions(storage TEXT PRIMARY KEY,item TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
@@ -42,7 +44,7 @@ public sealed partial class WorkspaceHub : BackgroundService
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "notices-v1"]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", "notices-v1"]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {
@@ -86,6 +88,7 @@ public sealed partial class WorkspaceHub : BackgroundService
                 INSERT INTO members(id,public_key,profile,token_hash,expires,seen,online) VALUES($id,$key,$profile,$token,$expires,$seen,1)
                 ON CONFLICT(id) DO UPDATE SET profile=excluded.profile,token_hash=excluded.token_hash,expires=excluded.expires,seen=excluded.seen,online=1
                 """, "$id", p.DeviceId, "$key", request.PublicKey, "$profile", JsonSerializer.Serialize(profile, WorkspaceProtocol.Json), "$token", Hash(session.Token), "$expires", session.ExpiresUtc.ToUnixTimeSeconds(), "$seen", now.ToUnixTimeSeconds()); save.Transaction = transaction; save.ExecuteNonQuery(); transaction.Commit();
+            memberAddresses[p.DeviceId] = source;
             Audit("session.join", p.DeviceId, "", "OK"); Signal(); return session with { Signature = WorkspaceProtocol.Sign(signingKey, WorkspaceProtocol.SessionBytes(session)) };
         }
     }
@@ -121,7 +124,12 @@ public sealed partial class WorkspaceHub : BackgroundService
         lock (gate)
         {
             using var db = Open(); using var cmd = Command(db, "SELECT profile,online,seen,public_key FROM members WHERE blocked=0 ORDER BY id"); using var reader = cmd.ExecuteReader(); var list = new List<WorkspaceMember>();
-            while (reader.Read()) list.Add(new(JsonSerializer.Deserialize<WorkspaceProfile>(reader.GetString(0), WorkspaceProtocol.Json)!, reader.GetInt32(1) != 0, DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(2)), reader.GetString(3)));
+            while (reader.Read())
+            {
+                var profile = JsonSerializer.Deserialize<WorkspaceProfile>(reader.GetString(0), WorkspaceProtocol.Json)!;
+                list.Add(new(profile, reader.GetInt32(1) != 0, DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(2)),
+                    reader.GetString(3), memberAddresses.GetValueOrDefault(profile.DeviceId)));
+            }
             return new(cursor, list);
         }
     }

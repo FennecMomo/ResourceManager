@@ -9,7 +9,7 @@ public partial class MainWindow
 
     private LocalControlResponse HandleLocalControl(LocalControlRequest request)
     {
-        var unsaved = HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
+        var unsaved = libraryEditing || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
         var state = new
         {
             protocol = 1,
