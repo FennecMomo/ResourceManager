@@ -18,8 +18,10 @@ public sealed partial class WorkspaceHub : BackgroundService
     private string cursor = Guid.NewGuid().ToString("N");
     private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, Queue<DateTimeOffset>> registrations = [];
-    public WorkspaceHub(ServerStore store, ServerRuntimeOptions options)
+    private readonly TimeProvider noticeClock;
+    public WorkspaceHub(ServerStore store, ServerRuntimeOptions options, TimeProvider? noticeClock = null)
     {
+        this.noticeClock = noticeClock ?? TimeProvider.System;
         this.store = store; this.options = options;
         connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(store.DataDirectory, "workspace.db"), Pooling = false }.ToString();
         using var db = Open(); using var cmd = db.CreateCommand();
@@ -41,6 +43,7 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_delivery(notice TEXT PRIMARY KEY,delivery TEXT UNIQUE NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_ack(notice TEXT NOT NULL,device TEXT NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(notice,device));
+            CREATE TABLE IF NOT EXISTS notice_snooze(notice TEXT NOT NULL,device TEXT NOT NULL,number INTEGER NOT NULL,until_ms INTEGER NOT NULL,PRIMARY KEY(notice,device));
             CREATE INDEX IF NOT EXISTS notice_device ON notice_ack(device);
             UPDATE members SET online=0;
             """; cmd.ExecuteNonQuery();

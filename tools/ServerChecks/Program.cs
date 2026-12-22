@@ -61,6 +61,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args.Contains("--notices-only"))
+                {
+                    await CheckScheduledReminders(window, row, store.GetSettings().Profile.DeviceId);
+                    Console.WriteLine($"PASS {checks} isolated reminder checks");
+                    return;
+                }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
                 var first = await client.PublishLibraryAsync(row.Binding, () => row.Session, null, "示例", "代码模块", "初版", sharedPath, null, default);
                 var editor = otherStore.GetSettings().Profile.DeviceId;

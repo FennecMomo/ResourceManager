@@ -32,13 +32,14 @@ async function api(path = "", method = "GET", body) {
   return result;
 }
 const contact = id => members.get(id)?.nickname || "已移除设备 " + id.slice(0, 8);
-const frequency = p => p.daily ? "每天" : "仅一次";
-const status = t => t.stopped ? "stopped" : t.plan.limit && t.due >= t.plan.limit ? "done" : t.due ? "active" : "pending";
-const stateName = t => ({pending:"待触发",active:"进行中",done:"触发完毕",stopped:"已停止"})[status(t)];
+const frequency = p => (p.daily ? "每天" : "仅一次") + (p.snoozeMinutes > 0 ? " · 可延时 "+p.snoozeMinutes+" 分钟" : "");
+const snoozed = t => Object.keys(t.snoozedUntil || {}).length;
+const status = t => t.stopped ? "stopped" : snoozed(t) ? "active" : t.plan.limit && t.due >= t.plan.limit ? "done" : t.due ? "active" : "pending";
+const stateName = t => snoozed(t) ? snoozed(t)+" 人延时中" : ({pending:"待触发",active:"进行中",done:"触发完毕",stopped:"已停止"})[status(t)];
 const matches = (t, key) => key === "all" || status(t) === key || key === "done" && t.stopped;
 const count = t => t.due + " / " + (t.plan.limit || "不限");
 function scheduleLine(t) {
-  if (status(t) === "active") {
+  if (status(t) === "active" && t.plan.daily && (!t.plan.limit || t.due < t.plan.limit)) {
     const next = new Date(t.plan.start.slice(0,19)+"Z");
     next.setUTCDate(next.getUTCDate()+t.due);
     return "下次 " + local(next.toISOString());
@@ -54,8 +55,11 @@ function details(t) {
   for (const id of p.recipients) {
     const m = members.get(id);
     const line = node("div","","recipient");
+    const progress = node("strong",(t.confirmed[id] || 0)+" / "+t.due+" 次");
+    const until = t.snoozedUntil?.[id];
+    if (until) progress.append(node("span",until.slice(0,19).replace("T"," ")+" 再提醒","until"));
     line.append(node("span",contact(id)+" · "+(m?.ip || id.slice(0,8))+" · "+(m?.online?"在线":"离线")),
-      node("strong",(t.confirmed[id] || 0)+" / "+t.due+" 次"));
+      progress);
     body.append(line);
   }
   el("info").showModal();
@@ -132,6 +136,9 @@ function updateEditor() {
   const daily = input("repeat").value === "daily";
   el("times").hidden = !daily;
   input("limit").disabled = !daily;
+  const allowSnooze = input("allowSnooze").checked;
+  el("snoozeTime").hidden = !allowSnooze;
+  input("snoozeMinutes").disabled = !allowSnooze;
   const ids = selected();
   el("selectedCount").textContent = "接收人（已选 "+ids.length+"）";
   const warnings = [];
@@ -141,6 +148,7 @@ function updateEditor() {
       warnings.push("更改首次时间或重复方式会重新计算触发次数，并清零本任务的确认进度。");
     else if (editing.due && ids.some(id => !p.recipients.includes(id)))
       warnings.push("新增接收人会补收已到期的提醒。");
+    if (snoozed(editing) && !allowSnooze) warnings.push("关闭稍后延时后，正在延时的接收人会重新收到提醒。");
     if (editing.stopped && !enabling) warnings.push("保存后任务仍为停止状态。");
     if (enabling && input("start").value < data.now.slice(0,16)) warnings.push("请指定新的首次时间再启用。");
   }
@@ -159,6 +167,8 @@ function openEditor(t = null, enable = false) {
   input("message").value = p?.message || "";
   input("repeat").value = p?.daily ? "daily" : "once";
   input("limit").value = p?.daily ? p.limit : 0;
+  input("allowSnooze").checked = p?.snoozeMinutes > 0;
+  input("snoozeMinutes").value = p?.snoozeMinutes || 10;
   input("start").value = p?.start.slice(0,19) || "";
   input("start").defaultValue = input("start").value;
   const recipients = p?.recipients || [];
@@ -187,7 +197,8 @@ form.onsubmit = async e => {
   let start = input("start").value;
   if (editing && start === input("start").defaultValue) start = editing.plan.start;
   const plan = {title:input("title").value.trim(),message:input("message").value.trim(),recipients,
-    start,daily,limit:daily ? Number(input("limit").value) : 1};
+    start,daily,limit:daily ? Number(input("limit").value) : 1,
+    snoozeMinutes:input("allowSnooze").checked ? Number(input("snoozeMinutes").value) : 0};
   el("submit").disabled = true;
   try {
     await api(editing ? "/"+editing.id+(enabling?"?enable=true":"") : "", editing ? "PUT" : "POST", plan);

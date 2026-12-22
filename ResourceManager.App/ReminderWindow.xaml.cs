@@ -7,20 +7,56 @@ namespace ResourceManager.App;
 public partial class ReminderWindow : Window
 {
     private readonly DispatcherTimer autoCloseTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly Func<CancellationToken, Task<bool>>? snooze;
+    private bool closed;
+    internal bool Snoozed { get; private set; }
 
-    public ReminderWindow(string server, ScheduledNotice notice)
+    public ReminderWindow(string server, ScheduledNotice notice, Func<CancellationToken, Task<bool>>? snooze = null)
     {
         InitializeComponent();
+        this.snooze = snooze;
+        Closed += (_, _) => closed = true;
         Title = ReminderHeading.Text = "定时提醒";
         SenderText.Text = server;
         ResourceNameText.Text = notice.Title;
         ResourceMetaText.Visibility = DownloadButton.Visibility = MuteButton.Visibility = Visibility.Collapsed;
         NoteScroll.MaxHeight = Math.Clamp(SystemParameters.WorkArea.Height - 370, 90, 240);
         NoteText.Text = notice.Message;
-        SentText.Text = $"服务器时间 {notice.ScheduledLocal:yyyy-MM-dd HH:mm}   ·   第 {notice.Number} 次";
+        UpdateSchedule(notice);
         DismissButton.Content = "我知道了";
         DismissButton.Style = (Style)FindResource("BaseButton");
         // Only peer resource reminders subscribe to the five-second timer.
+    }
+
+    internal void UpdateSchedule(ScheduledNotice notice)
+    {
+        var enabled = snooze != null && notice.SnoozeMinutes > 0;
+        SnoozeButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        SentText.Text = $"服务器时间 {notice.ScheduledLocal:yyyy-MM-dd HH:mm}   ·   第 {notice.Number} 次" +
+            (enabled ? $"   ·   可延时 {notice.SnoozeMinutes} 分钟" : "");
+    }
+
+    private async void Snooze_Click(object sender, RoutedEventArgs e)
+    {
+        if (snooze == null || !SnoozeButton.IsEnabled || SnoozeButton.Visibility != Visibility.Visible) return;
+        SnoozeButton.IsEnabled = false;
+        SnoozeError.Visibility = Visibility.Collapsed;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            if (!await snooze(timeout.Token)) throw new InvalidOperationException("未能保存延时。");
+            if (closed) return;
+            Snoozed = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            if (closed) return;
+            SnoozeError.Text = ex is WorkspaceException { Code: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Conflict }
+                ? "提醒任务已变更，无法延时。" : "未能确认延时，请检查服务器连接后重试。";
+            SnoozeError.Visibility = Visibility.Visible;
+            SnoozeButton.IsEnabled = true;
+        }
     }
 
     public ReminderWindow(PeerInfo sender, RemoteResource resource, DateTimeOffset sentUtc)

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>定时提醒 · 资源管理器</title>
   <link rel="stylesheet" href="/admin/styles.css?v=061">
-  <link rel="stylesheet" href="/admin/notices.css?v=061">
-  <script src="/admin/notices.js?v=061" defer></script>
+  <link rel="stylesheet" href="/admin/notices.css?v=090">
+  <script src="/admin/notices.js?v=090" defer></script>
 </head>
 <body>
   <aside>
@@ -49,6 +49,10 @@
         <label>首次时间（服务器时间）<input name="start" type="datetime-local" step="1" required></label>
         <label>重复<select name="repeat"><option value="once">仅一次</option><option value="daily">每天</option></select></label>
         <label id="times" hidden>总次数（0 为不限）<input name="limit" type="number" required min="0" max="2147483647" value="0" disabled></label>
+      </div>
+      <div class="snooze">
+        <label><input name="allowSnooze" type="checkbox" aria-controls="snoozeTime">稍后延时</label>
+        <label id="snoozeTime" hidden>延时时间<input name="snoozeMinutes" type="number" required min="1" max="2147483647" step="1" value="10" disabled>分钟</label>
       </div>
       <div class="members-title"><strong id="selectedCount">接收人</strong><button type="button" class="quiet" id="selectOnline">选中在线</button><button type="button" class="quiet" id="selectAll">全选</button><button type="button" class="quiet" id="clear">清空</button></div>
       <div id="members"></div>

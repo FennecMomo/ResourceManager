@@ -4,7 +4,7 @@ namespace ResourceManager.App;
 
 public partial class MainWindow
 {
-    private readonly HashSet<(string Server, string Id, int Number)> activeNotices = [];
+    private readonly Dictionary<(string Server, string Id, int Number), ReminderWindow> activeNotices = [];
     private readonly Dictionary<(string Server, string Id, int Number), ScheduledNotice> pendingConfirmations = [];
 
     private async Task PollNoticesAsync(ServerTabRow row, CancellationToken token)
@@ -16,38 +16,7 @@ public partial class MainWindow
             {
                 if (row.SupportsNotices && row.Session is { } session)
                 {
-                    var binding = row.Binding;
-                    foreach (var pair in pendingConfirmations.Where(p => p.Key.Server == binding.ServerId).ToArray())
-                    {
-                        try { await workspaceClient!.AcknowledgeNoticeAsync(binding, session, pair.Value, token); }
-                        catch (WorkspaceException ex) when (ex.Code == System.Net.HttpStatusCode.NotFound) { /* stopped */ }
-                        pendingConfirmations.Remove(pair.Key);
-                    }
-                    var inbox = await workspaceClient!.PendingNoticesAsync(binding, session, token);
-                    token.ThrowIfCancellationRequested();
-                    if (exiting) return;
-                    foreach (var notice in inbox)
-                    {
-                        if (activeNotices.Count >= 2) break;
-                        var key = (binding.ServerId, notice.Id, notice.Number);
-                        if (pendingConfirmations.ContainsKey(key) || activeNotices.Contains(key)) continue;
-                        var window = new ReminderWindow(binding.Name, notice);
-                        activeNotices.Add(key);
-                        reminderWindows.Add(window);
-                        window.Loaded += (_, _) => PositionReminderWindows();
-                        window.Closed += (_, _) =>
-                        {
-                            activeNotices.Remove(key);
-                            reminderWindows.Remove(window);
-                            if (!exiting)
-                            {
-                                pendingConfirmations[key] = notice;
-                                if (row.NoticeWake.CurrentCount == 0) row.NoticeWake.Release();
-                            }
-                            PositionReminderWindows();
-                        };
-                        window.Show();
-                    }
+                    await ReceiveNoticesAsync(row, session, static window => window.Show(), token);
                     delay = 3;
                 }
             }
@@ -59,6 +28,50 @@ public partial class MainWindow
             }
             try { await row.NoticeWake.WaitAsync(TimeSpan.FromSeconds(delay), token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        }
+    }
+
+    internal async Task ReceiveNoticesAsync(ServerTabRow row, WorkspaceSession session, Action<ReminderWindow> display, CancellationToken token)
+    {
+        var binding = row.Binding;
+        foreach (var pair in pendingConfirmations.Where(p => p.Key.Server == binding.ServerId).ToArray())
+        {
+            try { await workspaceClient!.AcknowledgeNoticeAsync(binding, session, pair.Value, token); }
+            catch (WorkspaceException ex) when (ex.Code == System.Net.HttpStatusCode.NotFound) { /* stopped */ }
+            pendingConfirmations.Remove(pair.Key);
+        }
+        // A snooze can close a popup while an earlier inbox response is still in flight.
+        var displayed = activeNotices.Keys.ToHashSet();
+        var inbox = await workspaceClient!.PendingNoticesAsync(binding, session, token);
+        token.ThrowIfCancellationRequested();
+        if (exiting) return;
+        foreach (var notice in inbox)
+        {
+            var key = (binding.ServerId, notice.Id, notice.Number);
+            if (activeNotices.TryGetValue(key, out var current))
+            {
+                current.UpdateSchedule(notice);
+                continue;
+            }
+            if (activeNotices.Count >= 2 || displayed.Contains(key) || pendingConfirmations.ContainsKey(key)) continue;
+            var window = new ReminderWindow(binding.Name, notice, ct =>
+                workspaceClient!.SnoozeNoticeAsync(binding, row.Session ?? throw new InvalidOperationException("服务器未连接。"), notice, ct));
+            activeNotices.Add(key, window);
+            reminderWindows.Add(window);
+            window.SizeChanged += (_, _) => PositionReminderWindows();
+            window.Loaded += (_, _) => PositionReminderWindows();
+            window.Closed += (_, _) =>
+            {
+                activeNotices.Remove(key);
+                reminderWindows.Remove(window);
+                if (!exiting && !window.Snoozed)
+                {
+                    pendingConfirmations[key] = notice;
+                    if (row.NoticeWake.CurrentCount == 0) row.NoticeWake.Release();
+                }
+                PositionReminderWindows();
+            };
+            display(window);
         }
     }
 }

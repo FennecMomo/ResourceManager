@@ -7,7 +7,7 @@ using ResourceManager.Server;
 
 namespace ResourceManager.Tests;
 
-public sealed class WorkspaceTests
+public sealed partial class WorkspaceTests
 {
     [Theory]
     [InlineData("http://example.com")]
@@ -151,9 +151,10 @@ public sealed class WorkspaceTests
     {
         public WorkspaceHub Hub => hub;
         public string Address => app.Urls.Single();
-        public static async Task<Host> Start(string directory)
+        public static async Task<Host> Start(string directory, TimeProvider? clock = null)
         {
             var builder = WebApplication.CreateBuilder(); builder.WebHost.UseUrls("http://127.0.0.1:0");
+            if (clock != null) builder.Services.AddSingleton(clock);
             builder.Services.AddSingleton(new ServerStore(directory, "Workspace"));
             builder.Services.AddSingleton(new ServerRuntimeOptions(directory, "Workspace", 1, 2, 3, "0.1.0"));
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
