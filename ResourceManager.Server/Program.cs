@@ -10,9 +10,18 @@ using ResourceManager.Server;
 var version = Assembly.GetExecutingAssembly().GetName().Version is { } assemblyVersion
     ? $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}" : "0.0.1";
 if (args.Contains("--version")) { Console.WriteLine(version); return; }
-if (args is ["verify-install"])
+if (args is ["verify-install"] or ["verify-payload", _] or ["install-info", _])
 {
-    try { ServerPackage.VerifyDirectory(AppContext.BaseDirectory, false); }
+    try
+    {
+        if (args[0] == "install-info")
+        {
+            var (id, name) = ServerStore.ReadInstallationIdentity(args[1]);
+            Console.WriteLine(JsonSerializer.Serialize(new { serverId = id, serverName = name }));
+        }
+        else if (args[0] == "verify-payload") ServerPackage.VerifyDirectory(args[1], true);
+        else ServerPackage.VerifyDirectory(AppContext.BaseDirectory, false);
+    }
     catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 4; }
     return;
 }

@@ -25,6 +25,28 @@ public sealed class ServerStore
     public string ServerId { get; }
     public string ServerName { get; }
 
+    // The installer must not create a fresh database or rename an existing server during preflight.
+    internal static (string? Id, string? Name) ReadInstallationIdentity(string directory)
+    {
+        var file = Path.Combine(directory, "server.db");
+        if (!File.Exists(file))
+        {
+            if (File.Exists(Path.Combine(directory, "workspace.db")))
+                throw new InvalidDataException("发现工作区但缺少 server.db，请核对原服务端数据目录。");
+            return (null, null);
+        }
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        db.Open();
+        using var id = Cmd(db, "SELECT value FROM settings WHERE key='server_id'");
+        using var name = Cmd(db, "SELECT value FROM settings WHERE key='server_name'");
+        if (id.ExecuteScalar() is not string { Length: > 0 } value)
+            throw new InvalidDataException("原数据库没有服务器 ID，已停止安装。");
+        return (value, name.ExecuteScalar() as string);
+    }
+
     public ServerStore(string dataDirectory, string? serverName)
     {
         DataDirectory = Path.GetFullPath(dataDirectory);

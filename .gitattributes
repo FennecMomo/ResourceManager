@@ -7,6 +7,7 @@
 *.yml text eol=lf
 *.svg text eol=lf
 *.ps1 text eol=lf
+deploy/server/Install.cmd text eol=crlf
 *.py text eol=lf
 *.sh text eol=lf
 *.service text eol=lf
