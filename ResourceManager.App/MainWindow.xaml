@@ -504,61 +504,94 @@
             <Grid Grid.Row="1" ClipToBounds="True">
             <TabControl x:Name="Tabs" SelectedIndex="0" SelectionChanged="Tabs_SelectionChanged">
                 <TabItem Header="设备">
-                    <Grid Margin="24,20">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MinWidth="278" MaxWidth="350"/><ColumnDefinition Width="20"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Style="{StaticResource Card}">
-                                <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                    <Grid Margin="0,0,0,15"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock Text="已连接的设备" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button x:Name="PeerNoteButton" Content="备注" Click="EditPeerNote_Click" Padding="8,0" Style="{StaticResource QuietButton}" IsEnabled="False" Margin="0,0,2,0"/>
-                                            <Button x:Name="RefreshPeersButton" Content="刷新" Click="RefreshPeers_Click" Padding="8,0" Style="{StaticResource QuietButton}"/>
-                                        </StackPanel>
-                                    </Grid>
-                                    <Grid Grid.Row="1">
-                                        <ListBox x:Name="PeersGrid" ItemsSource="{Binding Peers}" SelectionChanged="PeersGrid_SelectionChanged">
-                                            <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <Border Width="34" Height="34" CornerRadius="17" Background="#EAF2FF" VerticalAlignment="Center">
-                                                    <Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/><Ellipse Width="34" Height="34"><Ellipse.Fill><ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse></Grid>
-                                                </Border>
-                                                <StackPanel Grid.Column="1" Margin="10,0,0,0"><TextBlock Text="{Binding Title}" Style="{StaticResource ItemTitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/><StackPanel Orientation="Horizontal" Margin="0,4,0,0" ToolTip="{Binding Address}"><TextBlock Text="{Binding NicknamePrefix}" Style="{StaticResource Meta}"/><TextBlock Text="{Binding Source}" Style="{StaticResource Meta}"/><TextBlock Text="  ·  " Style="{StaticResource Meta}"/><TextBlock Text="{Binding Status}" Style="{StaticResource StatusTextStyle}"/></StackPanel></StackPanel>
-                                            </Grid></DataTemplate></ListBox.ItemTemplate>
-                                        </ListBox>
-                                        <TextBlock Text="还没有连接的设备。&#10;点击上方“刷新”查找同一局域网内的设备。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Peers.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                        </TextBlock>
-                                    </Grid>
-                                    <Button x:Name="RemovePeerButton" Grid.Row="2" Content="移除所选设备" Click="RemovePeer_Click" Style="{StaticResource DangerButton}" HorizontalAlignment="Left" Margin="0,12,0,0" IsEnabled="False"/>
-                                </Grid>
-                            </Border>
-                            <Border Grid.Column="2" Style="{StaticResource Card}">
-                                <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                    <TextBlock x:Name="PeerHeading" Text="选择一台设备" Style="{StaticResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,6,0,18"/>
-                                    <Grid Grid.Row="1">
-                                        <TreeView x:Name="RemoteGrid" ItemsSource="{Binding RemoteResourceTree}" SelectedItemChanged="RemoteTree_SelectionChanged" BorderThickness="0" Background="Transparent">
-                                            <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel><TextBlock Text="{Binding RemoteDescription}" Foreground="{StaticResource Muted}" FontSize="12" Margin="25,6,0,0" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
-                                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
-                                        </TreeView>
-                                        <TextBlock x:Name="PeerEmptyText" Text="从左侧选择一台设备，查看对方的资源。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding RemoteResources.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                        </TextBlock>
-                                    </Grid>
-                                    <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" x:Name="RemoteFavoriteButton" Content="加入收藏" Click="Favorite_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <Button Content="另存为…" Tag="SaveAs" Click="DownloadRemote_Click" IsEnabled="{Binding IsEnabled, ElementName=RemoteDownloadButton}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
-                                                <Button x:Name="RemoteDownloadButton" Content="下载资源" Click="DownloadRemote_Click" IsEnabled="False"/>
+                    <DockPanel Margin="24,20">
+                        <ComboBox x:Name="DeviceSource" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,12"
+                                  Width="280" HorizontalAlignment="Left" SelectionChanged="DeviceSourceChanged"
+                                  AutomationProperties.Name="设备来源">
+                            <ComboBox.ItemTemplate><DataTemplate>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                            </DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Grid>
+                            <Grid x:Name="DirectDevices">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MinWidth="278" MaxWidth="350"/><ColumnDefinition Width="20"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource Card}">
+                                    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <Grid Margin="0,0,0,15"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Text="已连接的设备" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="PeerNoteButton" Content="备注" Click="EditPeerNote_Click" Padding="8,0" Style="{StaticResource QuietButton}" IsEnabled="False" Margin="0,0,2,0"/>
+                                                <Button x:Name="RefreshPeersButton" Content="刷新" Click="RefreshPeers_Click" Padding="8,0" Style="{StaticResource QuietButton}"/>
                                             </StackPanel>
-                                        </DockPanel>
-                                    </Border>
+                                        </Grid>
+                                        <Grid Grid.Row="1">
+                                            <ListBox x:Name="PeersGrid" ItemsSource="{Binding Peers}" SelectionChanged="PeersGrid_SelectionChanged">
+                                                <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <Border Width="34" Height="34" CornerRadius="17" Background="#EAF2FF" VerticalAlignment="Center">
+                                                        <Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/><Ellipse Width="34" Height="34"><Ellipse.Fill><ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse></Grid>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" Margin="10,0,0,0"><TextBlock Text="{Binding Title}" Style="{StaticResource ItemTitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/><StackPanel Orientation="Horizontal" Margin="0,4,0,0" ToolTip="{Binding Address}"><TextBlock Text="{Binding NicknamePrefix}" Style="{StaticResource Meta}"/><TextBlock Text="{Binding Source}" Style="{StaticResource Meta}"/><TextBlock Text="  ·  " Style="{StaticResource Meta}"/><TextBlock Text="{Binding Status}" Style="{StaticResource StatusTextStyle}"/></StackPanel></StackPanel>
+                                                </Grid></DataTemplate></ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <TextBlock Text="还没有连接的设备。&#10;点击上方“刷新”查找同一局域网内的设备。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Peers.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                        <Button x:Name="RemovePeerButton" Grid.Row="2" Content="移除所选设备" Click="RemovePeer_Click" Style="{StaticResource DangerButton}" HorizontalAlignment="Left" Margin="0,12,0,0" IsEnabled="False"/>
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Card}">
+                                    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <TextBlock x:Name="PeerHeading" Text="选择一台设备" Style="{StaticResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,6,0,18"/>
+                                        <Grid Grid.Row="1">
+                                            <TreeView x:Name="RemoteGrid" ItemsSource="{Binding RemoteResourceTree}" SelectedItemChanged="RemoteTree_SelectionChanged" BorderThickness="0" Background="Transparent">
+                                                <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel><TextBlock Text="{Binding RemoteDescription}" Foreground="{StaticResource Muted}" FontSize="12" Margin="25,6,0,0" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
+                                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
+                                            </TreeView>
+                                            <TextBlock x:Name="PeerEmptyText" Text="从左侧选择一台设备，查看对方的资源。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding RemoteResources.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                        <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Left" x:Name="RemoteFavoriteButton" Content="加入收藏" Click="Favorite_Click" Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                    <Button Content="另存为…" Tag="SaveAs" Click="DownloadRemote_Click" IsEnabled="{Binding IsEnabled, ElementName=RemoteDownloadButton}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                                                    <Button x:Name="RemoteDownloadButton" Content="下载资源" Click="DownloadRemote_Click" IsEnabled="False"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
 
 
 
 
-                                </Grid>
-                            </Border>
-                    </Grid>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <Grid x:Name="ServerDevices" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="34*" MinWidth="278" MaxWidth="350"/><ColumnDefinition Width="20"/><ColumnDefinition Width="66*"/></Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Card}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Top" Text="{Binding Header}" Style="{StaticResource CardHeading}" TextTrimming="CharacterEllipsis" Margin="0,0,0,15"/>
+                                        <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember, Mode=TwoWay}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemTemplate><DataTemplate><DockPanel><Border Width="30" Height="30" Background="#E8EFFA" CornerRadius="7" VerticalAlignment="Top" Margin="0,0,12,0"><Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" Foreground="#5576A6" VerticalAlignment="Center" HorizontalAlignment="Center"/><Image Source="{Binding Avatar}" Stretch="UniformToFill"/></Grid></Border><StackPanel><TextBlock Text="{Binding Nickname}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding State}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding ResourceCount, StringFormat=可见资源：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding Version, StringFormat=客户端：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></DockPanel></DataTemplate></ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </DockPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Card}">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <TreeView x:Name="ServerFilesTree" ItemsSource="{Binding ResourceTree}" SelectedItemChanged="ServerResource_Selected" BorderThickness="0" Padding="8">
+                                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
+                                            <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
+                                        </TreeView>
+                                        <TextBlock Grid.Row="1" Text="{Binding ResourceDetail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,14,0,16"/>
+                                        <WrapPanel Grid.Row="2" HorizontalAlignment="Right"><Button Content="收藏" Click="ServerFavorite_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="权限" Click="StoredPermissions_Click" IsEnabled="{Binding CanManageStored}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="删除上传" Click="DeleteStored_Click" IsEnabled="{Binding CanManageStored}" Style="{StaticResource DangerButton}" Margin="0,0,8,6"/><Button Content="另存为…" Tag="SaveAs" Click="ServerDownload_Click" IsEnabled="{Binding CanDownload}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button x:Name="ServerFileDownload" Content="下载" Click="ServerDownload_Click" IsEnabled="{Binding CanDownload}" Margin="0,0,0,6"/></WrapPanel>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </DockPanel>
                 </TabItem>
 
                 <TabItem Header="我的发布">
@@ -972,56 +1005,87 @@
                     </Grid>
                 </TabItem>
                 <TabItem Header="服务器">
-                    <Grid Margin="24,20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <DockPanel Margin="0,0,0,18">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="ServerUploadButton" Content="上传…" Click="UploadMenu_Click" Margin="0,0,10,0"/>
-                                <Button Content="上传任务" Click="UploadTasks_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
+                    <Grid x:Name="ServerContentHost" Margin="20,16">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="ServerUploadButton" Content="上传…" IsEnabled="{Binding SelectedItem.CanUpload, ElementName=ServerList, FallbackValue=False}" Click="UploadMenu_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                                <Button Content="上传任务" Click="UploadTasks_Click" Style="{StaticResource SecondaryButton}"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button x:Name="ServerAddButton" Content="添加服务器" Style="{StaticResource SecondaryButton}" Click="AddServer_Click" Margin="0,0,10,0"/>
-                                <Button Content="编辑" Click="EditServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
-                                <Button Content="重新连接" Click="ReconnectServer_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
-                                <Button Content="移除" Click="RemoveServer_Click" Style="{StaticResource DangerButton}" Margin="0"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ServerAddButton" Content="添加服务器" Click="AddServer_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="ServerScan" Content="刷新局域网" Click="ScanServers_Click" Style="{StaticResource SecondaryButton}"/>
                             </StackPanel>
                         </DockPanel>
-                        <Grid x:Name="ServerContentHost" Grid.Row="1">
-                            <TextBlock Text="添加服务器的 HTTPS 地址，即可加入并查看在线设备。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Servers.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                            </TextBlock>
-                            <TabControl x:Name="ServerTabs" ItemsSource="{Binding Servers}" Background="Transparent" BorderThickness="0">
-                                <TabControl.Style><Style TargetType="TabControl"><Style.Triggers><DataTrigger Binding="{Binding Servers.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TabControl.Style>
-                                <TabControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding Header}" MaxWidth="220" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Margin="8,5"/></DataTemplate></TabControl.ItemTemplate>
-                                <TabControl.ItemContainerStyle><Style TargetType="TabItem">
-                                    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-                                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem"><Border x:Name="TabBorder" Background="#E8EDF5" CornerRadius="8" Padding="6,3" Margin="0,0,8,0"><ContentPresenter ContentSource="Header"/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="TabBorder" Property="Background" Value="#DCEAFE"/><Setter Property="Foreground" Value="#175CC4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
-                                </Style></TabControl.ItemContainerStyle>
-                                <TabControl.ContentTemplate><DataTemplate>
-                                    <Border Style="{StaticResource Card}" Margin="0,12,0,0"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding VersionDetail}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0,0,0"/>
-                                            <TextBlock Text="{Binding Name}" Style="{StaticResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                                        </DockPanel>
-                                        <DockPanel Grid.Row="1" Margin="0,8,0,18">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="330" Margin="16,0,0,0"/>
-                                            <TextBlock Text="{Binding Address}" Style="{StaticResource Meta}" ToolTip="{Binding Address}"/>
-                                        </DockPanel>
-                                        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="30*" MinWidth="208" MaxWidth="310"/><ColumnDefinition Width="20"/><ColumnDefinition Width="70*"/></Grid.ColumnDefinitions>
-                                            <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember, Mode=TwoWay}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                                <ListBox.ItemTemplate><DataTemplate><DockPanel><Border Width="30" Height="30" Background="#E8EFFA" CornerRadius="7" VerticalAlignment="Top" Margin="0,0,12,0"><Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" Foreground="#5576A6" VerticalAlignment="Center" HorizontalAlignment="Center"/><Image Source="{Binding Avatar}" Stretch="UniformToFill"/></Grid></Border><StackPanel><TextBlock Text="{Binding Nickname}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding State}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding ResourceCount, StringFormat=可见资源：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/><TextBlock Text="{Binding Version, StringFormat=客户端：{0}}" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></DockPanel></DataTemplate></ListBox.ItemTemplate>
-                                            </ListBox>
-                                            <Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                                <TreeView ItemsSource="{Binding ResourceTree}" SelectedItemChanged="ServerResource_Selected" BorderBrush="{StaticResource Line}" Padding="8">
-                                                    <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
-                                                    <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
-                                                </TreeView>
-                                                <TextBlock Grid.Row="1" Text="{Binding ResourceDetail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,14,0,16"/>
-                                                <WrapPanel Grid.Row="2" HorizontalAlignment="Right"><Button Content="收藏" Click="ServerFavorite_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="权限" Click="StoredPermissions_Click" IsEnabled="{Binding CanManageStored}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="删除上传" Click="DeleteStored_Click" IsEnabled="{Binding CanManageStored}" Style="{StaticResource DangerButton}" Margin="0,0,8,6"/><Button Content="另存为…" Tag="SaveAs" Click="ServerDownload_Click" IsEnabled="{Binding CanDownload}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,6"/><Button Content="下载" Click="ServerDownload_Click" IsEnabled="{Binding CanDownload}" Margin="0,0,0,6"/></WrapPanel>
-                                            </Grid>
-                                        </Grid>
-                                    </Grid></Border>
-                                </DataTemplate></TabControl.ContentTemplate>
-                            </TabControl>
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="0.8*" MinWidth="270" MaxWidth="360"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,14,0">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="服务器列表" Style="{StaticResource CardHeading}" Margin="5,3,0,14"/>
+                                    <TextBlock DockPanel.Dock="Bottom" x:Name="ServerScanError" TextWrapping="Wrap" Foreground="#B03D48"/>
+                                    <ListBox x:Name="ServerList" ItemsSource="{Binding ServerDirectory}" BorderThickness="0"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="ServerSelectionChanged">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Margin" Value="0,0,0,7"/>
+                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Surface" Background="Transparent" BorderBrush="#E2E9F3" BorderThickness="1" CornerRadius="9" Padding="12">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#F4F8FF"/></Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Surface" Property="Background" Value="#EAF2FF"/>
+                                                            <Setter TargetName="Surface" Property="BorderBrush" Value="#2867D9"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate></Setter.Value></Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate><DataTemplate>
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Origin}" Foreground="{StaticResource Muted}" Margin="6,0,0,0"/>
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Address}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Address}" Margin="0,6"/>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" Margin="0,0,7,0"/>
+                                                    <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DataTemplate></ListBox.ItemTemplate>
+                                    </ListBox>
+                                </DockPanel>
+                            </Border>
+                            <Border Grid.Column="1" Style="{StaticResource Card}">
+                                <Grid>
+                                    <TextBlock x:Name="ServerEmpty" Text="暂无服务器，可刷新局域网或手动添加。" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                                    <DockPanel x:Name="ServerInspector" DataContext="{Binding SelectedItem, ElementName=ServerList}" Visibility="Collapsed">
+                                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                                            <Button x:Name="ConnectSelected" Click="ReconnectServer_Click" Content="{Binding ConnectLabel}" Margin="0,0,8,0"/>
+                                            <Button Content="编辑" Click="EditServer_Click" Visibility="{Binding SavedVisibility}" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                                            <Button Content="移除" Click="RemoveServer_Click" Visibility="{Binding SavedVisibility}" Style="{StaticResource DangerButton}"/>
+                                        </WrapPanel>
+                                        <ScrollViewer x:Name="ServerDetailsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding Name}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="ServerStateText" Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontSize="15" FontWeight="SemiBold" Margin="0,10,0,0"/>
+                                                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                                <Border Height="1" Background="{StaticResource Line}" Margin="0,20"/>
+                                                <TextBlock Text="连接地址" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock Text="{Binding Address}" TextWrapping="Wrap" Margin="0,4,0,15"/>
+                                                <TextBlock Text="版本信息" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock Text="{Binding VersionDetail}" TextWrapping="Wrap" Margin="0,4,0,15"/>
+                                                <TextBlock Text="服务能力" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock Text="{Binding Features}" TextWrapping="Wrap" Margin="0,4,0,15"/>
+                                                <TextBlock Text="服务器 ID" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock Text="{Binding Binding.ServerId}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </DockPanel>
+                                </Grid>
+                            </Border>
                         </Grid>
                     </Grid>
                 </TabItem>

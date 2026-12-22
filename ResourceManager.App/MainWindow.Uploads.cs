@@ -28,7 +28,7 @@ public partial class MainWindow
     }
     private void UploadMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (ServerTabs.SelectedItem is not ServerTabRow row || row.Session is null || !row.SupportsStorage) { SetStatus("请连接支持上传的服务端（0.3.0 或更新版本）。"); return; }
+        if (ServerList.SelectedItem is not ServerTabRow row || row.Session is null || !row.SupportsStorage) { SetStatus("请连接支持上传的服务端（0.3.0 或更新版本）。"); return; }
         var menu = new ContextMenu();
         var file = new MenuItem { Header = "上传文件…" }; file.Click += (_, _) => ChooseUpload(row, false); menu.Items.Add(file);
         var folder = new MenuItem { Header = "上传文件夹…" }; folder.Click += (_, _) => ChooseUpload(row, true); menu.Items.Add(folder);

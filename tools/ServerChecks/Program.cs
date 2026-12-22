@@ -209,23 +209,58 @@ internal static class Program
                 var publishDialog = new ServerPublicationDialog(store, "group", ownGroup.Id, ownGroup.Name);
                 Require(publishDialog.Choices.Count() == 2 && !publishDialog.IsVisible, "publication dialog lists both server targets without showing a window"); publishDialog.Close();
                 Control<ListBox>("NavList").SelectedIndex = 7;
-                Control<TabControl>("ServerTabs").SelectedItem = row;
+                var directory = Control<ListBox>("ServerList");
+                Require(directory.SelectedItem is MainWindow.ServerTabRow { Status: "在线" }, "server directory initially highlights an active connection");
+                var ad = new FeedbackServerAdvertisement(FeedbackRules.DiscoveryProtocol, "response", row.Binding.ServerId,
+                    "unverified name", new Uri(row.Address).Port, "0.1.0", "127.0.0.1");
+                var verified = await MainWindow.ProbeServersAsync([ad, ad with { ServerId = Guid.NewGuid().ToString("N") }]);
+                Require(verified.Length == 1 && verified[0].Binding.PublicKey == row.Binding.PublicKey && verified[0].Name != ad.Name &&
+                    verified[0].Address == row.Address, "workspace discovery checks identity and reads actual capabilities on loopback");
+                var candidate = MainWindow.ServerTabRow.Candidate(new WorkspaceCapabilities(WorkspaceProtocol.Protocol,
+                    Guid.NewGuid().ToString("N"), "发现的服务器", "0.6.1", "example", ["library-v1"]), "http://192.168.1.90:37644");
+                typeof(MainWindow).GetField("discoveredServers", Private)!.SetValue(window, new[] { candidate, candidate, verified[0] });
+                typeof(MainWindow).GetMethod("RefreshServerDirectory", Private)!.Invoke(window, null);
+                Require(directory.Items.Count == 3 && window.Servers.Count == 2, "LAN candidates deduplicated and not auto-joined");
+                directory.SelectedItem = candidate;
+                Require(Control<Button>("ConnectSelected").Content.ToString() == "连接", "unbound candidate shows connect action");
+                typeof(MainWindow).GetMethod("RefreshServerDirectory", Private)!.Invoke(window, null);
+                Require(directory.SelectedItem == candidate && !Control<Button>("ServerUploadButton").IsEnabled,
+                    "refresh retains inspected server without enabling uploads to a discovery result");
+                Control<ListBox>("NavList").SelectedIndex = 0;
+                Control<ListBox>("NavList").SelectedIndex = 7;
+                Require(directory.SelectedItem is MainWindow.ServerTabRow { Status: "在线" }, "returning to server page focuses an online connection");
+                directory.SelectedItem = row;
                 var root = (FrameworkElement)window.Content;
                 foreach (var size in new[] { (1260, 780), (1010, 630) })
                 {
                     root.Measure(new Size(size.Item1, size.Item2)); root.Arrange(new Rect(0, 0, size.Item1, size.Item2)); root.UpdateLayout();
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                    var resourceNode = row.ResourceTree.SelectMany(n => n.Children).First(n => n.RemoteRow?.Resource.Id == shared.Id);
-                    resourceNode.IsSelected = true; root.UpdateLayout();
-                    Require(row.CanDownload && row.ResourceDetail.Contains(shared.Name), $"selected server resource exposes details and download action at {size}");
-                    var tab = (TabItem)Control<TabControl>("ServerTabs").ItemContainerGenerator.ContainerFromIndex(0);
-                    Require(tab.ActualHeight > 10 && tab.ActualWidth > 50, $"server tabs have visible header layout at {size}");
+                    Require(Control<TextBlock>("ServerStateText").Text == "在线" && Control<DockPanel>("ServerInspector").DataContext == row,
+                        $"selected connection details at {size}");
+                    Require(Control<Button>("ServerUploadButton").IsEnabled, $"upload available for supported active server at {size}");
+                    var tab = (ListBoxItem)directory.ItemContainerGenerator.ContainerFromIndex(0);
+                    Require(tab.ActualHeight > 10 && tab.ActualWidth > 50, $"server list has visible rows at {size}");
                     var bitmap = new RenderTargetBitmap(size.Item1, size.Item2, 96, 96, PixelFormats.Pbgra32);
                     var background = new DrawingVisual(); using (var drawing = background.RenderOpen()) drawing.DrawRectangle(new SolidColorBrush(Color.FromRgb(246, 248, 251)), null, new Rect(0, 0, size.Item1, size.Item2));
                     bitmap.Render(background); bitmap.Render(root);
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(Path.Combine(Output, $"servers-{size.Item1}.png")); encoder.Save(file);
                 }
+                Control<ListBox>("NavList").SelectedIndex = 0;
+                var deviceSources = Control<ComboBox>("DeviceSource");
+                deviceSources.SelectedIndex = window.Servers.IndexOf(row) + 1;
+                root.UpdateLayout();
+                Require(Control<Grid>("ServerDevices").DataContext == row && Control<Grid>("DirectDevices").Visibility == Visibility.Collapsed,
+                    "device source switches to the selected server without a duplicate server-page resource view");
+                var selectedFile = row.ResourceTree.SelectMany(n => n.Children).First(n => n.RemoteRow?.Resource.Id == shared.Id);
+                selectedFile.IsSelected = true;
+                root.UpdateLayout();
+                Require(Control<TreeView>("ServerFilesTree").SelectedItem == selectedFile, "server file selection bound to visible device tree");
+                Require(row.CanDownload && row.ResourceDetail.Contains(shared.Name) && Control<Button>("ServerFileDownload").IsEnabled,
+                    "server file in devices page exposes details and download action");
+                deviceSources.SelectedIndex = 0;
+                Require(Control<Grid>("DirectDevices").Visibility == Visibility.Visible && Control<Grid>("ServerDevices").Visibility == Visibility.Collapsed,
+                    "direct devices restored without losing the saved server");
                 var uploadJob = new WorkspaceUploadManager(store, client).Create(row.Binding, sharedPath, GroupAccess.Public, []);
                 typeof(MainWindow).GetMethod("StartUpload", Private)!.Invoke(window, [uploadJob.Id]);
                 await Until(() => store.GetUploads().Single(j => j.Id == uploadJob.Id).Status == "已完成");

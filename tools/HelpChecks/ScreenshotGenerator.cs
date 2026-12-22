@@ -40,12 +40,12 @@ internal static class ScreenshotGenerator
         new("07", "02", 6, "StoragePathText", "查看存储位置", "SettingsScrollViewer"),
         new("07", "03", 6, "CheckUpdateButton", "检查更新", "SettingsScrollViewer"),
         new("08", "01", 7, "ServerAddButton", "添加服务器"),
-        new("08", "02", 7, "ServerContentHost", "查看服务器内容"),
+        new("08", "02", 7, "ServerInspector", "检查连接状态"),
         new("08", "03", 7, "ServerUploadButton", "上传资源"),
         new("09", "01", 0, "StatusText", "客户端保持运行")
     ];
 
-    internal static void Generate(MainWindow window, FrameworkElement root, bool chatOnly = false)
+    internal static void Generate(MainWindow window, FrameworkElement root, string[] chapters)
     {
         Directory.CreateDirectory(Output);
         ((TextBlock)window.FindName("IdentityText")).Text = "示例用户";
@@ -56,7 +56,7 @@ internal static class ScreenshotGenerator
         SeedDemonstrationRows(window);
         SeedChatDemonstration(window);
         var tabs = (TabControl)window.FindName("Tabs");
-        var selectedShots = chatOnly ? Shots.Where(shot => shot.Chapter == "03").ToArray() : Shots;
+        var selectedShots = chapters.Length == 0 ? Shots : Shots.Where(shot => chapters.Contains(shot.Chapter)).ToArray();
         foreach (var shot in selectedShots)
         {
             tabs.SelectedIndex = shot.Page;
@@ -82,12 +82,12 @@ internal static class ScreenshotGenerator
             Console.WriteLine($"{shot.Chapter}-{shot.Step}: {shot.Target} {bounds}");
         }
 
-        if (!chatOnly)
+        if (chapters.Length == 0)
         {
             Save(TerminalScreenshot("注册 MCP 服务", 2), "09-02.png");
             Save(TerminalScreenshot("核对注册结果", 5), "09-03.png");
         }
-        Console.WriteLine($"Generated {selectedShots.Length + (chatOnly ? 0 : 2)} annotated help screenshots in {Output}");
+        Console.WriteLine($"Generated {selectedShots.Length + (chapters.Length == 0 ? 2 : 0)} annotated help screenshots in {Output}");
     }
 
     internal static void SeedChatDemonstration(MainWindow window)
@@ -152,7 +152,8 @@ internal static class ScreenshotGenerator
             "", "在线", null, null);
         var server = new MainWindow.ServerTabRow(binding, "guide-self");
         server.Update("在线", null);
-        server.ServerVersion = "0.3.0";
+        server.ServerVersion = "0.6.1";
+        server.SupportsLibrary = server.SupportsNotices = true;
         server.SupportsResources = true;
         server.SupportsStorage = true;
         var member = new MainWindow.ServerMemberRow("guide-peer", peer.Nickname, "0.7.2", "在线", now.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), null, 1);
@@ -164,7 +165,9 @@ internal static class ScreenshotGenerator
             IsFolder = true
         });
         window.Servers.Add(server);
-        ((TabControl)window.FindName("ServerTabs")).SelectedItem = server;
+        window.ServerDirectory.Add(MainWindow.ServerTabRow.Candidate(new WorkspaceCapabilities(WorkspaceProtocol.Protocol,
+            "training-server", "培训服务器", "0.6.1", "example", ["library-v1"]), "http://192.0.2.20:37644"));
+        ((ListBox)window.FindName("ServerList")).SelectedItem = server;
     }
 
     private static void Layout(FrameworkElement root)

@@ -142,7 +142,7 @@ public sealed class LanDiscoveryService(NodeStore store, int discoveryPort = Nod
         catch (JsonException) { return null; }
     }
 
-    private static IEnumerable<IPAddress> GetBroadcastAddresses()
+    internal static IEnumerable<IPAddress> GetBroadcastAddresses()
     {
         yield return IPAddress.Broadcast;
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())

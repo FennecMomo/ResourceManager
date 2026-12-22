@@ -89,12 +89,25 @@ public static class FeedbackServerDiscovery
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static async Task<IReadOnlyList<FeedbackServerAdvertisement>> DiscoverAsync(
-        int port = FeedbackRules.DefaultDiscoveryPort, TimeSpan? duration = null, CancellationToken cancellationToken = default)
+        int port = FeedbackRules.DefaultDiscoveryPort, TimeSpan? duration = null, CancellationToken cancellationToken = default,
+        bool allInterfaces = false)
     {
         using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
         udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
         var query = JsonSerializer.SerializeToUtf8Bytes(new { protocol = FeedbackRules.DiscoveryProtocol, type = "query" }, Json);
-        await udp.SendAsync(query, new IPEndPoint(IPAddress.Broadcast, port), cancellationToken);
+        var targets = allInterfaces ? LanDiscoveryService.GetBroadcastAddresses().Distinct() : [IPAddress.Broadcast];
+        SocketException? sendFailure = null;
+        var sent = false;
+        foreach (var target in targets)
+        {
+            try
+            {
+                await udp.SendAsync(query, new IPEndPoint(target, port), cancellationToken);
+                sent = true;
+            }
+            catch (SocketException ex) { sendFailure = ex; }
+        }
+        if (!sent && sendFailure != null) throw sendFailure;
         var deadline = DateTime.UtcNow + (duration ?? TimeSpan.FromSeconds(1.5));
         var found = new Dictionary<string, FeedbackServerAdvertisement>();
         while (DateTime.UtcNow < deadline)
@@ -105,7 +118,7 @@ public static class FeedbackServerDiscovery
             {
                 var packet = await udp.ReceiveAsync(timeout.Token);
                 var item = JsonSerializer.Deserialize<FeedbackServerAdvertisement>(packet.Buffer, Json);
-                if (item is null || item.Protocol != FeedbackRules.DiscoveryProtocol || item.Type != "response" || item.ApiPort is < 1 or > 65535) continue;
+                if (item is null || item.Protocol != FeedbackRules.DiscoveryProtocol || item.Type != "response" || string.IsNullOrWhiteSpace(item.ServerId) || item.ApiPort is < 1 or > 65535) continue;
                 found[item.ServerId] = item with { Address = packet.RemoteEndPoint.Address.ToString() };
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { break; }
