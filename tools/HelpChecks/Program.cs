@@ -68,6 +68,13 @@ internal static class Program
                 Require(aiButton.TranslatePoint(new Point(aiButton.ActualWidth, 0), header).X <= buttonLeft &&
                     button.TranslatePoint(new Point(button.ActualWidth, 0), header).X <= header.ActualWidth + 0.5,
                     "AI request and help buttons fit within header without overlap");
+                if (args.Contains("--ai-setup-only"))
+                {
+                    await CheckAiSetupAsync(main, root, header);
+                    Console.WriteLine($"AI setup checks passed: {checks}");
+                    main.Close();
+                    return;
+                }
 
                 var navigation = (ListBox)main.FindName("NavList");
                 var tabs = (TabControl)main.FindName("Tabs");
@@ -201,6 +208,62 @@ internal static class Program
         });
         app.Run();
         return result;
+    }
+
+    private static async Task CheckAiSetupAsync(MainWindow main, FrameworkElement root, Grid header)
+    {
+        var button = main.CopyAiSetupButton;
+        var initialLabel = main.AiSetupLabel.Text;
+        var identity = main.IdentityText;
+        var profile = (FrameworkElement)VisualTreeHelper.GetParent(identity);
+        var path = @"D:\协作 软件\资源管理器 便携版.exe";
+        var sample = HelpWindow.CreateAiSetupPrompt(path);
+        var config = sample.Split("```json")[1].Split("```")[0];
+        using var parsed = System.Text.Json.JsonDocument.Parse(config);
+        var mcp = parsed.RootElement.GetProperty("mcpServers").GetProperty("resource-manager");
+        Require(mcp.GetProperty("command").GetString() == path && mcp.GetProperty("args").GetArrayLength() == 1 &&
+            mcp.GetProperty("args")[0].GetString() == "--mcp", "portable paths with spaces and Unicode survive JSON parsing");
+        Require(initialLabel == "复制 AI 接入提示词" && main.ReleaseHistory.Entries[0].Version == main.ReleaseHistory.CurrentVersion,
+            "top action and current release entry present");
+        void Render(int width, string state)
+        {
+            root.Measure(new Size(width, 720));
+            root.Arrange(new Rect(0, 0, width, 720));
+            root.UpdateLayout();
+            var left = button.TranslatePoint(new Point(), header).X;
+            Require(profile.TranslatePoint(new Point(profile.ActualWidth, 0), header).X + 8 <= left &&
+                left + button.ActualWidth < main.AiRequestsButton.TranslatePoint(new Point(), header).X &&
+                main.HelpButton.TranslatePoint(new Point(main.HelpButton.ActualWidth, 0), header).X <= header.ActualWidth + 0.5 &&
+                main.AiSetupLabel.TranslatePoint(new Point(main.AiSetupLabel.ActualWidth, 0), button).X < button.ActualWidth,
+                $"header fits at {width} in {state} state");
+            var image = new RenderTargetBitmap(width, 116, 96, 96, PixelFormats.Pbgra32);
+            image.Render(root);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using var file = File.Create(Path.Combine("dist", "help-checks", $"ai-{width}-{state}.png"));
+            png.Save(file);
+        }
+        identity.Text = "示例用户";
+        main.AddressText.Text = "192.168.1.20 : 37642";
+        Render(1260, "normal");
+        identity.Text = new string('例', 38);
+        main.AddressText.Text = "192.168.100.100 / 172.16.100.100 / 10.0.0.23 : 37642";
+        Render(1010, "normal");
+        string? copy = null;
+        main.AiSetupClipboard = value => copy = value;
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var help = new HelpWindow();
+        Require(copy != null && copy == help.Chapters.Last().AiSetupPrompt && copy.Contains("resource-manager/SKILL.md") &&
+            copy.Contains("resource-library/SKILL.md") && copy.Contains("resource_manager_status") && copy.Contains("resource_manager_list_servers") &&
+            copy.Contains("resource_manager_library_search") && main.AiSetupLabel.Text.StartsWith("已复制"),
+            "one click copies the same prompt as Help with both skills and read-only verification");
+        Render(1010, "copied");
+        main.AiSetupClipboard = _ => throw new ExternalException("clipboard busy in isolated check");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(main.AiSetupLabel.Text.Contains("复制失败") && main.StatusText.Text.Contains("手动复制"), "copy failure offers manual fallback");
+        await Task.Delay(3200);
+        Require(main.AiSetupLabel.Text == initialLabel && !main.IsVisible && !help.IsVisible, "feedback resets without opening any window");
+        help.Close();
     }
 
     [DllImport("user32.dll")]

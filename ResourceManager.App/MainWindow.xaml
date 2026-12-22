@@ -486,13 +486,22 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="PageTitleText" Text="设备" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
-                        <TextBlock x:Name="PageSubtitleText" Text="连接同事的电脑，浏览他们分享的资源" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="PageSubtitleText" Text="连接同事的电脑，浏览他们分享的资源" Style="{StaticResource Caption}"
+                                   TextTrimming="CharacterEllipsis" Margin="0,3,8,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" MaxWidth="260">
                         <TextBlock x:Name="IdentityText" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="AddressText" Style="{StaticResource Caption}" TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <Button x:Name="CopyAiSetupButton" Click="CopyAiSetup_Click" Width="158" Height="34" Padding="10,0" Margin="0,0,8,0"
+                                ToolTip="复制后粘贴给本机 AI，让它配置资源管理器 MCP 和资源库工具"
+                                AutomationProperties.Name="复制 AI 接入提示词">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="AiSetupIcon" Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock x:Name="AiSetupLabel" Text="复制 AI 接入提示词" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="AiRequestsButton" Content="AI 请求" Click="AiRequests_Click" Style="{StaticResource SecondaryButton}" Height="34" Padding="10,0"/>
                         <Button x:Name="HelpButton" Content="帮助" Click="Help_Click" Style="{StaticResource SecondaryButton}"
                                 Width="70" Height="34" Padding="10,0" Margin="8,0,0,0"

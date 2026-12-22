@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -145,7 +146,7 @@ public partial class HelpWindow : Window
             "普通共享文件请在设备页切换到对应服务器，版本化资源请到资源库页查看。"),
 
         new("09", "MCP 与 AI", "让 AI 使用本机 ResourceManager 工具",
-            "MCP 通过当前用户的本机通道连接正在运行的客户端。推荐复制下方指令交给你使用的 AI，让它同时配置 MCP 和资源传递 Skill。",
+            "点主窗口顶部的「复制 AI 接入提示词」，或复制下方指令，粘贴到本机 AI 对话中。AI 可以配置 MCP、资源传递和团队资源库 Skill。",
             [T("01", "保持客户端运行", "先正常启动 ResourceManager。AI 使用工具时，本机客户端需要处于运行状态；最小化到托盘也可以。"),
              T("02", "注册 MCP 服务", "在支持本机 stdio MCP 的 AI 客户端中，把当前版本的 ResourceManager.exe 设为命令，并添加 --mcp 参数。Codex 可运行：codex mcp add resource-manager -- <EXE 绝对路径> --mcp。"),
              T("03", "验证并开始使用", "运行 codex mcp get resource-manager 核对路径；在新的 AI 会话中要求它“刷新设备并搜索名称包含报告的资源”。发布或发消息前，请核对目标和内容。")],
@@ -197,7 +198,7 @@ public partial class HelpWindow : Window
              new("resource_manager_get_private_resource_operation", "查询私发准备状态"),
              new("resource_manager_check_updates", "检查更新来源"),
              new("resource_manager_get_update_status", "查看当前更新状态")],
-            CreateAiSetupPrompt(Environment.ProcessPath))
+            CreateAiSetupPrompt())
         };
 
         foreach (var chapter in chapters)
@@ -208,12 +209,18 @@ public partial class HelpWindow : Window
 
     private static HelpStep T(string number, string title, string description) => new(number, title, description);
 
-    internal static string CreateAiSetupPrompt(string? executablePath)
+    internal static string CreateAiSetupPrompt(string? executablePath = null)
     {
-        var path = !string.IsNullOrWhiteSpace(executablePath) &&
-            Path.GetFileName(executablePath).Equals("ResourceManager.exe", StringComparison.OrdinalIgnoreCase)
-            ? executablePath
-            : "<请替换为当前运行的 ResourceManager.exe 绝对路径>";
+        // Keep portable/renamed app hosts usable. A framework or test host is not the MCP executable.
+        executablePath ??= System.Reflection.Assembly.GetEntryAssembly() == typeof(HelpWindow).Assembly ? Environment.ProcessPath : null;
+        var path = executablePath != null && Path.IsPathFullyQualified(executablePath) &&
+            Path.GetExtension(executablePath).Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
+            !Path.GetFileName(executablePath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase)
+            ? executablePath : Path.Combine(AppContext.BaseDirectory, "ResourceManager.exe");
+        var config = JsonSerializer.Serialize(new
+        {
+            mcpServers = new Dictionary<string, object> { ["resource-manager"] = new { command = path, args = new[] { "--mcp" } } }
+        }, new JsonSerializerOptions { WriteIndented = true });
         using var stream = typeof(HelpWindow).Assembly.GetManifestResourceStream("ResourceManager.AiSkill.md")
             ?? throw new InvalidOperationException("ResourceManager AI Skill 模板未嵌入程序。");
         using var reader = new StreamReader(stream);
@@ -223,14 +230,20 @@ public partial class HelpWindow : Window
         using var libraryReader = new StreamReader(libraryStream);
         var librarySkill = libraryReader.ReadToEnd().TrimEnd();
         return $"""
-            请在你当前运行的 AI 客户端中接入本机 ResourceManager，并安装下面两个用户级 Skill，使今后我只说“发给另一台设备”“找远端文件”等需求时，你也会考虑使用它。
+            请帮我把当前 Agent 接入本机的资源管理器，以后我找团队模型、音频、图像、代码模块，或需要跨设备查找和发送文件时，可以调用它的工具。
 
-            ResourceManager.exe 绝对路径：{path}
-            MCP 启动方式：以该 EXE 为命令，参数为 --mcp，服务器名称为 resource-manager。请不要把它当普通图形程序启动。连接前确认 ResourceManager 客户端正在本机运行。
+            本机 Windows 客户端的程序路径为 {path}
+            保持桌面客户端运行。请在同一个 Windows 用户下注册名为 resource-manager 的 stdio MCP。使用上面的程序作为命令，单独传入 --mcp 参数。请按当前宿主支持的用户级配置格式接入，下面的 JSON 供支持 mcpServers 的宿主使用。
 
-            请先识别你自己的产品及版本，使用该产品实际支持的本机配置方式，把这个 stdio MCP 和下方 SKILL.md 安装到用户级范围；若产品通过插件或连接器同时提供 MCP 与 Skill，可采用该机制。保留现有其他配置，不覆盖同名但非 ResourceManager 的内容。不要使用屏幕控制或鼠标键盘自动化。若你运行在云端、无法访问此 Windows EXE，或产品不支持本机 MCP / 用户级 Skill，请说明具体限制和我需要手动完成的步骤，不要声称安装成功。
+            ```json
+            {config}
+            ```
 
-            安装后，请核对 MCP 工具列表、调用 resource_manager_status，并确认 Skill 能被发现。需要重开 AI 会话才生效时请明确告知。最后列出你实际修改的配置位置、验证结果和仍未完成的步骤。
+            先检查已有配置。已接入时直接核对路径和工具，保留其他配置，不覆盖同名的无关内容。宿主支持用户级 Skill 时，再按下面的两个模板安装并核对可发现性。如果不支持 Skill，请继续完成 MCP 接入。若当前环境无法访问本机 EXE 或不支持本地 stdio，请说明限制和手动配置步骤。不要控制桌面或模拟鼠标键盘。
+
+            请用只读操作验证。先列出 MCP 工具并调用 resource_manager_status，再调用 resource_manager_list_servers。若有已连接且支持资源库的服务器，用返回的绑定 id 作为 serverId 调用 resource_manager_library_search。没有在线服务器时，单独说明资源库暂时无法验证。接入测试不需要发送消息、发布资源或下载文件。
+
+            最后告诉我配置保存位置、实际验证结果和未完成的步骤。若需重新打开 AI 会话才能使用，请说明，并把等待验证的部分标出来。
 
             以下内容请原样保存为 resource-manager/SKILL.md：
 
