@@ -1,8 +1,10 @@
 param(
-    [ValidateSet('Status', 'Shutdown', 'Restart')][string]$Action = 'Status',
+    [ValidateSet('Status', 'Shutdown', 'Restart', 'ConnectLan')][string]$Action = 'Status',
     [int]$ClientProcessId = 0,
     [string]$ExecutablePath,
-    [int]$TimeoutSeconds = 30
+    [int]$TimeoutSeconds = 30,
+    [string]$ServerAddress,
+    [string]$ServerId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,10 +25,16 @@ function Invoke-ClientCommand([int]$TargetProcessId, [string]$Command) {
         $reader = [System.IO.StreamReader]::new($pipe, [System.Text.UTF8Encoding]::new($false), $false, 1024, $true)
         $writer = [System.IO.StreamWriter]::new($pipe, [System.Text.UTF8Encoding]::new($false), 1024, $true)
         try {
-            $writer.WriteLine((@{ protocol = 1; command = $Command; processId = $TargetProcessId } | ConvertTo-Json -Compress))
+            $request = @{ protocol = 1; command = $Command; processId = $TargetProcessId }
+            if ($Command -eq 'connectLan') {
+                $request.serverAddress = $ServerAddress
+                $request.serverId = $ServerId
+            }
+            $writer.WriteLine(($request | ConvertTo-Json -Compress))
             $writer.Flush()
             $read = $reader.ReadLineAsync()
-            if (-not $read.Wait(5000)) { throw 'control_response_timeout' }
+            $responseWait = if ($Command -eq 'connectLan') { 22000 } else { 5000 }
+            if (-not $read.Wait($responseWait)) { throw 'control_response_timeout' }
             if ($null -eq $read.Result) { throw 'control_connection_closed' }
             return ($read.Result | ConvertFrom-Json)
         } finally { $writer.Dispose(); $reader.Dispose() }
@@ -51,6 +59,18 @@ if ($Action -eq 'Status') {
         catch { @{ success = $false; error = $_.Exception.Message; processId = $client.Id; executable = $client.Path } }
     })
     ConvertTo-Json -InputObject $result -Depth 8
+    return
+}
+
+if ($Action -eq 'ConnectLan') {
+    if ($ClientProcessId -le 0 -or -not $ServerAddress -or -not $ServerId) {
+        throw 'ConnectLan requires -ClientProcessId, -ServerAddress and -ServerId.'
+    }
+    $client = Get-SelectedClient
+    if ($null -eq $client) { throw 'client_not_running' }
+    $result = Invoke-ClientCommand $client.Id 'connectLan'
+    if (-not $result.success) { throw $result.error }
+    $result | ConvertTo-Json -Depth 8
     return
 }
 

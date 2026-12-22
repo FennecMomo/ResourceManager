@@ -7,3 +7,5 @@ Uses fresh data below `dist/server-checks`, two ephemeral loopback servers, and 
 0.6.2 adds publication target selection, synchronized resource trees/counts, selection/details at two window sizes, server update discovery, and persistence of offline publisher catalogs.
 
 新增后台上传完成、服务器存储详情、服务器收藏身份/模式、持久任务进度、权限编辑器与独立版本显示检查，全程不显示窗口。
+
+1.6.3 增加模拟局域网发现和公网连接检查，核对非默认端口、连接对话框地址、请求协议与身份不匹配处理。测试不连接真实的办公室服务器。

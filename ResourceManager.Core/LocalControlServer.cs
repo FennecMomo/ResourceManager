@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 
 namespace ResourceManager.Core;
 
-public sealed record LocalControlRequest(int Protocol, string Command, int ProcessId);
+public sealed record LocalControlRequest(int Protocol, string Command, int ProcessId,
+    string? ServerAddress = null, string? ServerId = null);
 public sealed record LocalControlResponse(bool Success, string? Error = null, object? Data = null)
 {
     [JsonIgnore] public Action? AfterResponse { get; init; }
@@ -55,9 +56,10 @@ public sealed class LocalControlServer : IDisposable, IAsyncDisposable
                         text.Append(buffer[0]);
                     }
                     var request = JsonSerializer.Deserialize<LocalControlRequest>(text.ToString(), Json);
+                    if (request?.Command == "connectLan") deadline.CancelAfter(TimeSpan.FromSeconds(20));
                     response = request is null || request.Protocol != 1 || request.ProcessId != Environment.ProcessId
                         ? new(false, "invalid_protocol_or_process")
-                        : request.Command is not ("status" or "shutdown")
+                        : request.Command is not ("status" or "shutdown" or "connectLan")
                             ? new(false, "unsupported_command")
                             : await handler(request, deadline.Token).ConfigureAwait(false);
                 }

@@ -18,12 +18,23 @@ public static class WorkspaceProtocol
 {
     public const string Protocol = "workspace-v1";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    // Discovery uses IPv4. Never resolve a hostname to decide whether to allow plaintext.
+    public static bool CanUseHttp(Uri address)
+    {
+        if (!address.IsAbsoluteUri || address.Scheme != Uri.UriSchemeHttp) return false;
+        if (address.IsLoopback) return true;
+        if (address.HostNameType != UriHostNameType.IPv4) return false;
+        var bytes = IPAddress.Parse(address.Host).GetAddressBytes();
+        return bytes is [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
+    }
+
     public static string NormalizeAddress(string address)
     {
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.UserInfo) ||
             !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) || uri.AbsolutePath != "/" ||
-            uri.Scheme != "https" && !(uri.Scheme == "http" && uri.IsLoopback))
-            throw new ArgumentException("请输入服务器的 HTTPS 根地址，例如 https://files.example.com；本机测试可用 http://127.0.0.1:端口。");
+            uri.Port <= 0 || uri.Scheme != Uri.UriSchemeHttps && !CanUseHttp(uri))
+            throw new ArgumentException("请输入服务器根地址。局域网可用 http://内网IP:端口，公网请使用 https://域名。");
         return uri.GetLeftPart(UriPartial.Authority);
     }
     public static byte[] RegistrationBytes(string serverId, WorkspaceRegistration request) =>
@@ -43,8 +54,17 @@ public sealed class WorkspaceException(string message, HttpStatusCode code) : Ex
 
 public sealed partial class WorkspaceClient(NodeStore store, string version) : IDisposable
 {
-    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(35), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
-    private readonly HttpClient resourceHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(6), MaxResponseContentBufferSize = 16 * 1024 * 1024 };
+    // Keep LAN requests on the same direct path used during discovery. HTTPS keeps the system proxy.
+    private sealed class WorkspaceProxy(IWebProxy upstream) : IWebProxy
+    {
+        public ICredentials? Credentials { get; set; } = upstream.Credentials;
+        public bool IsBypassed(Uri host) => WorkspaceProtocol.CanUseHttp(host) || upstream.IsBypassed(host);
+        public Uri? GetProxy(Uri destination) => WorkspaceProtocol.CanUseHttp(destination) ? destination : upstream.GetProxy(destination);
+    }
+    private static HttpClientHandler CreateHandler() => new()
+        { AllowAutoRedirect = false, Proxy = new WorkspaceProxy(HttpClient.DefaultProxy) };
+    private readonly HttpClient http = new(CreateHandler()) { Timeout = TimeSpan.FromSeconds(35), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
+    private readonly HttpClient resourceHttp = new(CreateHandler()) { Timeout = TimeSpan.FromMinutes(6), MaxResponseContentBufferSize = 16 * 1024 * 1024 };
     private static Uri Route(string address, string route) => new(WorkspaceProtocol.NormalizeAddress(address) + "/api/v1/workspace/" + route);
 
     public async Task<WorkspaceCapabilities> InspectAsync(string address, CancellationToken token = default)

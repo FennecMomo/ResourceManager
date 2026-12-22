@@ -44,7 +44,13 @@ Windows 客户端统一安装至 `%LOCALAPPDATA%\Programs\ResourceManager\Resour
 {"protocol":1,"command":"status","processId":12345}
 ```
 
-只接受 `status`、`shutdown`。版本和目标 PID 必须匹配；请求最多 4096 字符，连接读取和应答有 5 秒期限。没有激活窗口、任意执行脚本或任意文件读写命令。
+接受 `status`、`shutdown` 和 `connectLan`。版本和目标 PID 必须匹配，请求最多 4096 字符。请求读取和普通应答有 5 秒期限，局域网连接应答最长 20 秒。没有激活窗口、任意执行脚本或任意文件读写命令。
+
+1.6.3 起可明确指定要添加的局域网服务。命令会重新发现目标，要求 IP、业务端口、服务器 ID 同时匹配，再调用与界面相同的登记流程。成功后保存并启动该连接，不替换其他已保存的服务器。已添加的服务器请使用客户端的“重新连接”。
+
+```powershell
+./tools/client-control.ps1 -Action ConnectLan -ClientProcessId 12345 -ServerAddress 'http://192.168.1.23:37644' -ServerId '11111111222233334444555555555555'
+```
 
 响应字段：`success`、`error`、`data`。状态包括实际 EXE、版本、数据目录、共享服务状态、窗口是否可见、当前页面、未保存设置、私发副本准备状态、活动下载数、公开资源数及设备数。它不返回聊天正文、文件内容、令牌或密钥。
 

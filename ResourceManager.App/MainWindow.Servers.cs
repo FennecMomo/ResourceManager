@@ -204,14 +204,18 @@ public partial class MainWindow
         automaticJoin?.Cancel();
         var dialog = new ServerAddressDialog(row?.Binding, async (name, address) =>
         {
+            if (candidate != null)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                await AddDiscoveredServerAsync(candidate, name, address, false, deadline.Token);
+                return;
+            }
             ServerBinding binding;
             if (row is not null && address == row.Binding.Address) binding = row.Binding with { Name = name };
             else
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 var info = await workspaceClient!.InspectAsync(address, timeout.Token);
-                if (candidate != null && (candidate.Binding.ServerId != info.ServerId || candidate.Binding.PublicKey != info.PublicKey))
-                    throw new InvalidOperationException("地址与发现的服务器身份不一致，请刷新后重试。");
                 if (row is not null && (row.Binding.ServerId != info.ServerId || row.Binding.PublicKey != info.PublicKey)) throw new InvalidOperationException("新地址不是原服务器，不能覆盖原绑定；请另行添加。");
                 binding = new(row?.Binding.Id ?? Guid.NewGuid().ToString("N"), name, address, info.ServerId, info.PublicKey, "待连接", null, row?.Binding.Cached);
             }
@@ -287,8 +291,8 @@ public partial class MainWindow
                 {
                     var endpoint = new Uri(Address);
                     if (endpoint.IsLoopback) return "本机服务，可连接。";
-                    return endpoint.Scheme == Uri.UriSchemeHttps ? "已找到可用的 HTTPS 入口。" :
-                        "已发现局域网服务，请在连接时填写该服务器的 HTTPS 地址。";
+                    return WorkspaceProtocol.CanUseHttp(endpoint) ? "已发现局域网服务，可使用当前 IP 和端口直接连接。" :
+                        "已找到可用的 HTTPS 入口。";
                 }
                 if (Binding.Error != null) return Binding.Error;
                 if (Status == "未连接") return "自动连接已关闭，可手动连接。";
@@ -370,12 +374,10 @@ internal sealed class ServerAddressDialog : Window
         var panel = new StackPanel { Margin = new Thickness(24) };
         panel.Children.Add(new TextBlock { Text = "服务器名称" }); var name = new TextBox { Text = binding?.Name ?? candidate?.Name ?? "我的服务器", MaxLength = 80, Margin = new Thickness(0, 6, 0, 14) }; panel.Children.Add(name);
         var endpoint = candidate == null ? null : new Uri(candidate.Address);
-        var suggested = endpoint?.IsLoopback == true || endpoint?.Scheme == Uri.UriSchemeHttps
-            ? candidate!.Address : "https://" + endpoint?.Host;
-        panel.Children.Add(new TextBlock { Text = endpoint?.IsLoopback == true ? "本机连接地址" : "服务器 HTTPS 地址" });
-        var address = new TextBox { Text = binding?.Address ?? suggested, Margin = new Thickness(0, 6, 0, 14) };
+        panel.Children.Add(new TextBlock { Text = endpoint?.IsLoopback == true ? "本机连接地址" : "服务器地址" });
+        var address = new TextBox { Text = binding?.Address ?? candidate?.Address ?? "", Margin = new Thickness(0, 6, 0, 14) };
         panel.Children.Add(address);
-        panel.Children.Add(new TextBlock { Text = "输入地址后直接加入，无需邀请码或账号。", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = "可信局域网可用 http://内网IP:端口，公网请使用 HTTPS 地址。", TextWrapping = TextWrapping.Wrap });
         var error = new TextBlock { Foreground = System.Windows.Media.Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 10) }; panel.Children.Add(error);
         var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
         var cancel = new Button { Content = "取消", IsCancel = true, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0) };
@@ -389,7 +391,20 @@ internal sealed class ServerAddressDialog : Window
                 var normalized = WorkspaceProtocol.NormalizeAddress(address.Text); saving = true; confirm.IsEnabled = cancel.IsEnabled = false; error.Text = "正在核对服务器…";
                 await save(name.Text.Trim(), normalized); saving = false; DialogResult = true;
             }
-            catch (Exception ex) { error.Text = ex is OperationCanceledException ? "服务器响应超时，请核对地址。" : ex.Message; }
+            catch (Exception ex)
+            {
+                error.Text = ex switch
+                {
+                    OperationCanceledException => "连接超时，请检查服务器地址、端口和网络。",
+                    System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.SecureConnectionError }
+                        => "HTTPS 握手失败，请检查服务器协议和证书。",
+                    System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.NameResolutionError }
+                        => "无法解析服务器名称，请检查域名。",
+                    System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.ConnectionError }
+                        => "连接失败，请检查服务器是否运行，以及端口是否可访问。",
+                    _ => ex.Message
+                };
+            }
             finally { saving = false; confirm.IsEnabled = cancel.IsEnabled = true; }
         };
         buttons.Children.Add(cancel); buttons.Children.Add(confirm); panel.Children.Add(buttons); Content = panel;

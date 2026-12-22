@@ -219,12 +219,27 @@ internal static class Program
                     verified[0].Address == row.Address, "workspace discovery checks identity and reads actual capabilities on loopback");
                 var remote = ad with { Address = "192.0.2.15", ApiPort = 37644, Name = "Server test" };
                 var publicInfo = (await client.InspectAsync(one.Address)) with { Name = remote.Name };
-                using var tls = new HttpClient(new DiscoveryResponse(publicInfo, publicInfo));
+                var lan = remote with { Address = "192.168.3.120", ApiPort = 41234 };
+                var directHandler = new DiscoveryResponse(publicInfo, publicInfo);
+                using var directHttp = new HttpClient(directHandler);
+                var direct = await MainWindow.ProbeServerAsync(directHttp, lan, false, default);
+                Require(direct?.Address == "http://192.168.3.120:41234" && directHandler.Requests.SequenceEqual(
+                    ["http://192.168.3.120:41234/api/v1/workspace/capabilities"]),
+                    "LAN discovery uses the sender IP and advertised port without a second HTTPS probe");
+                var dialog = new ServerAddressDialog(null, (_, _) => Task.CompletedTask, direct);
+                Require(((StackPanel)dialog.Content).Children.OfType<TextBox>().Last().Text == direct!.Address &&
+                    !dialog.IsVisible, "manual connection keeps the complete address from discovery");
+                dialog.Close();
+                var publicHandler = new DiscoveryResponse(publicInfo, publicInfo);
+                using var tls = new HttpClient(publicHandler);
                 var secure = await MainWindow.ProbeServerAsync(tls, remote, false, default);
-                Require(secure?.Address == "https://192.0.2.15", "matching HTTPS endpoint selected for LAN enrollment");
-                using var changed = new HttpClient(new DiscoveryResponse(publicInfo, publicInfo with { PublicKey = "different" }));
-                var unverified = await MainWindow.ProbeServerAsync(changed, remote, false, default);
-                Require(unverified?.Address == "http://192.0.2.15:37644", "different HTTPS key leaves discovery metadata for manual inspection only");
+                Require(secure?.Address == "https://192.0.2.15" && publicHandler.Requests.All(s => s.StartsWith("https://")),
+                    "public addresses use only HTTPS during discovery and enrollment");
+                var wrongId = remote with { ServerId = Guid.NewGuid().ToString("N") };
+                Require(await MainWindow.ProbeServerAsync(tls, wrongId, false, default) == null &&
+                    await MainWindow.ProbeServerAsync(directHttp, lan with { ServerId = wrongId.ServerId }, false, default) == null,
+                    "neither LAN nor HTTPS can claim a different server ID");
+                var unverified = MainWindow.ServerTabRow.Candidate(publicInfo, "http://192.0.2.15:37644");
                 var candidate = MainWindow.ServerTabRow.Candidate(new WorkspaceCapabilities(WorkspaceProtocol.Protocol,
                     Guid.NewGuid().ToString("N"), "发现的服务器", "0.6.1", "example", ["library-v1"]), "http://192.168.1.90:37644");
                 typeof(MainWindow).GetField("discoveredServers", Private)!.SetValue(window, new[] { candidate, candidate, verified[0] });
@@ -336,7 +351,7 @@ internal static class Program
                 Require(window.Servers.Count == 0 && store.GetServerBindings().Count == 0, "disabled automatic selection skips LAN enrollment");
                 SetAutomaticConnection(true);
                 var mismatch = MainWindow.ServerTabRow.Candidate((await client.InspectAsync(one.Address)) with { PublicKey = "changed" }, one.Address);
-                await window.TryAutoConnectAsync([unverified!, mismatch], default);
+                await window.TryAutoConnectAsync([unverified, mismatch], default);
                 Require(window.Servers.Count == 0 && store.GetServerBindings().Count == 0, "failed identity verification never saves a server");
                 using var canceled = new CancellationTokenSource();
                 canceled.Cancel();
@@ -364,10 +379,12 @@ internal static class Program
     private static void Require(bool value, string message) { if (!value) throw new Exception(message); checks++; Console.WriteLine("PASS " + message); }
     private sealed class DiscoveryResponse(WorkspaceCapabilities plain, WorkspaceCapabilities secure) : HttpMessageHandler
     {
+        internal List<string> Requests { get; } = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != "/api/v1/workspace/capabilities")
                 throw new InvalidOperationException("Discovery must only read public capabilities");
+            Requests.Add(request.RequestUri.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage
             {
                 Content = JsonContent.Create(request.RequestUri.Scheme == Uri.UriSchemeHttps ? secure : plain)

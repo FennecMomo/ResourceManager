@@ -133,47 +133,57 @@ public partial class MainWindow
                 if (!CanChooseServerAutomatically || pending.IsCancellationRequested) return;
                 if (!candidate.Discovered) continue;
                 var endpoint = new Uri(candidate.Address);
-                // An HTTP discovery response identifies a candidate, never a remote login transport.
-                if (!endpoint.IsLoopback && endpoint.Scheme != Uri.UriSchemeHttps) continue;
-                var binding = candidate.Binding with { Id = Guid.NewGuid().ToString("N"), Status = "待连接" };
-                WorkspaceSession session;
+                if (endpoint.Scheme != Uri.UriSchemeHttps && !WorkspaceProtocol.CanUseHttp(endpoint)) continue;
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
                 attempt.CancelAfter(TimeSpan.FromSeconds(5));
                 try
                 {
-                    // JoinAsync checks the identity and signed session before any binding is persisted.
-                    session = await workspaceClient!.JoinAsync(binding, attempt.Token);
+                    await AddDiscoveredServerAsync(candidate, candidate.Name, candidate.Address, true, attempt.Token);
+                    return;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or WorkspaceException
                     or System.IO.InvalidDataException or System.Text.Json.JsonException or System.IO.IOException)
                 {
                     if (!pending.IsCancellationRequested) AppLog.Write($"无法自动连接服务器 {candidate.Address}", ex);
-                    continue;
-                }
-
-                var accepted = false;
-                try
-                {
-                    // A user may have saved a different server, disabled auto-connect, or started editing meanwhile.
-                    if (!CanChooseServerAutomatically || pending.IsCancellationRequested) return;
-                    var row = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId) { Session = session };
-                    store.SaveServerBinding(binding);
-                    Servers.Add(row);
-                    StartServer(row);
-                    accepted = true;
-                    return;
-                }
-                finally
-                {
-                    if (!accepted)
-                    {
-                        using var leave = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                        try { await workspaceClient!.LeaveAsync(binding, session, leave.Token); } catch { }
-                    }
                 }
             }
         }
         finally { automaticJoin = null; }
+    }
+
+    private async Task<ServerTabRow> AddDiscoveredServerAsync(ServerTabRow candidate, string name, string address,
+        bool automatic, CancellationToken token)
+    {
+        var binding = candidate.Binding with
+        {
+            Id = Guid.NewGuid().ToString("N"), Name = name, Address = WorkspaceProtocol.NormalizeAddress(address), Status = "待连接"
+        };
+        if (Servers.Any(s => s.Binding.ServerId == binding.ServerId || s.Address == binding.Address))
+            throw new ArgumentException("这台服务器已经添加。");
+
+        // JoinAsync checks the discovery ID, public key and signed session before saving anything.
+        var session = await workspaceClient!.JoinAsync(binding, token);
+        var accepted = false;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (exiting || automatic && !CanChooseServerAutomatically) throw new OperationCanceledException();
+            var row = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId) { Session = session };
+            store.SaveServerBinding(binding);
+            Servers.Add(row);
+            if (!automatic) ServerList.SelectedItem = row;
+            StartServer(row);
+            accepted = true;
+            return row;
+        }
+        finally
+        {
+            if (!accepted)
+            {
+                using var leave = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try { await workspaceClient!.LeaveAsync(binding, session, leave.Token); } catch { }
+            }
+        }
     }
 
     internal static async Task<ServerTabRow[]> ProbeServersAsync(IEnumerable<FeedbackServerAdvertisement> advertisements, CancellationToken token = default)
@@ -199,7 +209,8 @@ public partial class MainWindow
     internal static async Task<ServerTabRow?> ProbeServerAsync(HttpClient http, FeedbackServerAdvertisement ad,
         bool local, CancellationToken token)
     {
-        if (!IPAddress.TryParse(ad.Address, out var sender) || sender.AddressFamily != AddressFamily.InterNetwork)
+        if (!IPAddress.TryParse(ad.Address, out var sender) || sender.AddressFamily != AddressFamily.InterNetwork ||
+            ad.ApiPort is < 1 or > 65535)
             return null;
 
         async Task<WorkspaceCapabilities?> ReadCapabilities(string address)
@@ -217,25 +228,28 @@ public partial class MainWindow
             { return null; }
         }
 
-        // Only inspect public metadata until a verified HTTPS endpoint or loopback has been selected.
-        var api = local || IPAddress.IsLoopback(sender) ? $"http://127.0.0.1:{ad.ApiPort}" : ad.BaseUrl.TrimEnd('/');
-        var info = await ReadCapabilities(api);
-        if (local || IPAddress.IsLoopback(sender))
-            return info == null ? null : ServerTabRow.Candidate(info, api);
+        // Use the UDP packet's source address, not a name supplied by the advertiser.
+        var loopback = local || IPAddress.IsLoopback(sender);
+        var api = $"http://{(loopback ? IPAddress.Loopback : sender)}:{ad.ApiPort}";
+        if (WorkspaceProtocol.CanUseHttp(new Uri(api)))
+        {
+            var info = await ReadCapabilities(api);
+            if (info != null) return ServerTabRow.Candidate(info, api);
+            if (loopback) return null;
+        }
 
         async Task<ServerTabRow?> CheckHttps(string address)
         {
             var secure = await ReadCapabilities(address);
-            return secure != null && (info == null || secure.PublicKey == info.PublicKey)
-                ? ServerTabRow.Candidate(secure, address) : null;
+            return secure != null ? ServerTabRow.Candidate(secure, address) : null;
         }
 
         if (await CheckHttps($"https://{sender}") is { } proxy) return proxy;
-        if (info == null && ad.ApiPort != 443 && await CheckHttps($"https://{sender}:{ad.ApiPort}") is { } direct)
+        if (ad.ApiPort != 443 && await CheckHttps($"https://{sender}:{ad.ApiPort}") is { } direct)
             return direct;
 
         // An advertised DNS name is only a hint. Never use a hostname that points off the sender's address.
-        var host = info?.Name ?? ad.Name;
+        var host = ad.Name;
         if (host is { Length: > 0 and <= 253 } && Uri.CheckHostName(host) == UriHostNameType.Dns)
         {
             using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -248,6 +262,6 @@ public partial class MainWindow
             }
             catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) { }
         }
-        return info == null ? null : ServerTabRow.Candidate(info, api);
+        return null;
     }
 }

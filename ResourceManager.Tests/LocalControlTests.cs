@@ -8,6 +8,22 @@ namespace ResourceManager.Tests;
 public sealed class LocalControlTests
 {
     [Fact]
+    public async Task ConnectLanPassesTheRequestedAddressAndServerIdentity()
+    {
+        var name = "ResourceManager.Tests." + Guid.NewGuid().ToString("N");
+        var expected = new LocalControlRequest(1, "connectLan", Environment.ProcessId,
+            "http://192.168.1.23:42345", Guid.NewGuid().ToString("N"));
+        LocalControlRequest? received = null;
+        await using var server = new LocalControlServer((request, _) =>
+        {
+            received = request;
+            return Task.FromResult(new LocalControlResponse(true));
+        }, name);
+        Assert.True((await Send(name, expected)).GetProperty("success").GetBoolean());
+        Assert.Equal(expected, received);
+    }
+
+    [Fact]
     public async Task StatusAndShutdownAcknowledgeWithoutActivation_AndValidateTarget()
     {
         var name = "ResourceManager.Tests." + Guid.NewGuid().ToString("N");

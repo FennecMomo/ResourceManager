@@ -11,10 +11,36 @@ public sealed class WorkspaceTests
 {
     [Theory]
     [InlineData("http://example.com")]
+    [InlineData("http://intranet.local:37644")]
+    [InlineData("http://192.168.3.120.example.com:37644")]
+    [InlineData("http://172.15.255.255:37644")]
+    [InlineData("http://172.32.0.0:37644")]
+    [InlineData("http://192.169.1.1:37644")]
+    [InlineData("http://203.0.113.42:37644")]
+    [InlineData("http://192.168.3.120:0")]
+    [InlineData("http://192.168.3.120:37644/admin/")]
+    [InlineData("http://192.168.3.120:37644?query=1")]
+    [InlineData("http://user@192.168.3.120:37644")]
+    [InlineData("http://[2001:db8::1]:37644")]
     [InlineData("https://user:secret@example.com")]
     [InlineData("https://example.com/admin")]
     [InlineData("https://example.com/?token=secret")]
     public void PublicAddressRequiresHttpsAndDoesNotAcceptCredentialsOrPaths(string address) => Assert.Throws<ArgumentException>(() => WorkspaceProtocol.NormalizeAddress(address));
+
+    [Theory]
+    [InlineData("http://10.1.2.3:43500")]
+    [InlineData("http://172.16.0.1:8000")]
+    [InlineData("http://172.31.255.254:37644")]
+    [InlineData("http://192.168.3.120:37644")]
+    [InlineData("http://127.0.0.1:37644")]
+    [InlineData("http://[::1]:37644")]
+    [InlineData("https://192.168.3.120:9443")]
+    [InlineData("https://files.example.com:8443")]
+    public void ServerAddressPreservesTransportAndNonstandardPort(string address)
+    {
+        Assert.Equal(address, WorkspaceProtocol.NormalizeAddress(address + "/"));
+        Assert.Equal(address.StartsWith("http://"), WorkspaceProtocol.CanUseHttp(new Uri(address)));
+    }
 
     [Fact]
     public async Task MultipleServersPushPresenceAndKeepIdentityAndStateSeparate()
