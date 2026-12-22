@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO.Compression;
-using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -50,12 +49,7 @@ internal static class ServerUpdates
         async Task<IResult> Locked(HttpContext context, Func<Task<IResult>> action)
         {
             if (!enabled) return Results.BadRequest("请使用 Windows x64 安装版服务端。");
-            var request = context.Request;
-            var host = request.Host.Host.Trim('[', ']');
-            if (!(host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-                  IPAddress.TryParse(host, out var ip) && IPAddress.IsLoopback(ip)) ||
-                request.Headers["X-ResourceManager-Update"] != "1" ||
-                request.Headers.TryGetValue("Origin", out var origin) && origin != $"{request.Scheme}://{request.Host}")
+            if (!AdminAccess.Allows(context, options) || context.Request.Headers["X-ResourceManager-Update"] != "1")
                 return Results.StatusCode(403);
             if (!await mutex.WaitAsync(0)) return Results.Conflict("正在处理其他更新请求。");
             try

@@ -8,6 +8,6 @@ WORKDIR /app
 COPY --from=build /app/publish .
 RUN mkdir -p /var/lib/resourcemanager && chown -R $APP_UID:$APP_UID /var/lib/resourcemanager
 USER $APP_UID
-ENV RM_DATA_DIR=/var/lib/resourcemanager RM_API_ADDRESS=0.0.0.0 RM_DISCOVERY_ENABLED=false
+ENV RM_DATA_DIR=/var/lib/resourcemanager RM_API_ADDRESS=0.0.0.0 RM_DISCOVERY_ENABLED=false RM_ADMIN_LAN=false
 EXPOSE 37644
 ENTRYPOINT ["dotnet", "ResourceManager.Server.dll"]

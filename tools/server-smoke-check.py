@@ -42,7 +42,8 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
     for command in ['check-config', 'doctor', 'migrate', 'migrate']:
         result = subprocess.run([exe, command, *args], capture_output=True, text=True, env=env, creationflags=flags)
         assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)['code'] == 'OK'
+        info = json.loads(result.stdout)
+        assert info['code'] == 'OK' and info['AdminLan'] is False
     invalid = subprocess.run([exe, 'check-config', '--api-port', 'nope'], capture_output=True, text=True, env=env, creationflags=flags)
     assert invalid.returncode == 2 and json.loads(invalid.stderr)['code'] == 'CONFIG_INVALID'
     with open(Path(directory) / 'stdout.log', 'w') as log:
@@ -64,13 +65,17 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
             assert capabilities['version'] == version and capabilities['protocol'] == 'workspace-v1'
             assert {'library-v1', 'notices-v1'} <= set(capabilities['features'])
             assert 'library-edit-v1' in capabilities['features']
+            state = json.loads(request(management + '/admin/api/state')[1])['server']
+            assert state['adminPort'] == admin and state['adminLan'] is False
+            assert request(management + '/api/v1/workspace/capabilities')[0] == 404
             assert b'notices.html' in request(management + '/admin/')[1]
             assert b'id="meters"' in request(management + '/admin/')[1]
             assert b'id="edit"' in request(management + '/admin/notices.html')[1]
             assert b'?permanent=true' in request(management + '/admin/notices.js')[1]
             assert b'updates.html' in request(management + '/admin/')[1]
             assert b'updates.html' in request(management + '/admin/notices.html')[1]
-            for suffix in ('notices.html', 'notices.js', 'notices.css', 'api/notices',
+            for suffix in ('api/workspace/resources', 'api/workspace/audit', 'api/state',
+                           'notices.html', 'notices.js', 'notices.css', 'api/notices',
                            'updates.html', 'updates.js', 'updates.css', 'api/updates'):
                 assert request(management + '/admin/' + suffix)[0] == 200, suffix
                 assert request(base + '/admin/' + suffix)[0] == 403, suffix

@@ -23,7 +23,7 @@ if (args is ["apply-update"])
 }
 if (args.Contains("--help"))
 {
-    Console.WriteLine("ResourceManager.Server [check-config|doctor|migrate] [--config FILE] [--data-dir PATH] [--server-name NAME] [--api-address IP] [--api-port PORT] [--admin-port PORT] [--discovery-port PORT] [--discovery-enabled true|false] [--max-devices COUNT] [--upload-dir PATH] [--max-capacity-bytes BYTES] [--max-file-bytes BYTES]\nPrecedence: defaults < JSON < RM_* environment < command line. Exit codes: 0 success, 2 invalid configuration, 3 storage error. Run migrate only while service is stopped."); return;
+    Console.WriteLine("ResourceManager.Server [check-config|doctor|migrate] [--config FILE] [--data-dir PATH] [--server-name NAME] [--api-address IP] [--api-port PORT] [--admin-port PORT] [--admin-lan true|false] [--discovery-port PORT] [--discovery-enabled true|false] [--max-devices COUNT] [--upload-dir PATH] [--max-capacity-bytes BYTES] [--max-file-bytes BYTES]\nPrecedence: defaults < JSON < RM_* environment < command line. Exit codes: 0 success, 2 invalid configuration, 3 storage error. Run migrate only while service is stopped."); return;
 }
 ServerRuntimeOptions options;
 try { options = ServerConfiguration.Load(args, version); }
@@ -41,7 +41,8 @@ builder.Logging.AddJsonConsole();
 builder.WebHost.ConfigureKestrel(server =>
 {
     server.Listen(IPAddress.Parse(options.ApiAddress), options.ApiPort);
-    server.ListenLocalhost(options.AdminPort);
+    if (options.AdminLan) server.ListenAnyIP(options.AdminPort);
+    else server.ListenLocalhost(options.AdminPort);
     server.Limits.MaxRequestBodySize = 55L * 1024 * 1024;
 });
 builder.Services.Configure<FormOptions>(form => form.MultipartBodyLengthLimit = 55L * 1024 * 1024);
@@ -76,12 +77,17 @@ app.Use(async (context, next) =>
             return;
         }
     }
-    if (context.Request.Path.StartsWithSegments("/admin") &&
-        (context.Connection.LocalPort != options.AdminPort || context.Connection.RemoteIpAddress is null ||
-         !IPAddress.IsLoopback(context.Connection.RemoteIpAddress)))
+    var adminPort = context.Connection.LocalPort == options.AdminPort;
+    var adminPath = context.Request.Path.StartsWithSegments("/admin");
+    if ((adminPort || adminPath) && !AdminAccess.Allows(context, options))
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await context.Response.WriteAsync("管理页只允许从服务端本机访问。");
+        await context.Response.WriteAsync("请从允许的网络直接访问服务端管理端口。");
+        return;
+    }
+    if (adminPort && !adminPath && context.Request.Path != "/")
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
         return;
     }
     if (context.Request.Path.StartsWithSegments("/api/v1/workspace"))
@@ -187,7 +193,7 @@ app.MapPost("/api/v1/issues/{submissionId}/close", (string submissionId, HttpCon
 
 app.MapGet("/admin/api/state", (ServerStore store, GitHubSessionManager github) => Results.Ok(new
 {
-    server = new { store.ServerId, store.ServerName, options.Version, options.ApiPort, options.DiscoveryPort },
+    server = new { store.ServerId, store.ServerName, options.Version, options.ApiPort, options.DiscoveryPort, options.AdminPort, options.AdminLan },
     github = new { configured = github.IsConfigured, account = github.Account, owner = github.RepositoryOwner,
         repository = github.RepositoryName, lastSync = store.GetSetting("github_last_sync") }
 }));

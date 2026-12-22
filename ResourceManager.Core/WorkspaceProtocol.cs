@@ -24,10 +24,11 @@ public static class WorkspaceProtocol
     {
         if (!address.IsAbsoluteUri || address.Scheme != Uri.UriSchemeHttp) return false;
         if (address.IsLoopback) return true;
-        if (address.HostNameType != UriHostNameType.IPv4) return false;
-        var bytes = IPAddress.Parse(address.Host).GetAddressBytes();
-        return bytes is [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
+        return address.HostNameType == UriHostNameType.IPv4 && IsPrivateIPv4(IPAddress.Parse(address.Host));
     }
+
+    public static bool IsPrivateIPv4(IPAddress address) =>
+        address.GetAddressBytes() is [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
 
     public static string NormalizeAddress(string address)
     {

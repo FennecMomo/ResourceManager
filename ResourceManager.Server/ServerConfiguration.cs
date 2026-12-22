@@ -8,7 +8,7 @@ public static class ServerConfiguration
     public static ServerRuntimeOptions Load(string[] args, string version)
     {
         var cli = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var names = new[] { "config", "data-dir", "server-name", "api-port", "admin-port", "discovery-port", "api-address", "max-devices", "discovery-enabled", "upload-dir", "max-capacity-bytes", "max-file-bytes" };
+        var names = new[] { "config", "data-dir", "server-name", "api-port", "admin-port", "admin-lan", "discovery-port", "api-address", "max-devices", "discovery-enabled", "upload-dir", "max-capacity-bytes", "max-file-bytes" };
         for (var i = 0; i < args.Length; i++)
         {
             if (!args[i].StartsWith("--")) { if (i == 0 && args[i] is "check-config" or "doctor" or "migrate") continue; throw new ArgumentException("未知命令。"); }
@@ -32,10 +32,11 @@ public static class ServerConfiguration
         long Bytes(string key, long fallback) => long.TryParse(Value(key, fallback.ToString()), out var value) && value >= 0 ? value : throw new ArgumentException("容量配置无效：" + key);
         var data = Path.GetFullPath(Value("data-dir", OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ResourceManager.Server") : "/var/lib/resourcemanager"));
         var name = Value("server-name", Environment.MachineName).Trim(); if (name.Length is < 1 or > 80) throw new ArgumentException("服务器名称须为 1–80 个字符。");
-        var address = Value("api-address", "0.0.0.0"); if (!IPAddress.TryParse(address, out _)) throw new ArgumentException("api-address 须为监听 IP。");
+        var address = Value("api-address", "0.0.0.0"); if (!IPAddress.TryParse(address, out var apiIp)) throw new ArgumentException("api-address 须为监听 IP。");
+        if (!bool.TryParse(Value("admin-lan", AdminAccess.DefaultFor(apiIp).ToString()), out var adminLan)) throw new ArgumentException("admin-lan 须为 true 或 false。");
         if (!bool.TryParse(Value("discovery-enabled", "true"), out var discovery)) throw new ArgumentException("discovery-enabled 须为 true 或 false。");
         var result = new ServerRuntimeOptions(data, name, Number("api-port", ResourceManager.Core.FeedbackRules.DefaultApiPort), Number("discovery-port", ResourceManager.Core.FeedbackRules.DefaultDiscoveryPort), Number("admin-port", 37646), version,
-            address, Number("max-devices", 256, 1000), discovery, Path.GetFullPath(Value("upload-dir", Path.Combine(data, "uploads"))), Bytes("max-capacity-bytes", 0), Bytes("max-file-bytes", 0));
+            address, Number("max-devices", 256, 1000), discovery, Path.GetFullPath(Value("upload-dir", Path.Combine(data, "uploads"))), Bytes("max-capacity-bytes", 0), Bytes("max-file-bytes", 0), adminLan);
         if (result.ApiPort == result.AdminPort) throw new ArgumentException("API 与管理端口不能相同。");
         return result;
     }
@@ -53,7 +54,7 @@ public static class ServerConfiguration
                 }
             }
             if (command == "migrate") { var store = new ServerStore(options.DataDirectory, options.ServerName); using var hub = new WorkspaceHub(store, options); }
-            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, command, code = "OK", dataDirectory = options.DataDirectory, options.ApiPort, options.AdminPort, options.Version })); return 0;
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, command, code = "OK", dataDirectory = options.DataDirectory, options.ApiPort, options.AdminPort, options.AdminLan, options.Version })); return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         { Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, command, code = "STORAGE_ERROR", error = ex.GetType().Name })); return 3; }

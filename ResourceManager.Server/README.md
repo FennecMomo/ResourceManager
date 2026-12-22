@@ -1,4 +1,4 @@
-# ResourceManager.Server 0.7.0
+# ResourceManager.Server 0.7.1
 
 Windows x64 首次安装请完整解压可信来源的签名 ZIP，运行 `Install.cmd`。安装后服务在后台运行，登录时自动启动。打开 [管理页](http://127.0.0.1:37646/admin/) 管理反馈、定时提醒和服务端更新。资源库、设备和文件在资源管理器客户端查看。
 
@@ -18,9 +18,9 @@ Windows x64 首次安装请完整解压可信来源的签名 ZIP，运行 `Insta
 
 - TCP `37644`：客户端直接提交、查询和关闭反馈。
 - UDP `37645`：局域网自动发现。
-- TCP `127.0.0.1:37646`：本机管理页。
+- TCP `37646` 提供本机与局域网管理页。
 
-启动后在服务端本机访问 `http://127.0.0.1:37646/admin/`。管理页不设账号，也不会监听局域网地址；远程维护请先使用远程桌面或受保护的端口转发。
+在局域网电脑上打开 `http://服务器内网IP:37646/admin/`。在服务器本机也可访问 `http://127.0.0.1:37646/admin/`。能访问管理端口的内网设备无需登录，均可操作反馈、提醒、存储和服务端更新。用 `--admin-lan false` 可限制为仅本机访问。0.7.0 首次升级需在服务器本机的“服务端更新”页选择新版原始 ZIP。
 
 可用参数：
 
@@ -30,6 +30,7 @@ Windows x64 首次安装请完整解压可信来源的签名 ZIP，运行 `Insta
 --api-port PORT
 --discovery-port PORT
 --admin-port PORT
+--admin-lan true|false
 --version
 --help
 ```
@@ -51,7 +52,7 @@ $env:ResourceManager_GitHubClientId = "Iv1.xxxxxxxxxxxxxxxx"
 .\ResourceManager.Server.exe
 ```
 
-维护者在本机管理页使用自己的 GitHub 账号完成设备授权，再填写一个已经安装该 GitHub App 的仓库。服务端每五分钟同步一次，也可以手动刷新。
+维护者在管理页使用自己的 GitHub 账号完成设备授权，再填写一个已经安装该 GitHub App 的仓库。服务端每五分钟同步一次，也可以手动刷新。
 
 客户端可以在运行环境使用同一环境变量，正式发布也可以在构建时传入
 `-p:ResourceManagerGitHubClientId=...`；仓库发布工作流读取变量 `RESOURCE_MANAGER_GITHUB_CLIENT_ID`。
@@ -62,7 +63,7 @@ Client ID 是公开应用标识，不是写入密钥，也不会授予脱离用�
 首版按需求使用可信局域网 HTTP，不提供传输加密。任何能监听同一网络的人都可能看到反馈正文、附件或随机客户端标识，因此：
 
 - 不要把 API 端口映射到公网。
-- Windows 防火墙只允许专用网络访问 TCP `37644` 和 UDP `37645`。
+- Windows 防火墙只向可信内网开放 TCP `37644`、UDP `37645` 和管理端口 TCP `37646`。
 - 不要在不可信 Wi-Fi 上提交敏感资料。
 - 日志不会记录反馈正文或附件内容。
 

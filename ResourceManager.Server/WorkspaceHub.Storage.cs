@@ -246,7 +246,7 @@ public static partial class WorkspaceEndpoints
         app.MapGet("/admin/api/workspace/audit", (long? before, HttpContext c, WorkspaceHub h, ServerRuntimeOptions o) => Admin(c, o) ? Results.Ok(h.ReadAudit(before ?? long.MaxValue)) : Results.StatusCode(403));
         app.MapDelete("/admin/api/workspace/resources/{id}", (string id, HttpContext c, WorkspaceHub h, ServerRuntimeOptions o, CancellationToken t) => StorageResult(h, c, id, async () => Admin(c, o) ? Results.Ok(await h.DeleteStored("", "admin", id, true, t)) : Results.StatusCode(403)));
     }
-    private static bool Admin(HttpContext c, ServerRuntimeOptions o) => c.Connection.LocalPort == o.AdminPort && c.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip);
+    private static bool Admin(HttpContext c, ServerRuntimeOptions o) => AdminAccess.Allows(c, o);
     private static async Task<IResult> StorageResult(WorkspaceHub hub, HttpContext context, string id, Func<Task<IResult>> action)
     {
         try { return await action(); }
