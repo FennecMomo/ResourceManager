@@ -68,9 +68,16 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
             assert b'id="meters"' in request(management + '/admin/')[1]
             assert b'id="edit"' in request(management + '/admin/notices.html')[1]
             assert b'?permanent=true' in request(management + '/admin/notices.js')[1]
-            for suffix in ('notices.html', 'notices.js', 'notices.css', 'api/notices'):
+            assert b'updates.html' in request(management + '/admin/')[1]
+            assert b'updates.html' in request(management + '/admin/notices.html')[1]
+            for suffix in ('notices.html', 'notices.js', 'notices.css', 'api/notices',
+                           'updates.html', 'updates.js', 'updates.css', 'api/updates'):
                 assert request(management + '/admin/' + suffix)[0] == 200, suffix
                 assert request(base + '/admin/' + suffix)[0] == 403, suffix
+            updates = json.loads(request(management + '/admin/api/updates')[1])
+            assert updates['version'] == version and not updates['enabled']
+            assert request(management + '/admin/api/updates/prepare', b'{}')[0] == 400
+            assert request(base + '/admin/api/updates/prepare', b'{}')[0] == 403
             assert json.loads(request(management + '/admin/api/notices')[1])['tasks'] == []
             for route in ('library', 'notices'):
                 assert request(base + '/api/v1/workspace/' + route)[0] == 401

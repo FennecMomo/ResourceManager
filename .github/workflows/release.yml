@@ -104,20 +104,28 @@ jobs:
         run: dotnet publish ResourceManager.Server/ResourceManager.Server.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o dist/server-linux
       - name: 打包服务端
         shell: pwsh
+        env:
+          RM_SERVER_SIGNING_KEY: ${{ secrets.RM_SERVER_SIGNING_KEY }}
         run: |
-          Copy-Item ResourceManager.Server/README.md dist/server/README.md
           Copy-Item ResourceManager.Server/README.md dist/server-linux/README.md
-          Copy-Item docs/server-deployment.md dist/server/DEPLOYMENT.md
           Copy-Item docs/server-deployment.md dist/server-linux/DEPLOYMENT.md
-          Copy-Item deploy/server dist/server/deploy -Recurse
           Copy-Item deploy/server dist/server-linux/deploy -Recurse
-          Compress-Archive -Path dist/server/* -DestinationPath dist/ResourceManager.Server-win-x64.zip
+          if ($env:RM_SERVER_SIGNING_KEY) {
+            ./tools/package-windows-server.ps1 -PublishDirectory dist/server -OutputFile dist/ResourceManager.Server-win-x64.zip
+          } else {
+            Write-Warning '未配置服务端发布密钥，只生成用于手动部署的便携包。'
+            Copy-Item ResourceManager.Server/README.md dist/server/README.md
+            Copy-Item docs/server-deployment.md dist/server/DEPLOYMENT.md
+            Compress-Archive -Path dist/server/* -DestinationPath dist/ResourceManager.Server-portable-win-x64.zip
+          }
           tar -czf dist/ResourceManager.Server-linux-x64.tar.gz -C dist/server-linux .
       - name: 发布服务端 GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME dist/ResourceManager.Server-win-x64.zip dist/ResourceManager.Server-linux-x64.tar.gz --title "ResourceManager Server $env:GITHUB_REF_NAME" --notes-from-tag --verify-tag
+        run: |
+          $windows = if (Test-Path dist/ResourceManager.Server-win-x64.zip) { 'dist/ResourceManager.Server-win-x64.zip' } else { 'dist/ResourceManager.Server-portable-win-x64.zip' }
+          gh release create $env:GITHUB_REF_NAME $windows dist/ResourceManager.Server-linux-x64.tar.gz --latest=false --title "ResourceManager Server $env:GITHUB_REF_NAME" --notes-from-tag --verify-tag
 
   server-linux-check:
     if: startsWith(github.ref_name, 'server-v')

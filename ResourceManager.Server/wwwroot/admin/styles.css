@@ -127,7 +127,7 @@ button:focus-visible, a:focus-visible { outline:3px solid #6fa7fa; outline-offse
 @media(max-width:850px) {
   body { display:block }
   aside { position:static; height:auto; flex-direction:row; align-items:center; justify-content:space-between; padding:10px; flex-wrap:wrap; gap:10px }
-  nav { display:flex }
+  nav { display:flex; flex-wrap:wrap }
   nav a { min-height:38px; padding:0 12px; gap:8px }
   .server { display:none }
   .workspace { grid-template-columns:1fr; max-height:none }

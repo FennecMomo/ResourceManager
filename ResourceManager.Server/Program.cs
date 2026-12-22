@@ -10,6 +10,17 @@ using ResourceManager.Server;
 var version = Assembly.GetExecutingAssembly().GetName().Version is { } assemblyVersion
     ? $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}" : "0.0.1";
 if (args.Contains("--version")) { Console.WriteLine(version); return; }
+if (args is ["verify-install"])
+{
+    try { ServerPackage.VerifyDirectory(AppContext.BaseDirectory, false); }
+    catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 4; }
+    return;
+}
+if (args is ["apply-update"])
+{
+    Environment.ExitCode = await ServerUpdateWorker.RunAsync();
+    return;
+}
 if (args.Contains("--help"))
 {
     Console.WriteLine("ResourceManager.Server [check-config|doctor|migrate] [--config FILE] [--data-dir PATH] [--server-name NAME] [--api-address IP] [--api-port PORT] [--admin-port PORT] [--discovery-port PORT] [--discovery-enabled true|false] [--max-devices COUNT] [--upload-dir PATH] [--max-capacity-bytes BYTES] [--max-file-bytes BYTES]\nPrecedence: defaults < JSON < RM_* environment < command line. Exit codes: 0 success, 2 invalid configuration, 3 storage error. Run migrate only while service is stopped."); return;
@@ -50,9 +61,21 @@ builder.Services.AddHostedService(services => services.GetRequiredService<Worksp
 builder.Services.AddHostedService<GitHubSyncService>();
 
 var app = builder.Build();
+var updateGate = Environment.GetEnvironmentVariable("RM_UPDATE_GATE");
+Environment.SetEnvironmentVariable("RM_UPDATE_GATE", null);
 
 app.Use(async (context, next) =>
 {
+    if (updateGate is not null)
+    {
+        if (!File.Exists(updateGate)) updateGate = null;
+        else if (context.Request.Path.Value is not ("/health/ready" or "/admin/api/state"))
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            context.Response.Headers.RetryAfter = "2";
+            return;
+        }
+    }
     if (context.Request.Path.StartsWithSegments("/admin") &&
         (context.Connection.LocalPort != options.AdminPort || context.Connection.RemoteIpAddress is null ||
          !IPAddress.IsLoopback(context.Connection.RemoteIpAddress)))
@@ -231,6 +254,7 @@ app.MapPatch("/admin/api/github/issues/{number:int}/state", async (int number, G
     GitHubSessionManager github, CancellationToken token) =>
     await TryAsync(async () => Results.Ok(await github.SetStateAsync(number, payload.State, payload.StateReason, token))));
 
+app.MapServerUpdates(options, serverStore, args);
 app.MapWorkspace();
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Code={Code} Version={Version}", "SERVER_READY", options.Version));
 try { app.Run(); }

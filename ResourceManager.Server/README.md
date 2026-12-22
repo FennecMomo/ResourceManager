@@ -1,10 +1,12 @@
-# ResourceManager.Server 0.6.1
+# ResourceManager.Server 0.7.0
 
-0.6.1 更新管理页面，支持编辑、停止、启用和删除定时提醒。0.6.0 支持资源封面、简介及在线授权。使用 Windows 1.6.0 或更高版本。升级前停服，备份数据、配置和外置上传目录。操作见 DEPLOYMENT.md。
+Windows x64 首次安装请完整解压可信来源的签名 ZIP，运行 `Install.cmd`。安装后服务在后台运行，登录时自动启动。打开 [管理页](http://127.0.0.1:37646/admin/) 管理反馈、定时提醒和服务端更新。资源库、设备和文件在资源管理器客户端查看。
+
+以后进入“服务端更新”，点击“检查更新”或选择新版本的原始 ZIP，校验通过后点“更新并重启”。更新会短暂断开连接。便携版和 0.6.1 及更早版本需要先手动迁移，切换前备份完整数据和配置。请阅读包内 `DEPLOYMENT.md`。
 
 独立的局域网反馈与公网工作空间服务端。保持 `feedback-v1` 兼容，`workspace-v1` 支持自动设备登记、在线名单、资源目录与分片中继；能力 `published-resources-v1` 对应客户端 0.6.2 起的本机发布，`stored-resources-v1` 对应客户端 0.6.4 的持久上传。客户端与服务端独立版本。
 
-公网和 Linux 部署请参阅源码仓库的 [服务器部署说明](https://github.com/FennecMomo/ResourceManager/blob/codex/git-collaboration/docs/server-deployment.md)；发布包附带 `DEPLOYMENT.md` 说明及 `deploy/` 模板。公网仅通过 HTTPS 反向代理暴露 `/api/v1/workspace/*`，下文原有反馈接口仍按可信局域网使用。
+公网和 Linux 部署请参阅源码仓库的 [服务器部署说明](https://github.com/FennecMomo/ResourceManager/blob/codex/git-collaboration/docs/server-deployment.md)。Linux 包附带 `deploy/` 模板。公网仅通过 HTTPS 反向代理暴露 `/api/v1/workspace/*`，下文原有反馈接口仍按可信局域网使用。
 
 ## 启动
 
@@ -67,4 +69,4 @@ Client ID 是公开应用标识，不是写入密钥，也不会授予脱离用�
 附件使用白名单、数量和大小限制，服务端只保存并下载，不执行或解压附件。用户关闭反馈时只把状态标记为 `UserClosed`，不会物理删除后端记录。
 客户端每分钟最多提交一条反馈，服务端全局每小时最多接收一百条。客户端随机标识不是授权凭据，只用于区分各自的状态查询和关闭操作；同一局域网内任何人都可以创建新反馈。
 
-0.3.0 增加持久上传与离线下载、权限/删除、审计管理 API。包内 `DEPLOYMENT.md` 提供完整操作说明，`deploy` 包含安装、备份恢复及注销服务脚本。上传不设配额或资源大小上限；独立反馈附件限制保持原规则。
+0.3.0 增加持久上传与离线下载、权限/删除、审计管理 API。包内 `DEPLOYMENT.md` 提供完整操作说明。默认不设上传配额或资源大小上限，反馈附件仍有独立限制。

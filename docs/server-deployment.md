@@ -1,4 +1,4 @@
-# 公网服务器连接与部署（客户端 1.6.2 / 服务端 0.6.1）
+# 公网服务器连接与部署（客户端 1.6.2 / 服务端 0.7.0）
 
 客户端在“服务器 → 添加服务器”填名称和 HTTPS 根地址即可加入，无需邀请码、账号或人工审批。首次加入自动登记固定设备 ID 和公钥，后续登记必须证明持有同一私钥。服务器签发短期会话令牌；设备私钥随本机数据保留，令牌仅留在内存，重启重新登记。绑定保存服务器 ID、公钥、地址、显示名称、连接状态和最近名单，不与局域网设备地址簿混用。
 
@@ -84,13 +84,44 @@ docker compose -f deploy/server/compose.yml logs --tail=100 server
 
 ## Windows 服务端
 
-解压 Windows 服务端包，用配置文件或 CLI 启动：
+### 首次安装和旧版迁移
+
+在 Windows x64 上完整解压可信的签名包，运行 `Install.cmd`。安装器验证包内文件，按当前用户安装，创建登录启动快捷方式，并在后台启动。默认业务端口 TCP 37644、局域网发现 UDP 37645，管理页为 [http://127.0.0.1:37646/admin/](http://127.0.0.1:37646/admin/)。管理接口仅在服务端本机开放。
+
+- 程序在 `%LOCALAPPDATA%\Programs\ResourceManager.Server\current`。不要把数据和上传目录放入此处。
+- 数据在 `%LOCALAPPDATA%\ResourceManager.Server`。其中 `startup\server.json` 为配置文件，`startup\start-server.ps1` 为固定启动入口。重复运行启动脚本不会重复启动同一安装。
+- 可在已解压的目录执行 `.\Install-Server.ps1 -InstallRoot 'D:\Apps\RMServer' -DataDirectory 'D:\Data\RMServer'`。已配置登录任务时加 `-NoStartup`，只安装不启动时加 `-NoStart`。使用 Windows PowerShell 5.1 或新版 PowerShell。
+- 旧版第一次迁移前，先停用旧自启、停止旧进程，备份原数据、外置上传目录和配置。保留原数据目录和上传路径，配置放在数据目录下的 `startup\server.json`，其中 `data-dir` 应与安装参数一致。旧启动脚本另存后移出此目录，安装器不会覆盖已有脚本或已安装的 `current`。使用旧登录任务时让它指向新启动脚本。多个独立实例需要先核对两套服务器的身份与数据，安装器不会合并数据库。
+
+### 服务端更新
+
+打开[服务端更新](http://127.0.0.1:37646/admin/updates.html)。打开页面先查更新目录，点“检查更新”再查询 GitHub 最近 100 条发布记录中的 `server-vX.Y.Z` 正式版。选中更高版本包后校验，也可直接选择原始 ZIP。确认“更新并重启”后才会停止服务。请先等上传和下载完成。
+
+- 目录包括 `%LOCALAPPDATA%\Programs\ResourceManager` 和数据目录下的 `updates\inbox`。可为服务进程设置环境变量 `RM_SERVER_UPDATE_DIRECTORY` 指向额外的绝对路径或局域网共享目录。放入原始 `ResourceManager.Server-版本-win-x64.zip` 后点“检查更新”。资源管理器中别人的发布也可先下载到本机再选择 ZIP。
+- 安装包最大 256 MiB。程序验证发布签名、平台、版本、文件清单、长度及 SHA-256，并核对 EXE 版本。在线包还要匹配 GitHub 发布地址、大小和摘要。签名无效、同版本和降级包都会被拒绝。
+- 服务端等待旧进程退出，再备份配置和两份 SQLite 数据库，切换程序和管理页。验证期间暂停业务请求，检查 API、管理端口、服务器 ID 和版本。失败时恢复原程序和数据库并重新启动。上传文件与附件留在原目录，更新不重写它们。
+- 结果见管理页，或安装目录的 `updates\status.json`。最近一次成功更新前的程序在 `updates\<编号>\previous`，数据库和配置在同级 `snapshot`。异常断电或自动恢复失败时先停服，备份当前数据和更新现场，核对版本后成套恢复。更新快照不包含上传文件和附件，请保留常规备份。
+
+### 构建签名包
+
+用 PowerShell 7.2 以上执行以下命令。发布者使用与 `ResourceManager.Server/ReleaseKey.pub` 配对的 Windows 当前用户 DPAPI 密钥 `%LOCALAPPDATA%\ResourceManager.Publisher\release-key.dpapi`，或通过受保护的 `RM_SERVER_SIGNING_KEY` 提供 Base64 编码的 PKCS#8 私钥。私钥不进入仓库、安装包或日志。迁移发布机前需单独安全备份签名密钥。
+
+```powershell
+dotnet publish ResourceManager.Server -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o dist/server
+./tools/package-windows-server.ps1 -PublishDirectory dist/server -OutputFile dist/ResourceManager.Server-win-x64.zip
+```
+
+GitHub 的服务端工作流使用同名仓库密钥。未配置时只生成手动部署的 Windows 便携包，保留 Linux 包。服务端发布不占用客户端的 latest 频道。
+
+### 手动运行
+
+便携版和直接运行 EXE 的服务沿用命令行部署。示例只开放本机访问。
 
 ```powershell
 .\ResourceManager.Server.exe --data-dir 'D:\ResourceManagerServer' --api-address 127.0.0.1 --discovery-enabled false
 ```
 
-公网同样通过 HTTPS 反向代理；现有局域网反馈部署继续使用原参数即可。更新须先正常停止原服务端并备份完整数据目录，再替换程序。客户端更新不自动停止独立反馈服务。
+公网同样通过 HTTPS 反向代理。手动更新须先正常停止原服务端并备份完整数据目录，再替换程序。客户端更新不自动停止独立反馈服务。
 
 ## 本机管理和诊断
 
