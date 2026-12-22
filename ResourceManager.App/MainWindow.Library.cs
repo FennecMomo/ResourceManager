@@ -348,7 +348,7 @@ public partial class MainWindow
         RunLibrary(async row =>
         {
             var category = (string)LibraryCategory.SelectedItem;
-            var organized = row.SupportsLibraryFolders;
+            var organized = row.SupportsLibraryFolders && LibraryOrganizationFields.Visibility == Visibility.Visible;
             var tags = organized ? LibraryCatalog.NormalizeTags([LibraryTags.Text]) : null;
             var folder = organized ? (LibraryTargetFolder.SelectedItem as LibraryFolderChoice)?.Id
                 ?? throw new IOException("请选择资源所属目录。") : null;

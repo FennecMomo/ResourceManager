@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ResourceManager.App;
@@ -34,7 +35,8 @@ internal static partial class Program
             MainWindow? window = null; Host? one = null; Host? two = null;
             try
             {
-                one = await Host.Start(Path.Combine(rootDir, "one")); two = await Host.Start(Path.Combine(rootDir, "two"));
+                one = await Host.Start(Path.Combine(rootDir, "one"), simulateUpgrade: libraryOnly);
+                two = await Host.Start(Path.Combine(rootDir, "two"));
                 var store = new NodeStore(); using var client = new WorkspaceClient(store, "0.6.1");
                 foreach (var host in new[] { one, two })
                 {
@@ -108,6 +110,22 @@ internal static partial class Program
                 }
                 await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
                 Require(Control<ComboBox>("LibraryHistory").Items.Count == 2, "library tab loads both revisions");
+                if (libraryOnly)
+                {
+                    Require(row.VersionDetail.Contains("0.7.2") && Control<Border>("LibraryNavigation").Visibility == Visibility.Collapsed &&
+                        Control<ComboBox>("LibraryTagFilter").Visibility == Visibility.Collapsed && Control<ListBox>("LibraryList").Items.Count == 1,
+                        "legacy server still shows original flat gallery");
+                    var unsupported = await window.HandleAiBridgeAsync(new(1, "library_search", Environment.ProcessId,
+                        System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, tag = "Unity" })), default);
+                    Require(!unsupported.Success, "legacy server never silently broadens AI filters");
+                    var originalSession = row.Session;
+                    one.LegacyLibrary = false;
+                    await client.EditLibraryAsync(row.Binding, row.Session!, first.Id, edit with { Revision = changedItem.Revision, Cover = null }, default);
+                    await Until(() => row.VersionDetail.Contains("0.8.1") && Control<TabItem>("LibraryTab").IsEnabled &&
+                        Control<Border>("LibraryNavigation").Visibility == Visibility.Visible);
+                    Require(ReferenceEquals(originalSession, row.Session) && Control<ComboBox>("LibraryTagFilter").Visibility == Visibility.Visible,
+                        "an in-place server upgrade refreshes version and library without replacing the session");
+                }
                 var shell = (FrameworkElement)window.Content;
                 void LayoutLibrary()
                 {
@@ -411,12 +429,31 @@ internal static partial class Program
     private sealed class Host(WebApplication app) : IAsyncDisposable
     {
         public string Address => app.Urls.Single();
-        public static async Task<Host> Start(string path, string address = "http://127.0.0.1:0")
+        public volatile bool LegacyLibrary;
+        public static async Task<Host> Start(string path, string address = "http://127.0.0.1:0", bool simulateUpgrade = false)
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls(address);
             builder.Services.AddSingleton(new ServerStore(path, "Test")); builder.Services.AddSingleton(new ServerRuntimeOptions(path, "Test", 1, 2, 3, "0.5.0"));
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
-            var app = builder.Build(); app.MapWorkspace(); await app.StartAsync(); return new(app);
+            var app = builder.Build();
+            var host = new Host(app) { LegacyLibrary = simulateUpgrade };
+            if (simulateUpgrade)
+            {
+                app.Use(async (context, next) =>
+                {
+                    if (context.Request.Path != "/api/v1/workspace/capabilities") { await next(context); return; }
+                    var info = app.Services.GetRequiredService<WorkspaceHub>().Capabilities;
+                    var old = host.LegacyLibrary;
+                    await context.Response.WriteAsJsonAsync(info with
+                    {
+                        Version = old ? "0.7.2" : "0.8.1",
+                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature).ToArray() : info.Features
+                    });
+                });
+            }
+            app.MapWorkspace();
+            await app.StartAsync();
+            return host;
         }
         public async ValueTask DisposeAsync() { await app.StopAsync(); await app.DisposeAsync(); }
     }

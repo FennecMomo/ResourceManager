@@ -194,16 +194,5 @@ internal static partial class Program
             new(item.Name, item.Category, item.Description, edited.Revision, Tags: [], FolderId: ""), default);
         Require(moved.Id == item.Id && moved.FolderId == "" && moved.Tags!.Length == 0 && moved.Versions.Length == 1,
             "clearing tags and moving to global preserves file identity and history");
-        var capability = typeof(MainWindow.ServerTabRow).GetField("SupportsLibraryFolders", Private)!;
-        capability.SetValue(row, false);
-        typeof(MainWindow).GetMethod("ReloadLibrary", Private)!.Invoke(window, null);
-        await Ready();
-        Require(Control<Border>("LibraryNavigation").Visibility == Visibility.Collapsed &&
-            Control<ComboBox>("LibraryTagFilter").Visibility == Visibility.Collapsed && list.Items.Count == 2,
-            "legacy server still shows original flat gallery");
-        var unsupported = await window.HandleAiBridgeAsync(new(1, "library_search", Environment.ProcessId,
-            JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, tag = "Unity" })), default);
-        Require(!unsupported.Success, "legacy server never silently broadens AI filters");
-        capability.SetValue(row, true);
     }
 }

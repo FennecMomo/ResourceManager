@@ -52,9 +52,25 @@ public partial class MainWindow
         if (exiting || row.Worker is { IsCompleted: false }) return;
         row.Cancellation = new(); row.Worker = RunServerAsync(row, row.Cancellation.Token);
     }
+
+    private void ApplyServerCapabilities(ServerTabRow row, WorkspaceCapabilities capabilities, CancellationToken token)
+    {
+        row.ServerVersion = capabilities.Version;
+        row.SupportsNotices = capabilities.Features?.Contains("notices-v1") == true;
+        if (chatDesktopIntegration && row.SupportsNotices && row.NoticeWorker is not { IsCompleted: false })
+            row.NoticeWorker = PollNoticesAsync(row, token);
+        row.SupportsResources = capabilities.Features?.Contains("published-resources-v1") == true;
+        row.SupportsLibraryEditing = capabilities.Features?.Contains("library-edit-v1") == true;
+        row.SupportsLibraryFolders = capabilities.Features?.Contains(LibraryCatalog.Feature) == true;
+        row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
+        row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
+    }
+
     private async Task RunServerAsync(ServerTabRow row, CancellationToken token)
     {
         var retry = 1; var failures = 0; var cursor = ""; string? profile = null;
+        var inspectedCursor = "";
+        var nextInspection = DateTimeOffset.MinValue;
         var initialSession = row.Session;
         try
         {
@@ -78,27 +94,42 @@ public partial class MainWindow
                         initialSession = null;
                         profile = currentProfile;
                         cursor = "";
-                        var capabilities = await workspaceClient!.InspectAsync(row.Address, joinDeadline.Token);
-                        row.ServerVersion = capabilities.Version;
-                        row.SupportsNotices = capabilities.Features?.Contains("notices-v1") == true;
-                        if (chatDesktopIntegration && row.SupportsNotices && row.NoticeWorker is not { IsCompleted: false })
-                            row.NoticeWorker = PollNoticesAsync(row, token);
-                        row.SupportsResources = capabilities.Features?.Contains("published-resources-v1") == true;
-                        row.SupportsLibraryEditing = capabilities.Features?.Contains("library-edit-v1") == true;
-                        row.SupportsLibraryFolders = capabilities.Features?.Contains(LibraryCatalog.Feature) == true;
-                        row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
-                        row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
+                        ApplyServerCapabilities(row, await workspaceClient!.InspectBoundAsync(row.Binding, joinDeadline.Token), token);
+                        nextInspection = DateTimeOffset.MinValue;
                     }
                     using var watchDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     watchDeadline.CancelAfter(TimeSpan.FromSeconds(28));
                     var snapshot = await workspaceClient!.WatchAsync(row.Binding, row.Session, cursor, watchDeadline.Token);
                     token.ThrowIfCancellationRequested();
                     var justConnected = row.Status != "在线";
+                    var libraryChanged = false;
+                    // A fast restart changes the cursor but can preserve the authenticated session.
+                    // Coalesce frequent roster changes and keep the newest cursor pending until inspected.
+                    if (justConnected) inspectedCursor = snapshot.Cursor;
+                    else if (snapshot.Cursor != inspectedCursor && DateTimeOffset.UtcNow >= nextInspection)
+                    {
+                        nextInspection = DateTimeOffset.UtcNow.AddSeconds(15);
+                        using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        probe.CancelAfter(TimeSpan.FromSeconds(4));
+                        try
+                        {
+                            var info = await workspaceClient!.InspectBoundAsync(row.Binding, probe.Token);
+                            token.ThrowIfCancellationRequested();
+                            var previous = (row.SupportsLibrary, row.SupportsLibraryEditing, row.SupportsLibraryFolders);
+                            ApplyServerCapabilities(row, info, token);
+                            libraryChanged = previous != (row.SupportsLibrary, row.SupportsLibraryEditing, row.SupportsLibraryFolders);
+                            inspectedCursor = snapshot.Cursor;
+                        }
+                        catch (WorkspaceException ex) when (ex.StopRetry) { throw; }
+                        catch (Exception ex) when (!token.IsCancellationRequested &&
+                            ex is System.IO.IOException or System.Net.Http.HttpRequestException or OperationCanceledException or JsonException or WorkspaceException)
+                        { AppLog.Write($"服务器 {row.Name} 功能检查暂时失败，保留当前连接", ex); }
+                    }
                     var save = cursor != snapshot.Cursor || justConnected;
                     cursor = snapshot.Cursor; retry = 1; failures = 0;
                     row.Update("在线", null, snapshot);
                     SelectConnectedServer(row);
-                    if (justConnected && row.SupportsLibrary && Tabs.SelectedItem == LibraryTab &&
+                    if ((justConnected || libraryChanged) && row.SupportsLibrary && Tabs.SelectedItem == LibraryTab &&
                         (LibraryServer.SelectedItem == null || LibraryServer.SelectedItem == row)) OpenLibrary();
                     if (save) SaveServerState(row);
                     if (row.SupportsResources)

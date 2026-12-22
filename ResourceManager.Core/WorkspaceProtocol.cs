@@ -86,10 +86,16 @@ public sealed partial class WorkspaceClient(NodeStore store, string version) : I
         return result;
     }
 
-    public async Task<WorkspaceSession> JoinAsync(ServerBinding binding, CancellationToken token = default)
+    public async Task<WorkspaceCapabilities> InspectBoundAsync(ServerBinding binding, CancellationToken token)
     {
         var info = await InspectAsync(binding.Address, token).ConfigureAwait(false);
         if (info.ServerId != binding.ServerId || info.PublicKey != binding.PublicKey) throw new WorkspaceException("服务器身份已变化，请核对地址；不会自动替换已信任服务器。", HttpStatusCode.Conflict);
+        return info;
+    }
+
+    public async Task<WorkspaceSession> JoinAsync(ServerBinding binding, CancellationToken token = default)
+    {
+        var info = await InspectBoundAsync(binding, token).ConfigureAwait(false);
         var profile = store.GetSettings().Profile;
         var key = store.GetDeviceSigningKey();
         var request = new WorkspaceRegistration(new(profile.DeviceId, profile.Nickname, profile.Avatar, version), WorkspaceProtocol.PublicKey(key),
