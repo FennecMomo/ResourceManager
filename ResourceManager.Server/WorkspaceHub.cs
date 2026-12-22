@@ -35,6 +35,9 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS library_covers(id TEXT PRIMARY KEY,bytes BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS library_versions(storage TEXT PRIMARY KEY,item TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS library_folders(id TEXT PRIMARY KEY,parent TEXT NOT NULL,name TEXT NOT NULL,owner TEXT NOT NULL,UNIQUE(parent,name COLLATE NOCASE));
+            CREATE TABLE IF NOT EXISTS library_references(folder TEXT NOT NULL,item TEXT NOT NULL,creator TEXT NOT NULL,PRIMARY KEY(folder,item));
+            CREATE INDEX IF NOT EXISTS library_reference_item ON library_references(item);
             CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_delivery(notice TEXT PRIMARY KEY,delivery TEXT UNIQUE NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_ack(notice TEXT NOT NULL,device TEXT NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(notice,device));
@@ -45,7 +48,7 @@ public sealed partial class WorkspaceHub : BackgroundService
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", "notices-v1"]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, "notices-v1"]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {

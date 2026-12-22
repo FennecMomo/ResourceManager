@@ -1,0 +1,288 @@
+using System.Windows;
+using ResourceManager.Core;
+using Wpf = System.Windows.Controls;
+
+namespace ResourceManager.App;
+
+public partial class MainWindow
+{
+    private string? libraryScope; // null = all, "" = global, otherwise the stable folder id
+    private bool choosingReference, changingLibraryFilters, libraryNaming;
+    private sealed record LibraryFolderChoice(string Id, string Label);
+    private readonly Dictionary<string, Wpf.TreeViewItem> libraryNodes = [];
+
+    private async Task<LibraryCatalog> ReadLibraryCatalog(ServerTabRow row, CancellationToken token) =>
+        row.SupportsLibraryFolders
+            ? await workspaceClient!.LibraryCatalogAsync(row.Binding, row.Session!, token)
+            : new(await workspaceClient!.LibraryAsync(row.Binding, row.Session!, token), [], []);
+
+    private async Task LoadLibraryCatalog(ServerTabRow row, string? scope, string? selected, bool clearFilters = false)
+    {
+        var index = new LibraryIndex(await ReadLibraryCatalog(row, default));
+        if (row != LibraryServer.SelectedItem) return;
+        libraryIndex = index;
+        libraryScope = row.SupportsLibraryFolders && scope != null && (scope == "" || index.Folders.ContainsKey(scope)) ? scope : null;
+        if (string.IsNullOrEmpty(libraryScope)) choosingReference = false;
+        // Folder and link changes do not invalidate unchanged cover images.
+        var covers = cards.Where(c => c.PictureLoaded).ToDictionary(c => (c.Item.Id, c.Item.Revision), c => c.Picture);
+        cards = index.Catalog.Items.Select(item =>
+        {
+            var card = new LibraryCard(item);
+            if (item.HasCover && covers.TryGetValue((item.Id, item.Revision), out var cover)) card.SetPicture(cover);
+            return card;
+        }).ToArray();
+        RefreshLibraryNavigation(row, clearFilters);
+        ShowLibrary(selected);
+        LoadPictures(row);
+    }
+
+    private void ResetLibraryFilters()
+    {
+        LibraryQuery.Clear();
+        LibraryFilter.SelectedIndex = 0;
+        LibraryTagFilter.SelectedIndex = 0;
+    }
+
+    private void RefreshLibraryNavigation(ServerTabRow row, bool clearFilters)
+    {
+        changingLibraryFilters = true;
+        try
+        {
+            var supported = row.SupportsLibraryFolders;
+            LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility =
+                supported ? Visibility.Visible : Visibility.Collapsed;
+            var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
+            var tags = libraryIndex.Catalog.Items.SelectMany(i => i.Tags ?? [])
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+            LibraryTagFilter.ItemsSource = new[] { "全部标签" }.Concat(tags).ToArray();
+            LibraryTagFilter.SelectedIndex = 1 + tags.FindIndex(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase));
+            if (clearFilters) ResetLibraryFilters();
+
+            var collapsed = libraryNodes.Where(n => n.Value.HasItems && !n.Value.IsExpanded).Select(n => n.Key).ToHashSet();
+            libraryNodes.Clear();
+            LibraryTree.Items.Clear();
+            if (!supported) return;
+            var children = libraryIndex.Catalog.Folders.ToLookup(f => f.ParentId);
+            Wpf.TreeViewItem? selected = null;
+            void Add(Wpf.ItemCollection items, string? id, string name, string glyph)
+            {
+                var header = new Wpf.StackPanel { Orientation = Wpf.Orientation.Horizontal };
+                header.Children.Add(new Wpf.TextBlock
+                {
+                    Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0)
+                });
+                header.Children.Add(new Wpf.TextBlock { Text = name });
+                var node = new Wpf.TreeViewItem { Header = header, Tag = id, ToolTip = id == null ? name : libraryIndex.PathOf(id) };
+                items.Add(node);
+                if (libraryScope == id) selected = node;
+                if (string.IsNullOrEmpty(id)) return;
+                libraryNodes[id] = node;
+                node.IsExpanded = !collapsed.Contains(id) || libraryScope != null && libraryIndex.Includes(id, libraryScope);
+                foreach (var child in children[id]) Add(node.Items, child.Id, child.Name, "\uE8B7");
+            }
+            Add(LibraryTree.Items, null, "全部资源", "\uE80A");
+            Add(LibraryTree.Items, "", LibraryCatalog.GlobalName, "\uE774");
+            foreach (var project in children[""]) Add(LibraryTree.Items, project.Id, project.Name, "\uE821");
+            if (selected != null)
+            {
+                selected.IsSelected = true;
+                selected.BringIntoView();
+            }
+        }
+        finally { changingLibraryFilters = false; }
+    }
+
+    private void LibraryFolderSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (changingLibraryFilters || e.NewValue is not Wpf.TreeViewItem node || libraryScope == node.Tag as string) return;
+        libraryScope = node.Tag as string;
+        SwitchReferenceMode(false);
+    }
+
+    private void LibraryGridResized(object sender, SizeChangedEventArgs e)
+    {
+        var width = e.NewSize.Width;
+        if (!e.WidthChanged || width < 1) return;
+        ((Wpf.WrapPanel)sender).ItemWidth = Math.Min(270, Math.Floor(width / Math.Max(1, (int)(width / 178))));
+    }
+
+    private void UpdateLibraryScopeBar()
+    {
+        bool project = !string.IsNullOrEmpty(libraryScope);
+        LibraryFolderActions.Visibility = project && !choosingReference ? Visibility.Visible : Visibility.Collapsed;
+        LibraryManageFolder.Visibility = project && libraryIndex.CanManage(libraryScope!, LibraryDevice)
+            ? Visibility.Visible : Visibility.Collapsed;
+        LibraryPickGlobal.Visibility = project ? Visibility.Visible : Visibility.Collapsed;
+        LibraryPickGlobal.Content = choosingReference ? "取消选择" : "引用全局资源";
+        LibraryAddProject.IsEnabled = LibraryNew.IsEnabled = !choosingReference;
+        var path = libraryScope == null ? "全部资源" : libraryIndex.PathOf(libraryScope).Replace("/", " / ");
+        LibraryPathTitle.ToolTip = LibraryPathTitle.Text = choosingReference ? $"为「{path}」选择全局资源" : path;
+    }
+
+    private void SwitchReferenceMode(bool picking)
+    {
+        choosingReference = picking;
+        changingLibraryFilters = true;
+        try { ResetLibraryFilters(); }
+        finally { changingLibraryFilters = false; }
+        LibraryFeedback.Clear();
+        ShowLibrary(null);
+    }
+
+    private void PickGlobalLibrary(object sender, RoutedEventArgs e) => SwitchReferenceMode(!choosingReference);
+
+    private void ConfirmLibraryReference(object sender, RoutedEventArgs e)
+    {
+        if (choosingReference && !string.IsNullOrEmpty(libraryScope) && SelectedLibrary is { FolderId: "" } item)
+            ChangeLibraryReference(libraryScope, item.Id, true);
+    }
+
+    private void ChangeLibraryReference(string folder, string item, bool add) => RunLibrary(async row =>
+    {
+        await workspaceClient!.SetLibraryReferenceAsync(row.Binding, row.Session!, folder, item, add, default);
+        choosingReference = false;
+        await LoadLibraryCatalog(row, libraryScope, item, clearFilters: add);
+        LibraryFeedback.Text = add ? "已引用全局资源，后续更新会同步到这里。" : "已移除引用，全局资源及其他引用均已保留。";
+    });
+
+    private void DisplayLibraryLocation(LibraryItem item, ServerTabRow row)
+    {
+        LibraryOrigin.Visibility = row.SupportsLibraryFolders ? Visibility.Visible : Visibility.Collapsed;
+        bool linked = !choosingReference && !string.IsNullOrEmpty(libraryScope) && item.FolderId == "";
+        LibraryModify.Content = linked ? "修改原资源" : "修改";
+        LibraryConfirmReference.Visibility = choosingReference ? Visibility.Visible : Visibility.Collapsed;
+        LibraryDownload.Visibility = choosingReference ? Visibility.Collapsed : Visibility.Visible;
+        LibraryTagChips.Children.Clear();
+        LibraryReferenceList.Children.Clear();
+        if (!row.SupportsLibraryFolders) return;
+        LibraryOrigin.Text = linked ? "来自全局资源 · 跟随最新版本" : libraryIndex.PathOf(item.FolderId).Replace("/", " / ");
+        foreach (var tag in item.Tags ?? [])
+        {
+            var chip = new Wpf.Button
+            {
+                Content = new Wpf.TextBlock { Text = "#" + tag, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = "筛选标签 #" + tag, Height = 28, MaxWidth = 208, Margin = new Thickness(0, 7, 6, 0),
+                Padding = new Thickness(8, 0, 8, 0), Style = (Style)FindResource("SecondaryButton")
+            };
+            chip.Click += (_, _) => LibraryTagFilter.SelectedIndex = LibraryTagFilter.Items.Cast<string>()
+                .Skip(1).TakeWhile(t => !t.Equals(tag, StringComparison.OrdinalIgnoreCase)).Count() + 1;
+            LibraryTagChips.Children.Add(chip);
+        }
+        if (choosingReference) return;
+        var device = LibraryDevice;
+        foreach (var link in libraryIndex.References(item.Id).Where(r => !linked || libraryIndex.Includes(libraryScope, r.FolderId)))
+        {
+            var line = new Wpf.DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            if (device == link.Creator || libraryIndex.CanManage(link.FolderId, device))
+            {
+                var remove = new Wpf.Button
+                {
+                    Content = "移除引用", Tag = link.FolderId, ToolTip = "仅从这个目录移除引用，保留原资源",
+                    Height = 30, Padding = new Thickness(6, 0, 6, 0), Style = (Style)FindResource("QuietButton")
+                };
+                Wpf.DockPanel.SetDock(remove, Wpf.Dock.Right);
+                remove.Click += (_, _) => ChangeLibraryReference(link.FolderId, item.Id, false);
+                line.Children.Add(remove);
+            }
+            line.Children.Add(new Wpf.TextBlock
+            {
+                Text = "引用于 " + libraryIndex.PathOf(link.FolderId), TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            LibraryReferenceList.Children.Add(line);
+        }
+    }
+
+    private void FillLibraryLocationEditor(ServerTabRow row, LibraryItem? item)
+    {
+        LibraryOrganizationFields.Visibility = row.SupportsLibraryFolders ? Visibility.Visible : Visibility.Collapsed;
+        if (!row.SupportsLibraryFolders) return;
+        LibraryTags.Text = string.Join(" ", item?.Tags ?? []);
+        var choices = libraryIndex.Catalog.Folders.Select(f => new LibraryFolderChoice(f.Id, libraryIndex.PathOf(f.Id)))
+            .OrderBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)
+            .Prepend(new("", LibraryCatalog.GlobalName)).ToArray();
+        LibraryTargetFolder.ItemsSource = choices;
+        LibraryTargetFolder.SelectedItem = choices.FirstOrDefault(f => f.Id == (item?.FolderId ?? libraryScope ?? ""));
+        var inUse = item != null && libraryIndex.References(item.Id).Any();
+        LibraryTargetFolder.IsEnabled = !inUse;
+        LibraryMoveWarning.Visibility = inUse ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void BeginLibraryFolder(object sender, RoutedEventArgs e)
+    {
+        if (libraryBusy || libraryNaming || choosingReference) return;
+        var action = (string)((FrameworkElement)sender).Tag;
+        var current = libraryIndex.Folders.GetValueOrDefault(libraryScope ?? "");
+        if (action != "project" && current == null) return;
+        var type = current?.ParentId == "" ? "项目" : "目录";
+        LibraryFolderTitle.Text = action switch
+        {
+            "project" => "新建项目", "child" => "新建子目录", "rename" => "重命名" + type, _ => "删除" + type
+        };
+        LibraryFolderParent.Text = action switch
+        {
+            "project" => "项目名称", "child" => "上级目录 · " + libraryIndex.PathOf(current!.Id),
+            "rename" => libraryIndex.PathOf(current!.Id),
+            _ => $"确定删除「{libraryIndex.PathOf(current!.Id)}」？只能删除空目录。"
+        };
+        LibraryFolderName.Text = action == "rename" ? current!.Name : "";
+        LibraryFolderName.Visibility = action == "delete" ? Visibility.Collapsed : Visibility.Visible;
+        LibrarySaveFolder.Content = action switch { "delete" => "删除", "rename" => "保存", _ => "创建" };
+        LibrarySaveFolder.Tag = action;
+        LibraryFeedback.Clear();
+        LibraryFolderError.Text = "";
+        libraryNaming = true;
+        LibraryBrowse.IsEnabled = false;
+        LibraryFolderForm.Visibility = Visibility.Visible;
+        if (action != "delete")
+        {
+            LibraryFolderName.Focus();
+            LibraryFolderName.SelectAll();
+        }
+        else LibraryCancelFolder.Focus();
+    }
+
+    private void CloseLibraryFolder(object sender, RoutedEventArgs e)
+    {
+        libraryNaming = false;
+        LibraryFolderForm.Visibility = Visibility.Collapsed;
+        LibraryBrowse.IsEnabled = true;
+        LibraryFeedback.Clear();
+    }
+
+    private void LibraryFolderKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape) CloseLibraryFolder(sender, e);
+        else if (e.Key == System.Windows.Input.Key.Enter && e.OriginalSource == LibraryFolderName) SaveLibraryFolder(sender, e);
+        else return;
+        e.Handled = true;
+    }
+
+    private void SaveLibraryFolder(object sender, RoutedEventArgs e)
+    {
+        if (!libraryNaming) return;
+        RunLibrary(async row =>
+        {
+            string? next;
+            var action = (string)LibrarySaveFolder.Tag;
+            if (action == "delete")
+            {
+                var parent = libraryIndex.Folders[libraryScope!].ParentId;
+                await workspaceClient!.DeleteLibraryFolderAsync(row.Binding, row.Session!, libraryScope!, default);
+                next = parent == "" ? null : parent;
+            }
+            else
+            {
+                var name = LibraryCatalog.NormalizeFolderName(LibraryFolderName.Text);
+                var saved = action == "rename"
+                    ? await workspaceClient!.RenameLibraryFolderAsync(row.Binding, row.Session!, libraryScope!, name, default)
+                    : await workspaceClient!.CreateLibraryFolderAsync(row.Binding, row.Session!,
+                        new(name, action == "child" ? libraryScope! : ""), default);
+                next = saved.Id;
+            }
+            CloseLibraryFolder(sender, e);
+            await LoadLibraryCatalog(row, next, null, clearFilters: true);
+        });
+    }
+}

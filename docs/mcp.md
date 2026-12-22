@@ -78,4 +78,6 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 
 ## 资源库（Windows 1.4.0，Server 0.4.0 起）
 
-先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset) 每页返回 20 个条目及其版本。resource_manager_library_fetch(serverId, itemId, version) 下载并校验，返回 path。version 为 0 表示最新。两者均不改写服务器。详见 [资源库](library.md)。
+先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version) 下载并校验，返回 path。version 为 0 表示最新。两者均不改写服务器。详见 [资源库](library.md)。
+
+Windows 1.7.0 连接服务端 0.8.0 起，supportsLibraryFolders 为 true。可传入 `tag="Unity"` 精确匹配单个标签，`folder="训练平台/通用模块"` 搜索指定目录及其子目录。folder 也可使用目录 ID 或“全局资源”，省略表示全部。引用按原资源 ID 去重，locations 按 itemId 返回原始 path 和 references 中的引用目录。旧服务端收到目录或标签筛选时返回 `library_folders_require_server_0.8.0`。

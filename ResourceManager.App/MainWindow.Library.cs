@@ -9,7 +9,7 @@ namespace ResourceManager.App;
 
 public partial class MainWindow
 {
-    private LibraryItem[] libraryItems = [];
+    private LibraryIndex libraryIndex = new(new([], [], []));
     private bool libraryBusy;
     private LibraryItem? SelectedLibrary => (LibraryList.SelectedItem as LibraryCard)?.Item;
     private LibraryItem? editingItem;
@@ -22,12 +22,26 @@ public partial class MainWindow
         public void UpdateAccess(LibraryItem updated) =>
             item = item with { Editors = updated.Editors, Contacts = updated.Contacts };
         public string TypeVersion => $"{item.Category}   v{item.Versions.Length}";
+        public string TagLine => string.Join("  ", (item.Tags ?? []).Select(t => "#" + t));
+        private Visibility referenceBadge = Visibility.Collapsed;
+        public Visibility ReferenceBadge
+        {
+            get => referenceBadge;
+            set
+            {
+                if (referenceBadge == value) return;
+                referenceBadge = value;
+                PropertyChanged?.Invoke(this, new(nameof(ReferenceBadge)));
+            }
+        }
         public string Size => LibrarySize(item.Versions[0].Bytes);
+        public bool PictureLoaded { get; private set; }
         public ImageSource Picture { get; private set; } = LibraryArtwork.Default(item.Category);
         public event PropertyChangedEventHandler? PropertyChanged;
         public void SetPicture(ImageSource image)
         {
             Picture = image;
+            PictureLoaded = true;
             PropertyChanged?.Invoke(this, new(nameof(Picture)));
         }
     }
@@ -40,23 +54,39 @@ public partial class MainWindow
         >= 1024 => $"{size/1024d:0.#} KB",
         _ => $"{size} B"
     };
-    private string LibraryDevice => store.GetSettings().Profile.DeviceId;
+    private string? libraryDevice;
+    private string LibraryDevice => libraryDevice ??= store.GetSettings().Profile.DeviceId;
     private sealed record EditorChoice(string Id, string Label, LibraryContact? Contact = null);
 
     private async Task<AiBridgeResponse> LibraryBridge(string command, JsonElement args, CancellationToken token)
     {
         var row = RequiredOnlineServer(args);
         if (!row.SupportsLibrary) return new(false, "library_requires_server_0.4.0");
-        var items = await workspaceClient!.LibraryAsync(row.Binding, row.Session!, token);
         if (command == "library_search")
         {
             var query = Optional(args, "query", 200) ?? "";
             var start = OptionalLong(args, "offset") ?? 0;
             if (start is < 0 or > int.MaxValue) return new(false, "invalid_offset");
             var offset = (int)start;
-            var matches = items.Where(i => i.Matches(query)).ToArray();
-            return new(true, Data: new { total = matches.Length, items = matches.Skip(offset).Take(20) });
+            var tag = Optional(args, "tag", 34);
+            var folder = Optional(args, "folder", 800);
+            if (!row.SupportsLibraryFolders && (!string.IsNullOrEmpty(tag) || !string.IsNullOrEmpty(folder)))
+                return new(false, "library_folders_require_server_0.8.0");
+            var index = new LibraryIndex(await ReadLibraryCatalog(row, token));
+            var scope = index.ResolveScope(folder);
+            var matches = index.Catalog.Items.Where(i => index.Matches(i, scope, query, tag)).ToArray();
+            var page = matches.Skip(offset).Take(20).ToArray();
+            return new(true, Data: new
+            {
+                total = matches.Length, items = page,
+                locations = page.Select(i => new
+                {
+                    itemId = i.Id, path = index.PathOf(i.FolderId),
+                    references = index.References(i.Id).Select(r => new { r.FolderId, path = index.PathOf(r.FolderId) })
+                })
+            });
         }
+        var items = await workspaceClient!.LibraryAsync(row.Binding, row.Session!, token);
         var id = Required(args, "itemId", 64);
         var number = OptionalLong(args, "version") ?? 0;
         var version = items.SingleOrDefault(i => i.Id == id)?.Versions.FirstOrDefault(v => number == 0 || v.Number == number);
@@ -68,7 +98,7 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
-        if (libraryBusy || libraryEditing) return;
+        if (libraryBusy || libraryEditing || libraryNaming) return;
         if (LibraryFilter.ItemsSource == null)
         {
             LibraryFilter.ItemsSource = new[] { "全部分类" }.Concat(LibraryItem.Categories);
@@ -95,11 +125,11 @@ public partial class MainWindow
             LibraryFeedback.Text = "处理中…";
             await work(row);
         }
-        catch (WorkspaceException ex) when (ex.Code == System.Net.HttpStatusCode.Conflict)
-        { LibraryFeedback.Text = "版本冲突，请刷新后核对最新内容。"; }
-        catch (WorkspaceException ex) when (ex.Code == System.Net.HttpStatusCode.Forbidden)
-        { LibraryFeedback.Text = "当前设备没有此操作的权限，请刷新后联系发布者。"; }
-        catch (Exception ex) { LibraryFeedback.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            if (libraryNaming) { LibraryFeedback.Clear(); LibraryFolderError.Text = ex.Message; }
+            else LibraryFeedback.Text = ex.Message;
+        }
         finally { libraryBusy = false; LibraryTab.IsEnabled = true; }
     }
 
@@ -108,7 +138,10 @@ public partial class MainWindow
         if (LibraryList == null) return;
         coverLoad?.Cancel();
         cards = [];
-        libraryItems = [];
+        libraryIndex = new(new([], [], []));
+        libraryScope = null;
+        choosingReference = false;
+        LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility = Visibility.Collapsed;
         EndEditing();
         LibraryList.ItemsSource = null;
         DisplayLibrary();
@@ -119,11 +152,9 @@ public partial class MainWindow
     private void RefreshLibrary(object sender, RoutedEventArgs e) => ReloadLibrary();
     private void ReloadLibrary() => RunLibrary(async row =>
     {
-        libraryItems = await workspaceClient!.LibraryAsync(row.Binding, row.Session!, default);
-        cards = libraryItems.Select(item => new LibraryCard(item)).ToArray();
-        ShowLibrary(SelectedLibrary?.Id);
-        LoadPictures(row);
-        LibraryFeedback.Text = libraryItems.Length == 0 ? "尚无资源，可以新建资源。" : "";
+        await LoadLibraryCatalog(row, libraryScope, SelectedLibrary?.Id);
+        LibraryFeedback.Text = !row.SupportsLibraryFolders ? "标签、项目目录和全局引用需要服务端 0.8.0 或更高版本。" :
+            cards.Length == 0 ? "尚无资源，可以新建资源。" : "";
     });
 
     private async void LoadPictures(ServerTabRow row)
@@ -132,7 +163,7 @@ public partial class MainWindow
         coverLoad?.Dispose();
         coverLoad = new();
         var token = coverLoad.Token;
-        foreach (var card in cards.Where(c => c.Item.HasCover))
+        foreach (var card in cards.Where(c => c.Item.HasCover && !c.PictureLoaded))
         {
             if (token.IsCancellationRequested || row.Session == null || exiting) return;
             try
@@ -151,16 +182,25 @@ public partial class MainWindow
 
     private void FilterLibrary(object sender, RoutedEventArgs e)
     {
-        if (LibraryList != null) ShowLibrary(SelectedLibrary?.Id);
+        if (LibraryList != null && !changingLibraryFilters) ShowLibrary(SelectedLibrary?.Id);
     }
 
     private void ShowLibrary(string? id)
     {
-        var list = cards.Where(c => c.Item.Matches(LibraryQuery.Text) &&
+        var scope = choosingReference ? "" : libraryScope;
+        var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
+        var list = cards.Where(c => libraryIndex.Matches(c.Item, scope, LibraryQuery.Text, tag) &&
+            (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope)) &&
             (LibraryFilter.SelectedIndex <= 0 || c.Item.Category == LibraryFilter.SelectedItem as string)).ToArray();
+        foreach (var card in list)
+            card.ReferenceBadge = !string.IsNullOrEmpty(scope) && card.Item.FolderId == "" ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLibraryScopeBar();
         LibraryList.ItemsSource = list;
         LibraryList.SelectedItem = list.FirstOrDefault(c => c.Item.Id == id) ?? list.FirstOrDefault();
         LibraryEmpty.Visibility = list.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        LibraryEmpty.Text = choosingReference ? "没有可引用的全局资源" :
+            !string.IsNullOrEmpty(libraryScope) && LibraryQuery.Text.Length == 0 && LibraryFilter.SelectedIndex <= 0 && tag == null
+            ? "此目录还没有资源" : "没有匹配的资源";
         DisplayLibrary();
     }
 
@@ -176,7 +216,8 @@ public partial class MainWindow
         LibraryOwner.Text = $"{item.Category}   ·   发布者 {owner}";
         LibrarySummary.Text = item.Description;
         LibrarySummary.Visibility = item.Description.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        LibraryModify.Visibility = item.CanEdit(LibraryDevice) ? Visibility.Visible : Visibility.Collapsed;
+        LibraryModify.Visibility = !choosingReference && item.CanEdit(LibraryDevice) ? Visibility.Visible : Visibility.Collapsed;
+        DisplayLibraryLocation(item, row);
         LibraryHistory.ItemsSource = item.Versions;
         LibraryHistory.SelectedIndex = 0;
     }
@@ -203,9 +244,11 @@ public partial class MainWindow
         libraryEditing = true;
         LibraryBrowse.Visibility = Visibility.Collapsed;
         LibraryEditor.Visibility = Visibility.Visible;
+        LibraryEditorScroll.ScrollToTop();
         LibraryEditTitle.Text = item == null ? "新建资源" : "修改资源";
         LibraryName.Text = item?.Name ?? "";
         LibraryIntro.Text = item?.Description ?? "";
+        FillLibraryLocationEditor(row, item);
         LibraryCategory.SelectedItem = item?.Category ?? LibraryItem.Categories[0];
         LibraryNote.Clear();
         pendingCover = null;
@@ -305,7 +348,12 @@ public partial class MainWindow
         RunLibrary(async row =>
         {
             var category = (string)LibraryCategory.SelectedItem;
-            var details = row.SupportsLibraryEditing ? new LibraryEdit(name, category, LibraryIntro.Text, editingItem?.Revision ?? 0, pendingCover) : null;
+            var organized = row.SupportsLibraryFolders;
+            var tags = organized ? LibraryCatalog.NormalizeTags([LibraryTags.Text]) : null;
+            var folder = organized ? (LibraryTargetFolder.SelectedItem as LibraryFolderChoice)?.Id
+                ?? throw new IOException("请选择资源所属目录。") : null;
+            var details = row.SupportsLibraryEditing ? new LibraryEdit(name, category, LibraryIntro.Text,
+                editingItem?.Revision ?? 0, pendingCover, tags, folder) : null;
             LibraryItem saved;
             if (pendingSource != null)
             {
@@ -319,12 +367,16 @@ public partial class MainWindow
                 saved = await workspaceClient!.EditLibraryAsync(row.Binding, row.Session!, editingItem!.Id, details, default);
             }
             var card = new LibraryCard(saved);
-            if (saved.HasCover && LibraryEditPicture.Source is ImageSource image) card.SetPicture(image);
+            if (saved.HasCover && LibraryEditPicture.Source is ImageSource image &&
+                (pendingCover is { Length: > 0 } || LibraryList.SelectedItem is LibraryCard { PictureLoaded: true }))
+                card.SetPicture(image);
             cards = [card, .. cards.Where(c => c.Item.Id != saved.Id)];
+            libraryIndex = new(libraryIndex.Catalog with { Items = cards.Select(c => c.Item).ToArray() });
             EndEditing();
-            LibraryQuery.Clear();
-            LibraryFilter.SelectedIndex = 0;
+            if (!libraryIndex.Matches(saved, libraryScope, "", null)) libraryScope = saved.FolderId;
+            RefreshLibraryNavigation(row, clearFilters: true);
             ShowLibrary(saved.Id);
+            if (saved.HasCover && !card.PictureLoaded) LoadPictures(row);
             LibraryList.ScrollIntoView(card);
             LibraryFeedback.Text = $"已保存 {saved.Label}";
         });

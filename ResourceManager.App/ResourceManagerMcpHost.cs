@@ -34,9 +34,9 @@ public static class ResourceManagerMcpTools
         (await Client().CallAsync(command, arguments)).GetRawText();
 
     [McpServerTool(Name = "resource_manager_library_search", ReadOnly = true),
-     Description("搜索指定服务器的资源库，返回资源 ID、分类与版本历史。serverId 来自 list_servers。")]
-    public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0) =>
-        Call("library_search", new { serverId, query, offset });
+     Description("搜索服务器资源库。serverId 来自 list_servers。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
+    public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0, string tag = "", string folder = "") =>
+        Call("library_search", new { serverId, query, offset, tag, folder });
 
     [McpServerTool(Name = "resource_manager_library_fetch"),
      Description("下载资源库指定版本到独立本机目录并校验，返回路径。version 为 0 时取最新。不会执行或导入文件。")]

@@ -8,12 +8,14 @@ public sealed record LibraryVersion(int Number, string Storage, string FileName,
     public string Label => $"v{Number}    ·    {Created.LocalDateTime:yyyy-MM-dd HH:mm}";
 }
 public sealed record LibraryItem(string Id, string Name, string Category, string Owner, string[] Editors, LibraryVersion[] Versions,
-    string Description = "", int Revision = 0, bool HasCover = false, Dictionary<string, LibraryContact>? Contacts = null)
+    string Description = "", int Revision = 0, bool HasCover = false, Dictionary<string, LibraryContact>? Contacts = null,
+    string[]? Tags = null, string FolderId = "")
 {
     public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", "其他"];
     public string Label => $"{Name}   ·   v{Versions.Length}";
     public bool CanEdit(string device) => Owner == device || Editors.Contains(device);
     public bool Matches(string query) => string.IsNullOrWhiteSpace(query) ||
+        (Tags ?? []).Any(tag => tag.Contains(query.Trim().TrimStart('#'), StringComparison.OrdinalIgnoreCase)) ||
         new[] { Name, Category, Id, Description }.Concat(Versions.SelectMany(v => new[] { v.FileName, v.Note }))
             .Any(value => value.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
 }
@@ -21,7 +23,9 @@ public sealed record LibraryCommit(string Id, int BaseVersion, string Storage, s
     LibraryEdit? Details = null);
 public sealed record LibraryContact(string Name, string Ip);
 public sealed record LibraryGrant(string Device, bool Allow, LibraryContact? LanPeer = null);
-public sealed record LibraryEdit(string Name, string Category, string Description, int Revision, byte[]? Cover = null);
+// Omitted fields preserve existing organization for clients predating library-folders-v1.
+public sealed record LibraryEdit(string Name, string Category, string Description, int Revision, byte[]? Cover = null,
+    string[]? Tags = null, string? FolderId = null);
 public sealed record LibraryCover(byte[]? Bytes);
 
 public sealed partial class WorkspaceClient

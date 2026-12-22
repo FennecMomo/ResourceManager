@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
             capabilities = json.loads(request(base + '/api/v1/workspace/capabilities')[1])
             assert capabilities['version'] == version and capabilities['protocol'] == 'workspace-v1'
             assert {'library-v1', 'notices-v1'} <= set(capabilities['features'])
-            assert 'library-edit-v1' in capabilities['features']
+            assert {'library-edit-v1', 'library-folders-v1'} <= set(capabilities['features'])
             state = json.loads(request(management + '/admin/api/state')[1])['server']
             assert state['adminPort'] == admin and state['adminLan'] is False
             assert request(management + '/api/v1/workspace/capabilities')[0] == 404
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix='rm-packaged-server-') as directory:
             assert request(management + '/admin/api/updates/prepare', b'{}')[0] == 400
             assert request(base + '/admin/api/updates/prepare', b'{}')[0] == 403
             assert json.loads(request(management + '/admin/api/notices')[1])['tasks'] == []
-            for route in ('library', 'notices'):
+            for route in ('library', 'library/catalog', 'notices'):
                 assert request(base + '/api/v1/workspace/' + route)[0] == 401
             print('PASS: library, scheduled notices, admin assets and port separation')
             assert 'published-resources-v1' in capabilities['features']

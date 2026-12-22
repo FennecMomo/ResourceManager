@@ -1098,13 +1098,14 @@
                         <Grid x:Name="LibraryBrowse">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                             <DockPanel Margin="0,0,0,14">
-                                <ComboBox x:Name="LibraryServer" Width="175" ItemsSource="{Binding Servers}" DisplayMemberPath="Name" SelectionChanged="LibraryServerChanged"/>
-                                <Button DockPanel.Dock="Right" Content="＋  新建资源" Click="NewLibraryItem" Margin="8,0,0,0"/>
-                                <Button DockPanel.Dock="Right" Content="刷新" Style="{StaticResource SecondaryButton}" Click="RefreshLibrary"/>
-                                <ComboBox x:Name="LibraryFilter" Width="106" Margin="10,0,0,0" SelectionChanged="FilterLibrary"/>
+                                <ComboBox x:Name="LibraryServer" Width="146" ItemsSource="{Binding Servers}" DisplayMemberPath="Name" SelectionChanged="LibraryServerChanged"/>
+                                <Button x:Name="LibraryNew" DockPanel.Dock="Right" Content="＋  新建资源" Click="NewLibraryItem" Padding="12,0" Margin="8,0,0,0"/>
+                                <Button DockPanel.Dock="Right" Content="刷新" Padding="12,0" Style="{StaticResource SecondaryButton}" Click="RefreshLibrary"/>
+                                <ComboBox x:Name="LibraryFilter" Width="106" Margin="8,0,0,0" SelectionChanged="FilterLibrary"/>
+                                <ComboBox x:Name="LibraryTagFilter" Width="116" Visibility="Collapsed" Margin="8,0,0,0" SelectionChanged="FilterLibrary" AutomationProperties.Name="标签筛选"/>
                                 <Grid Margin="10,0">
                                     <TextBox x:Name="LibraryQuery" TextChanged="FilterLibrary"/>
-                                    <TextBlock Text="搜索资源" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0" Foreground="{StaticResource Muted}">
+                                    <TextBlock Text="搜索资源或标签" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0" Foreground="{StaticResource Muted}">
                                         <TextBlock.Style><Style TargetType="TextBlock">
                                             <Setter Property="Visibility" Value="Collapsed"/>
                                             <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=LibraryQuery}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
@@ -1112,17 +1113,74 @@
                                     </TextBlock>
                                 </Grid>
                             </DockPanel>
-                            <Grid Grid.Row="1">
+                            <Grid Grid.Row="1" x:Name="LibraryWorkspace">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Border x:Name="LibraryNavigation" Style="{StaticResource Card}" Width="176" Margin="0,0,12,0" Padding="9,12" Visibility="Collapsed">
+                                    <DockPanel>
+                                        <DockPanel DockPanel.Dock="Top" Margin="4,0,0,10">
+                                            <Button x:Name="LibraryAddProject" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Content="＋ 新建项目" Click="BeginLibraryFolder" Tag="project" Height="31" Padding="6,0"/>
+                                            <TextBlock Text="目录" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <StackPanel x:Name="LibraryFolderActions" DockPanel.Dock="Bottom" Margin="0,10,0,0" Visibility="Collapsed">
+                                            <Button x:Name="LibraryAddFolder" Content="＋ 新建子目录" Click="BeginLibraryFolder" Tag="child" Style="{StaticResource SecondaryButton}" Height="34" Padding="6,0"/>
+                                            <UniformGrid x:Name="LibraryManageFolder" Rows="1" Margin="0,5,0,0">
+                                                <Button x:Name="LibraryRenameFolder" Content="重命名" Click="BeginLibraryFolder" Tag="rename" Style="{StaticResource QuietButton}" Height="32" Padding="5,0"/>
+                                                <Button x:Name="LibraryDeleteFolder" Content="删除" Click="BeginLibraryFolder" Tag="delete" Style="{StaticResource QuietButton}" Foreground="#B74650" Height="32" Padding="5,0"/>
+                                            </UniformGrid>
+                                        </StackPanel>
+                                        <TreeView x:Name="LibraryTree" BorderThickness="0" Background="Transparent" SelectedItemChanged="LibraryFolderSelected" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="项目目录">
+                                            <TreeView.Resources>
+                                                <Style TargetType="TreeViewItem">
+                                                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                                                    <Setter Property="FontSize" Value="13"/>
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="TreeViewItem">
+                                                                <StackPanel>
+                                                                    <Border x:Name="Row" Height="34" Background="Transparent" CornerRadius="7" Margin="0,1" Padding="3,0,5,0">
+                                                                        <DockPanel>
+                                                                            <ToggleButton x:Name="Expander" DockPanel.Dock="Left" Width="17" Focusable="False" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                                                                <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                                                                                    <Border Background="Transparent"><TextBlock x:Name="Caret" FontFamily="Segoe MDL2 Assets" Text="&#xE76C;" FontSize="10" Foreground="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+                                                                                    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Caret" Property="Text" Value="&#xE70D;"/></Trigger></ControlTemplate.Triggers>
+                                                                                </ControlTemplate></ToggleButton.Template>
+                                                                            </ToggleButton>
+                                                                            <ContentPresenter x:Name="PART_Header" ContentSource="Header" VerticalAlignment="Center"/>
+                                                                        </DockPanel>
+                                                                    </Border>
+                                                                    <ItemsPresenter x:Name="Branches" Margin="13,0,0,0"/>
+                                                                </StackPanel>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="HasItems" Value="False"><Setter TargetName="Expander" Property="Visibility" Value="Hidden"/></Trigger>
+                                                                    <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Branches" Property="Visibility" Value="Collapsed"/></Trigger>
+                                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#F3F7FC"/></Trigger>
+                                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#E8F1FF"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </TreeView.Resources>
+                                        </TreeView>
+                                    </DockPanel>
+                                </Border>
+                                <Grid Grid.Column="1">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                                <DockPanel x:Name="LibraryScopeBar" Visibility="Collapsed" Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" x:Name="LibraryPickGlobal" Content="引用全局资源" Click="PickGlobalLibrary" Style="{StaticResource SecondaryButton}" Padding="12,0" Height="34"/>
+                                    <TextBlock x:Name="LibraryPathTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="2,0,10,0"/>
+                                </DockPanel>
+                                <Grid Grid.Row="1">
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0.48*" MinWidth="282" MaxWidth="390"/></Grid.ColumnDefinitions>
                                 <ListBox x:Name="LibraryList" Background="Transparent" BorderThickness="0" SelectionChanged="LibrarySelectionChanged"
                                          ScrollViewer.CanContentScroll="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                    <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                    <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel SizeChanged="LibraryGridResized"/></ItemsPanelTemplate></ListBox.ItemsPanel>
                                     <ListBox.ItemContainerStyle>
                                         <Style TargetType="ListBoxItem">
                                             <Setter Property="Margin" Value="0,0,11,12"/>
                                             <Setter Property="Template">
                                                 <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                                                    <Border x:Name="Tile" Width="192" CornerRadius="12" Background="White" Padding="9" BorderThickness="2" BorderBrush="#E5EBF3">
+                                                    <Border x:Name="Tile" CornerRadius="12" Background="White" Padding="9" BorderThickness="2" BorderBrush="#E5EBF3">
                                                         <ContentPresenter/>
                                                     </Border>
                                                     <ControlTemplate.Triggers>
@@ -1139,28 +1197,42 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel>
-                                                <Border Background="#EEF3FA" CornerRadius="7" Height="106"><Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Border>
+                                                <Grid Height="106">
+                                                    <Border Background="#EEF3FA" CornerRadius="7"><Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Border>
+                                                    <Border Visibility="{Binding ReferenceBadge}" Background="#E62452B5" CornerRadius="5" Padding="7,3" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
+                                                        <TextBlock Text="全局引用" Foreground="White" FontWeight="SemiBold"/>
+                                                    </Border>
+                                                </Grid>
                                                 <TextBlock Text="{Binding Item.Name}" ToolTip="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="14" Margin="2,10,2,6"/>
                                                 <DockPanel Margin="2,0,2,2">
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Foreground="{StaticResource Muted}"/>
                                                     <TextBlock Text="{Binding TypeVersion}" Foreground="{StaticResource Accent}"/>
                                                 </DockPanel>
+                                                <TextBlock Margin="2,5,2,0" Text="{Binding TagLine}" Foreground="#41659B" TextTrimming="CharacterEllipsis" ToolTip="{Binding TagLine}">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                                        <DataTrigger Binding="{Binding TagLine}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                    </Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
-                                <TextBlock x:Name="LibraryEmpty" Text="没有匹配的资源" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                                <TextBlock x:Name="LibraryEmpty" Text="没有匹配的资源" TextWrapping="Wrap" Margin="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
                                 <Border Grid.Column="1" x:Name="LibraryDetails" Style="{StaticResource Card}" Padding="15" Visibility="Collapsed">
                                     <DockPanel>
                                         <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="0,14,0,0">
                                             <Button x:Name="LibraryModify" Content="修改" Click="EditLibraryItem" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
-                                            <Button Content="下载此版本" Click="FetchLibrary"/>
+                                            <Button x:Name="LibraryDownload" Content="下载此版本" Click="FetchLibrary"/>
+                                            <Button x:Name="LibraryConfirmReference" Visibility="Collapsed" Content="引用到当前目录" Click="ConfirmLibraryReference"/>
                                         </UniformGrid>
                                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                             <StackPanel Margin="0,0,4,0">
                                                 <Border Background="#EEF3FA" CornerRadius="9" Height="158"><Image x:Name="LibraryPicture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Border>
                                                 <TextBlock x:Name="LibraryTitle" TextWrapping="Wrap" Style="{StaticResource CardHeading}" Margin="0,14,0,6"/>
                                                 <TextBlock x:Name="LibraryOwner" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock x:Name="LibraryOrigin" TextWrapping="Wrap" Foreground="#41659B" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                                <WrapPanel x:Name="LibraryTagChips"/>
+                                                <StackPanel x:Name="LibraryReferenceList"/>
                                                 <TextBlock x:Name="LibrarySummary" TextWrapping="Wrap" Margin="0,10,0,0"/>
                                                 <Separator Margin="0,14"/>
                                                 <TextBlock Text="版本历史" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -1170,6 +1242,8 @@
                                         </ScrollViewer>
                                     </DockPanel>
                                 </Border>
+                                </Grid>
+                                </Grid>
                             </Grid>
                         </Grid>
                         <Border x:Name="LibraryEditor" Style="{StaticResource Card}" Visibility="Collapsed" Padding="20,14">
@@ -1182,7 +1256,7 @@
                                     <Button Content="取消" Click="CloseLibraryEditor" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
                                     <Button x:Name="LibrarySave" Click="SaveLibrary" Content="保存修改"/>
                                 </StackPanel>
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer x:Name="LibraryEditorScroll" VerticalScrollBarVisibility="Auto">
                                     <Grid Margin="0,6,12,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="0.85*"/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,24,0">
@@ -1200,6 +1274,13 @@
                                             <TextBox x:Name="LibraryIntro" MaxLength="1000" Height="92" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="1">
+                                            <StackPanel x:Name="LibraryOrganizationFields" Visibility="Collapsed" Margin="0,0,0,16">
+                                                <TextBlock Text="所属目录" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                                <ComboBox x:Name="LibraryTargetFolder" DisplayMemberPath="Label" AutomationProperties.Name="所属目录"/>
+                                                <TextBlock x:Name="LibraryMoveWarning" Visibility="Collapsed" Text="已有项目引用。修改会同步到所有引用位置，移除全部引用后才能移动资源。" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="#915417"/>
+                                                <TextBlock Text="标签（用空格或逗号分隔）" Margin="0,12,0,6"/>
+                                                <TextBox x:Name="LibraryTags" MaxLength="1000" AutomationProperties.Name="资源标签"/>
+                                            </StackPanel>
                                             <TextBlock Text="版本文件" FontWeight="SemiBold"/>
                                             <TextBlock x:Name="LibrarySource" TextWrapping="Wrap" Margin="0,8"/>
                                             <WrapPanel>
@@ -1234,6 +1315,20 @@
                                 </ScrollViewer>
                             </DockPanel>
                         </Border>
+                        <Grid x:Name="LibraryFolderForm" Background="#440F2444" Visibility="Collapsed" KeyDown="LibraryFolderKey">
+                            <Border Style="{StaticResource Card}" VerticalAlignment="Center" Width="380" Padding="20">
+                                <StackPanel>
+                                    <TextBlock x:Name="LibraryFolderTitle" Style="{StaticResource CardHeading}"/>
+                                    <TextBlock x:Name="LibraryFolderParent" Margin="0,12,0,0" TextWrapping="Wrap" MaxHeight="130" TextTrimming="CharacterEllipsis"/>
+                                    <TextBox x:Name="LibraryFolderName" Margin="0,12,0,0" MaxLength="64" AutomationProperties.Name="项目或目录名称"/>
+                                    <TextBlock x:Name="LibraryFolderError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#B74650"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                                        <Button x:Name="LibraryCancelFolder" Content="取消" Click="CloseLibraryFolder" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"/>
+                                        <Button x:Name="LibrarySaveFolder" Content="创建" Click="SaveLibraryFolder"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
                         <TextBox Grid.Row="1" x:Name="LibraryFeedback" IsReadOnly="True" BorderThickness="0" Background="Transparent" TextWrapping="Wrap" MaxHeight="66" VerticalScrollBarVisibility="Auto"/>
                     </Grid>
                 </TabItem>

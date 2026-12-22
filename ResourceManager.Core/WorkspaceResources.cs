@@ -46,7 +46,20 @@ public sealed partial class WorkspaceClient
     {
         using var request = Authorized(binding, session, method, path);
         if (body is not null) request.Content = JsonContent.Create(body, options: WorkspaceProtocol.Json);
-        using var response = await (path == "relay" || path.StartsWith("storage") ? resourceHttp : http).SendAsync(request, token).ConfigureAwait(false); await Check(response, token).ConfigureAwait(false);
+        using var response = await (path == "relay" || path.StartsWith("storage") ? resourceHttp : http).SendAsync(request, token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode && (path == "library" || path.StartsWith("library/", StringComparison.Ordinal)) &&
+            response.Content.Headers.ContentType?.MediaType == "application/json")
+        {
+            try
+            {
+                var error = await response.Content.ReadFromJsonAsync<JsonElement>(token).ConfigureAwait(false);
+                if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("error", out var message) &&
+                    message.ValueKind == JsonValueKind.String && message.GetString() is { Length: > 0 and <= 400 } text)
+                    throw new WorkspaceException(text, response.StatusCode);
+            }
+            catch (JsonException) { }
+        }
+        await Check(response, token).ConfigureAwait(false);
         return await response.Content.ReadFromJsonAsync<T>(WorkspaceProtocol.Json, token).ConfigureAwait(false) ?? throw new InvalidDataException("资源服务响应为空。");
     }
     public Task<bool> PublishAsync(ServerBinding binding, WorkspaceSession session, WorkspacePublishedCatalog catalog, CancellationToken token) => SendJsonAsync<bool>(binding, session, HttpMethod.Put, "catalog", catalog, token);

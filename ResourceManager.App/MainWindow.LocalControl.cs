@@ -12,7 +12,7 @@ public partial class MainWindow
     private async Task<LocalControlResponse> ConnectLanFromControlAsync(LocalControlRequest request, CancellationToken token)
     {
         if (exiting || !node.IsRunning || workspaceClient == null) return new(false, "client_not_ready");
-        if (editingServer || changingServer || libraryEditing || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
+        if (editingServer || changingServer || libraryEditing || libraryNaming || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
             return new(false, "client_busy");
         if (!Guid.TryParse(request.ServerId, out var expected) ||
             !Uri.TryCreate(request.ServerAddress, UriKind.Absolute, out var endpoint) ||
@@ -41,7 +41,7 @@ public partial class MainWindow
 
     private LocalControlResponse HandleLocalControl(LocalControlRequest request)
     {
-        var unsaved = libraryEditing || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
+        var unsaved = libraryEditing || libraryNaming || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
         var state = new
         {
             protocol = 1,

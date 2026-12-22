@@ -15,15 +15,16 @@ using ResourceManager.App;
 using ResourceManager.Core;
 using ResourceManager.Server;
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly string Output = Path.GetFullPath("dist/server-checks");
     private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static int checks;
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
-        var rootDir = Path.Combine(Output, "data-" + Guid.NewGuid().ToString("N"));
+        var libraryOnly = args.Contains("--library-only");
+        var rootDir = Path.Combine(Output, (libraryOnly ? "library-" : "data-") + Guid.NewGuid().ToString("N"));
         NodeDefaults.UseDataDirectory(Path.Combine(rootDir, "client"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
@@ -136,6 +137,21 @@ internal static class Program
                 var fetch = await window.HandleAiBridgeAsync(new(1, "library_fetch", Environment.ProcessId,
                     System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, itemId = first.Id, version = 1 })), default);
                 Require(fetch.Success && File.ReadAllText(System.Text.Json.JsonSerializer.SerializeToElement(fetch.Data).GetProperty("path").GetString()!) == "Shared through server", "AI fetch pins version and returns verified file");
+                if (libraryOnly)
+                {
+                    await CheckLibraryFolders(window, row, client, other, otherBinding, session, first.Id, sharedPath);
+                    var originalAddress = one.Address;
+                    await one.DisposeAsync(); one = null;
+                    await Until(() => row.Status.StartsWith("离线"));
+                    one = await Host.Start(Path.Combine(rootDir, "one"), originalAddress);
+                    await Until(() => row.Status == "在线");
+                    var index = new LibraryIndex(await client.LibraryCatalogAsync(row.Binding, row.Session!, default));
+                    Require(index.Matches(index.Catalog.Items.Single(i => i.Id == first.Id),
+                        index.ResolveScope("训练平台/通用模块"), "", "Unity") && index.References(first.Id).Count() == 1,
+                        "renamed paths, tags and a single remaining reference survive restart");
+                    Console.WriteLine($"PASS {checks} library checks");
+                    return;
+                }
                 var now = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
                 var plan = new NoticePlan("例会", "请参加例会", [editor], now.AddSeconds(-1), true, 3);
                 Require(plan.Due(plan.Start.AddTicks(-1)) == 0 && plan.Due(plan.Start) == 1 &&

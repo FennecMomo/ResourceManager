@@ -29,6 +29,11 @@ public sealed partial class WorkspaceHub
     {
         lock (gate) Authenticate(token, device, false);
         using var db = Open();
+        return ReadLibrary(db);
+    }
+
+    private static LibraryItem[] ReadLibrary(Microsoft.Data.Sqlite.SqliteConnection db)
+    {
         using var cmd = Command(db, "SELECT json FROM library ORDER BY rowid DESC");
         using var reader = cmd.ExecuteReader();
         var items = new List<LibraryItem>();
@@ -81,6 +86,18 @@ public sealed partial class WorkspaceHub
     {
         if (item.Revision != edit.Revision)
             throw new WorkspaceException("资源信息已更新，请刷新。", HttpStatusCode.Conflict);
+        var folder = edit.FolderId ?? item.FolderId;
+        if (folder != "" && folder != item.FolderId)
+        {
+            using var find = Command(tx.Connection!, "SELECT 1 FROM library_folders WHERE id=$id", "$id", folder);
+            find.Transaction = tx;
+            if (find.ExecuteScalar() == null) throw new WorkspaceException("所选目录已不存在，请刷新。", HttpStatusCode.Conflict);
+            using var links = Command(tx.Connection!, "SELECT 1 FROM library_references WHERE item=$id LIMIT 1", "$id", item.Id);
+            links.Transaction = tx;
+            if (links.ExecuteScalar() != null)
+                throw new WorkspaceException("此全局资源仍被项目引用，请先移除引用再移动。", HttpStatusCode.Conflict);
+        }
+        var tags = edit.Tags == null ? item.Tags : ValidateLibraryValue(() => LibraryCatalog.NormalizeTags(edit.Tags));
         if (string.IsNullOrWhiteSpace(edit.Name) || edit.Name.Length > 100 || !LibraryItem.Categories.Contains(edit.Category)
             || edit.Description is null || edit.Description.Length > 1000 || edit.Cover?.Length > 524288)
             throw new WorkspaceException("名称、分类、简介或封面无效。", HttpStatusCode.BadRequest);
@@ -94,7 +111,7 @@ public sealed partial class WorkspaceHub
             cover.Transaction = tx;
             cover.ExecuteNonQuery();
         }
-        return item with { Name = edit.Name.Trim(), Category = edit.Category, Description = edit.Description.Trim(),
+        return item with { Name = edit.Name.Trim(), Category = edit.Category, Description = edit.Description.Trim(), Tags = tags, FolderId = folder,
             Revision = item.Revision + 1, HasCover = edit.Cover == null ? item.HasCover : edit.Cover.Length != 0 };
     }
 
@@ -122,6 +139,7 @@ public sealed partial class WorkspaceHub
             update.ExecuteNonQuery();
             tx.Commit();
             Audit("library.edit", device, id, "OK");
+            Signal();
             return item;
         }
     }
@@ -169,6 +187,7 @@ public static partial class WorkspaceEndpoints
     private static void MapLibrary(this WebApplication app)
     {
         const string route = "/api/v1/workspace/library";
+        MapLibraryFolders(app, route);
         app.MapGet(route, (HttpContext c, WorkspaceHub h) => Execute(() => Results.Ok(h.Library(Token(c), Device(c)))));
         app.MapPost(route, (HttpContext c, WorkspaceHub h, LibraryCommit request, CancellationToken ct) =>
             StorageResult(h, c, request.Storage, async () => Results.Ok(await h.CommitLibrary(Token(c), Device(c), request, ct))));

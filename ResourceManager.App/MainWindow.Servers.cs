@@ -85,6 +85,7 @@ public partial class MainWindow
                             row.NoticeWorker = PollNoticesAsync(row, token);
                         row.SupportsResources = capabilities.Features?.Contains("published-resources-v1") == true;
                         row.SupportsLibraryEditing = capabilities.Features?.Contains("library-edit-v1") == true;
+                        row.SupportsLibraryFolders = capabilities.Features?.Contains(LibraryCatalog.Feature) == true;
                         row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
                         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
                     }
@@ -266,7 +267,8 @@ public partial class MainWindow
         public string Features => ServerVersion == null ? "等待连接" : string.Join("、", new[]
         {
             "工作区", SupportsResources ? "资源共享" : null, SupportsStorage ? "文件存储" : null,
-            SupportsLibrary ? "资源库" : null, SupportsNotices ? "定时提醒" : null
+            SupportsLibrary ? "资源库" : null, SupportsLibraryFolders ? "项目目录与标签" : null,
+            SupportsNotices ? "定时提醒" : null
         }.Where(f => f != null));
         internal static ServerTabRow Candidate(WorkspaceCapabilities info, string address)
         {
@@ -274,6 +276,7 @@ public partial class MainWindow
             {
                 Discovered = true, ServerVersion = info.Version,
                 SupportsLibrary = info.Features?.Contains("library-v1") == true,
+                SupportsLibraryFolders = info.Features?.Contains(LibraryCatalog.Feature) == true,
                 SupportsNotices = info.Features?.Contains("notices-v1") == true,
                 SupportsStorage = info.Features?.Contains("stored-resources-v1") == true,
                 SupportsResources = info.Features?.Contains("published-resources-v1") == true
@@ -306,6 +309,7 @@ public partial class MainWindow
         internal bool SupportsStorage;
         internal bool SupportsLibrary;
         internal bool SupportsLibraryEditing;
+        internal bool SupportsLibraryFolders;
         internal bool SupportsNotices;
         internal Task? NoticeWorker;
         internal readonly SemaphoreSlim NoticeWake = new(0, 1);

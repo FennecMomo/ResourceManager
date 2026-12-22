@@ -162,7 +162,7 @@ public partial class HelpWindow : Window
              new("resource_manager_list_messages", "查看指定会话的消息和状态"),
              new("resource_manager_send_message", "发送文字消息"),
              new("resource_manager_send_resource_card", "发送已发布资源卡片"),
-             new("resource_manager_library_search", "检索资源库和版本记录"),
+             new("resource_manager_library_search", "按项目目录、标签和关键词检索资源与历史版本"),
              new("resource_manager_library_fetch", "下载并校验资源库指定版本"),
              new("resource_manager_list_servers", "查看服务器、成员和目录状态"),
              new("resource_manager_list_server_resources", "浏览服务器上的可见资源"),
