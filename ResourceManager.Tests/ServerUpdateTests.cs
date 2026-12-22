@@ -36,7 +36,7 @@ public class ServerUpdateTests
         var releases = JsonSerializer.SerializeToElement(new[]
         {
             Release("server-v1.0.1", url: "https://example.com/other.zip"),
-            Release("server-v1.0.2", size: ServerPackage.Limit + 1), Release("server-v1.0.3", size: 0),
+            Release("server-v1.0.2", size: ResourceManager.Core.ServerUpdateArchive.Limit + 1), Release("server-v1.0.3", size: 0),
             Release("server-v1.0.4", hash: "sha256:fa"), Release("server-v1.0.5", hash: "sha256:" + new string('z', 64))
         });
         Assert.Null(ServerRelease.Select(releases, new(1, 0, 0)));

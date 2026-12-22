@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
 using ResourceManager.Core;
+using ResourceManager.Server;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
@@ -74,6 +75,83 @@ public sealed class PeerIntegrationTests
         Assert.Equal("设计部电脑", peer.Nickname);
         Assert.Equal("127.0.0.1", peer.Ip);
         Assert.Equal(40123, peer.Port);
+    }
+
+    [Fact]
+    public async Task LanServerUpdateDiscoveryDoesNotAddPeersOrExposeOrdinaryFiles()
+    {
+        using var space = new TestSpace();
+        var store = new NodeStore(space.PathFor("publisher"));
+        var port = FreePort();
+        store.SaveSettings("发布电脑", null, port, true);
+        var ordinary = store.AddResource(space.Write("archive.zip", "not an update"), PublishMode.Reference);
+        var invalid = store.AddResource(space.Write("ResourceManager.Server-99.0.0-win-x64.zip", "not signed"), PublishMode.Reference);
+        var discoveryPort = FreeUdpPort();
+        await using var responder = new LanDiscoveryService(store, discoveryPort);
+        await using var node = new PeerNode(store);
+        await node.StartAsync(port, "127.0.0.1");
+        await responder.StartAsync();
+        var peer = Assert.Single(await LanDiscoveryService.DiscoverUpdatePublishersAsync(
+            "server", "办公室", 37644, default, discoveryPort, [IPAddress.Loopback]));
+        Assert.Equal(store.GetSettings().Profile.DeviceId, peer.DeviceId);
+        Assert.Equal(port, peer.Port);
+        Assert.Null(await LanServerRelease.ProbeAsync(peer, default));
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        foreach (var id in new[] { ordinary.Id, invalid.Id, "../updates" })
+        {
+            using var result = await client.GetAsync(ServerUpdatePublisher.Endpoint + "?id=" + id);
+            Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+        }
+        using var catalog = await client.GetAsync("/api/v1/resources");
+        Assert.Equal(HttpStatusCode.Forbidden, catalog.StatusCode);
+        Assert.Empty(store.GetPeers());
+    }
+
+    // Pass an actual signed Windows ZIP when verifying a release. No signing credential is used by the tests.
+    public sealed class SignedServerPackageFactAttribute : FactAttribute
+    {
+        public SignedServerPackageFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RM_TEST_SERVER_PACKAGE")))
+                Skip = "Set RM_TEST_SERVER_PACKAGE to a signed Windows x64 server ZIP.";
+        }
+    }
+
+    [SignedServerPackageFact]
+    public async Task LanServerUpdateUsesSignedVersionAndRechecksGroupBeforeDownload()
+    {
+        using var space = new TestSpace();
+        var store = new NodeStore(space.PathFor("publisher"));
+        var port = FreePort();
+        store.SaveSettings("发布电脑", null, port, true);
+        var source = Environment.GetEnvironmentVariable("RM_TEST_SERVER_PACKAGE")!;
+        var file = space.PathFor("ResourceManager.Server-99.0.0-win-x64.zip");
+        File.Copy(source, file);
+        var published = store.AddResource(file, PublishMode.Reference);
+        store.AddResource(space.Write("ResourceManager.Server-100.0.0-win-x64.zip", "invalid"), PublishMode.Reference);
+        var peer = new DiscoveredPeer(store.GetSettings().Profile.DeviceId, "127.0.0.1", port, "发布电脑");
+        await using var node = new PeerNode(store);
+        await node.StartAsync(port, "127.0.0.1");
+        var release = Assert.IsType<LanServerRelease>(await LanServerRelease.ProbeAsync(peer, default));
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(source))
+            Assert.Equal(ServerPackage.Inspect(archive).Version, release.Version.ToString());
+        Assert.Equal(published.Id, release.Package.ResourceId);
+        var copy = space.PathFor("download.zip");
+        await release.DownloadAsync(copy, default);
+        using (var original = File.OpenRead(source))
+        using (var downloaded = File.OpenRead(copy))
+            Assert.Equal(await SHA256.HashDataAsync(original), await SHA256.HashDataAsync(downloaded));
+        Assert.Throws<InvalidDataException>(() => ServerPackage.Extract(copy, space.PathFor("staged"), "0.0.1", [0]));
+        var group = store.SaveResourceGroup("内部");
+        store.MoveResourceToGroup(published.Id, group.Id);
+        store.SetGroupPermission(group.Id, GroupAccess.Private, []);
+        Assert.Null(await LanServerRelease.ProbeAsync(peer, default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => release.DownloadAsync(space.PathFor("forbidden.zip"), default));
+        store.SetGroupPermission(group.Id, GroupAccess.Public, []);
+        Assert.NotNull(await LanServerRelease.ProbeAsync(peer, default));
+        store.RemoveResource(published.Id);
+        await Assert.ThrowsAsync<InvalidDataException>(() => release.DownloadAsync(space.PathFor("removed.zip"), default));
+        Assert.Empty(store.GetPeers());
     }
 
     [Fact]

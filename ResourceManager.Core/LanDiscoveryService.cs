@@ -40,7 +40,7 @@ public sealed class LanDiscoveryService(NodeStore store, int discoveryPort = Nod
         }
     }
 
-    public async Task<IReadOnlyList<DiscoveredPeer>> DiscoverAsync(
+    public Task<IReadOnlyList<DiscoveredPeer>> DiscoverAsync(
         TimeSpan duration,
         CancellationToken cancellationToken = default,
         IEnumerable<IPAddress>? broadcastAddresses = null,
@@ -48,8 +48,24 @@ public sealed class LanDiscoveryService(NodeStore store, int discoveryPort = Nod
     {
         if (duration <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(duration));
         var settings = store.GetSettings();
-        var request = JsonSerializer.SerializeToUtf8Bytes(
-            new DiscoveryPacket(Protocol, "query", settings.Profile.DeviceId, settings.Profile.Nickname, settings.ListenPort), Json);
+        return QueryAsync(new(Protocol, "query", settings.Profile.DeviceId, settings.Profile.Nickname, settings.ListenPort),
+            discoveryPort, duration, cancellationToken, broadcastAddresses, peerFound);
+    }
+
+    // No client database, peer registration or inbound listener is needed for an update check.
+    internal static Task<IReadOnlyList<DiscoveredPeer>> DiscoverUpdatePublishersAsync(
+        string serverId, string serverName, int port, CancellationToken token,
+        int discoveryPort = NodeDefaults.DiscoveryPort, IEnumerable<IPAddress>? addresses = null) =>
+        QueryAsync(new(Protocol, "server-update-query", serverId, serverName, port), discoveryPort,
+            TimeSpan.FromMilliseconds(1500), token, addresses ?? GetBroadcastAddresses()
+                .Where(ip => ip.Equals(IPAddress.Broadcast) || WorkspaceProtocol.IsPrivateIPv4(ip)).Append(IPAddress.Loopback), null);
+
+    private static async Task<IReadOnlyList<DiscoveredPeer>> QueryAsync(DiscoveryPacket query, int discoveryPort,
+        TimeSpan duration, CancellationToken cancellationToken, IEnumerable<IPAddress>? broadcastAddresses,
+        Action<DiscoveredPeer>? peerFound)
+    {
+        var updates = query.Type == "server-update-query";
+        var request = JsonSerializer.SerializeToUtf8Bytes(query, Json);
         using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
         udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
 
@@ -87,14 +103,15 @@ public sealed class LanDiscoveryService(NodeStore store, int discoveryPort = Nod
             try { response = await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { break; }
 
-            var packet = ReadPacket(response.Buffer, "response");
-            if (packet is null || packet.DeviceId == settings.Profile.DeviceId) continue;
+            var packet = ReadPacket(response.Buffer, updates ? "server-update-response" : "response");
+            if (packet is null || packet.DeviceId == query.DeviceId) continue;
             var address = response.RemoteEndPoint.Address;
             if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-            if (address.AddressFamily != AddressFamily.InterNetwork) continue;
+            if (address.AddressFamily != AddressFamily.InterNetwork || updates && !WorkspaceProtocol.IsLanOrLoopback(address)) continue;
             var peer = new DiscoveredPeer(packet.DeviceId, address.ToString(), packet.Port, packet.Nickname.Trim());
-            if (!found.TryGetValue(packet.DeviceId, out var previous) || previous != peer) {
-                found[packet.DeviceId] = peer;
+            var key = updates ? peer.Ip + ":" + peer.Port : packet.DeviceId;
+            if (!found.TryGetValue(key, out var previous) || previous != peer) {
+                found[key] = peer;
                 peerFound?.Invoke(peer);
             }
         }
@@ -111,11 +128,14 @@ public sealed class LanDiscoveryService(NodeStore store, int discoveryPort = Nod
                 UdpReceiveResult request;
                 try { request = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false); }
                 catch (SocketException) when (!cancellationToken.IsCancellationRequested) { continue; }
-                var packet = ReadPacket(request.Buffer, "query");
+                var packet = ReadPacket(request.Buffer, "query", "server-update-query");
+                if (packet is null) continue;
+                var updates = packet.Type == "server-update-query";
+                if (updates && !WorkspaceProtocol.IsLanOrLoopback(request.RemoteEndPoint.Address)) continue;
                 var settings = store.GetSettings();
-                if (packet is null || packet.DeviceId == settings.Profile.DeviceId) continue;
+                if (packet.DeviceId == settings.Profile.DeviceId) continue;
                 var response = JsonSerializer.SerializeToUtf8Bytes(
-                    new DiscoveryPacket(Protocol, "response", settings.Profile.DeviceId,
+                    new DiscoveryPacket(Protocol, updates ? "server-update-response" : "response", settings.Profile.DeviceId,
                         settings.Profile.Nickname, settings.ListenPort), Json);
                 try { await udp.SendAsync(response, request.RemoteEndPoint, cancellationToken).ConfigureAwait(false); }
                 catch (SocketException) when (!cancellationToken.IsCancellationRequested) { }
@@ -126,13 +146,14 @@ public sealed class LanDiscoveryService(NodeStore store, int discoveryPort = Nod
         catch (SocketException) when (cancellationToken.IsCancellationRequested) { }
     }
 
-    private static DiscoveryPacket? ReadPacket(byte[] bytes, string expectedType)
+    private static DiscoveryPacket? ReadPacket(byte[] bytes, string expectedType, string? otherType = null)
     {
         if (bytes.Length is 0 or > 4096) return null;
         try
         {
             var packet = JsonSerializer.Deserialize<DiscoveryPacket>(bytes, Json);
-            return packet is not null && packet.Protocol == Protocol && packet.Type == expectedType &&
+            return packet is not null && packet.Protocol == Protocol &&
+                   (packet.Type == expectedType || otherType != null && packet.Type == otherType) &&
                    !string.IsNullOrWhiteSpace(packet.DeviceId) && packet.DeviceId.Length <= 100 &&
                    !string.IsNullOrWhiteSpace(packet.Nickname) && packet.Nickname.Length <= 80 &&
                    packet.Port is >= 1 and <= 65535

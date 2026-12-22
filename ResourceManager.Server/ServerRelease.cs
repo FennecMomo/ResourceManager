@@ -47,7 +47,7 @@ internal record ServerRelease(Version Version, Uri Url, long Size, string Digest
                 var url = new Uri($"https://github.com/FennecMomo/ResourceManager/releases/download/{tag}/{FileName}");
                 var size = asset.GetProperty("size").GetInt64();
                 var digest = asset.TryGetProperty("digest", out var field) ? field.GetString() : null;
-                if (size is <= 0 or > ServerPackage.Limit || digest is not { Length: 71 } ||
+                if (size is <= 0 or > ServerUpdateArchive.Limit || digest is not { Length: 71 } ||
                     !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit) ||
                     asset.GetProperty("browser_download_url").GetString() != url.AbsoluteUri)
                     continue;

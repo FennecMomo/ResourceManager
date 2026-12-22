@@ -70,7 +70,7 @@ public sealed class PeerNode : IAsyncDisposable
             {
                 context.Response.StatusCode = 401; return;
             }
-            if (context.Request.Path.Value is not ("/api/v1/health" or "/api/v1/hello" or "/api/v1/auth/hello") && !signed)
+            if (context.Request.Path.Value is not ("/api/v1/health" or "/api/v1/hello" or "/api/v1/auth/hello" or ServerUpdatePublisher.Endpoint) && !signed)
             {
                 var ip = RemoteIp(context);
                 if (!store.IsKnownIp(ip))
@@ -93,6 +93,8 @@ public sealed class PeerNode : IAsyncDisposable
             await next();
         });
         instance.MapGet("/api/v1/health", () => Results.Ok(Self()));
+        var serverUpdates = new ServerUpdatePublisher(store, catalog);
+        instance.MapGet(ServerUpdatePublisher.Endpoint, (HttpContext context, string? id) => serverUpdates.Serve(context, id));
         instance.MapPost("/api/v1/hello", (PeerHello hello, HttpContext context) =>
         {
             if (string.IsNullOrWhiteSpace(hello.DeviceId) || hello.DeviceId.Length > 100 ||

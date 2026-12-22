@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
+using ResourceManager.Core;
 
 namespace ResourceManager.Server;
 
@@ -13,6 +14,7 @@ internal record UpdateStatus(string State, string From, string To, DateTimeOffse
 internal static class ServerUpdates
 {
     private record Candidate(string Path, Version Version);
+    private record Remote(Version Version, Func<string, CancellationToken, Task> Download, byte[]? Manifest = null);
     private record Prepared(string Id, string Directory, string Version);
 
     public static void MapServerUpdates(this WebApplication app, ServerRuntimeOptions options, ServerStore store, string[] args)
@@ -22,7 +24,7 @@ internal static class ServerUpdates
         var root = current.Parent?.FullName ?? current.FullName;
         var marker = Path.Combine(root, "managed-v1");
         var enabled = OperatingSystem.IsWindows() && current.Name == "current" &&
-            Path.GetFileName(Environment.ProcessPath) == ServerPackage.ProgramName && args is ["--config", _] &&
+            Path.GetFileName(Environment.ProcessPath) == ServerUpdateArchive.ProgramName && args is ["--config", _] &&
             Path.IsPathFullyQualified(args[1]) && File.Exists(marker) &&
             File.ReadAllText(marker).Equals(args[1], StringComparison.OrdinalIgnoreCase) &&
             !Path.GetFullPath(options.DataDirectory).StartsWith(current.FullName.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
@@ -37,11 +39,11 @@ internal static class ServerUpdates
 
         var mutex = new SemaphoreSlim(1, 1);
         Prepared? prepared = null;
-        ServerRelease? online = null;
+        Remote? online = null;
         var restarting = false;
         app.MapGet(endpoint, () => Results.Ok(new
         {
-            enabled, options.Version, options.ServerName,
+            enabled, options.Version, options.ServerName, lanEnabled = options.DiscoveryEnabled,
             sources = enabled ? sources : [],
             last = enabled ? ReadStatus(folder) : null
         }));
@@ -70,19 +72,41 @@ internal static class ServerUpdates
 
         Task<IResult> Check(HttpContext context) => Locked(context, async () =>
         {
+            online = null;
             var (best, warnings) = FindPackage(sources, options.Version);
-            if (context.Request.Query["online"] == "true")
+            if (options.DiscoveryEnabled)
             {
                 try
                 {
-                    online = await ServerRelease.CheckAsync(best?.Version ?? Version.Parse(options.Version), context.RequestAborted);
-                    if (online != null)
-                        return Results.Ok(new { version = online.Version.ToString(), file = "GitHub · " + Path.GetFileName(online.Url.AbsolutePath), online = true, warnings });
+                    var lan = await LanServerRelease.FindAsync(store.ServerId, options, warnings, context.RequestAborted);
+                    if (lan != null && (best == null || lan.Version >= best.Version))
+                    {
+                        online = new(lan.Version, lan.DownloadAsync, lan.Package.Proof.Data);
+                        return Results.Ok(new
+                        {
+                            version = lan.Version.ToString(), source = "lan", online = true, warnings,
+                            file = $"局域网 · {lan.Peer.Nickname}（{lan.Peer.Ip}）· 我的发布"
+                        });
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                { warnings.Add("无法检查局域网发布。" + ex.Message); }
+            }
+            if (best == null && context.Request.Query["online"] == "true")
+            {
+                try
+                {
+                    var github = await ServerRelease.CheckAsync(Version.Parse(options.Version), context.RequestAborted);
+                    if (github != null)
+                    {
+                        online = new(github.Version, github.DownloadAsync);
+                        return Results.Ok(new { version = github.Version.ToString(), file = "GitHub · " + Path.GetFileName(github.Url.AbsolutePath), source = "github", online = true, warnings });
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 { warnings.Add("无法检查 GitHub 版本。" + ex.Message); }
             }
-            return Results.Ok(new { version = best?.Version.ToString(), file = Path.GetFileName(best?.Path), online = false, warnings });
+            return Results.Ok(new { version = best?.Version.ToString(), file = Path.GetFileName(best?.Path), source = best == null ? null : "directory", online = false, warnings });
         });
         app.MapPost(endpoint + "/check", (Delegate)Check);
 
@@ -96,11 +120,12 @@ internal static class ServerUpdates
             try
             {
                 string zip;
+                byte[]? manifest = null;
                 if (request.ContentType == "application/zip")
                 {
-                    if (request.ContentLength is > ServerPackage.Limit) return Results.StatusCode(413);
+                    if (request.ContentLength is > ServerUpdateArchive.Limit) return Results.StatusCode(413);
                     if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-                        limit.MaxRequestBodySize = ServerPackage.Limit;
+                        limit.MaxRequestBodySize = ServerUpdateArchive.Limit;
                     await using (var output = new FileStream(uploaded, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
                         await request.Body.CopyToAsync(output, context.RequestAborted);
                     zip = uploaded;
@@ -109,7 +134,8 @@ internal static class ServerUpdates
                 {
                     if (online == null || request.Query["release"] != online.Version.ToString())
                         return Results.Conflict("在线版本已变化，请重新检查。");
-                    await online.DownloadAsync(uploaded, context.RequestAborted);
+                    await online.Download(uploaded, context.RequestAborted);
+                    manifest = online.Manifest;
                     zip = uploaded;
                 }
                 else
@@ -118,7 +144,7 @@ internal static class ServerUpdates
                     if (best == null) return Results.BadRequest("未发现更高版本的已签名安装包。");
                     zip = best.Path;
                 }
-                var info = ServerPackage.Extract(zip, Path.Combine(dir, "staged"), options.Version);
+                var info = ServerPackage.Extract(zip, Path.Combine(dir, "staged"), options.Version, manifest);
                 if (request.Query.ContainsKey("release") && info.Version != request.Query["release"])
                     return Results.BadRequest("安装包版本与在线发布版本不一致。");
                 if (prepared != null) DeleteWork(prepared.Directory);
@@ -177,7 +203,7 @@ internal static class ServerUpdates
                 {
                     try
                     {
-                        if (new FileInfo(file).Length > ServerPackage.Limit) throw new InvalidDataException("安装包过大。");
+                        if (new FileInfo(file).Length > ServerUpdateArchive.Limit) throw new InvalidDataException("安装包过大。");
                         using var zip = ZipFile.OpenRead(file);
                         var next = Version.Parse(ServerPackage.Inspect(zip).Version);
                         if (next > (best?.Version ?? Version.Parse(version))) best = new(file, next);

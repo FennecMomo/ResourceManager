@@ -12,6 +12,7 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.13" />
     <EmbeddedResource Include="..\tools\delta\xdelta3.exe" LogicalName="ResourceManager.Xdelta3.exe" />
     <EmbeddedResource Include="..\tools\delta\LICENSE" LogicalName="ResourceManager.Xdelta3.LICENSE" />
+    <EmbeddedResource Include="..\ResourceManager.Server\ReleaseKey.pub" LogicalName="ResourceManager.ReleaseKey" />
   </ItemGroup>
 
 </Project>

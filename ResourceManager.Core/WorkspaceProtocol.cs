@@ -30,6 +30,13 @@ public static class WorkspaceProtocol
     public static bool IsPrivateIPv4(IPAddress address) =>
         address.GetAddressBytes() is [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
 
+    internal static bool IsLanOrLoopback(IPAddress? address)
+    {
+        if (address is null) return false;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        return IPAddress.IsLoopback(address) || IsPrivateIPv4(address);
+    }
+
     public static string NormalizeAddress(string address)
     {
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.UserInfo) ||

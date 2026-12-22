@@ -62,7 +62,7 @@ async function check(online = false) {
   }
   pending = release = null;
   target(null);
-  message(online ? '正在检查更新目录和 GitHub 发布版本…' : '正在检查更新目录…');
+  message('正在读取更新配置…');
   try {
     const info = await api();
     render(info);
@@ -70,11 +70,13 @@ async function check(online = false) {
       message('此部署方式需要手动升级。使用 Windows x64 安装包中的 Install.cmd 安装后，即可在此更新。');
       return;
     }
+    const sources = info.lanEnabled ? '局域网「我的发布」和更新目录' : '更新目录';
+    message('正在检查' + sources + (online ? '，未发现新版时将检查 GitHub…' : '…'));
     const result = await api(online ? '/check?online=true' : '/check');
-    if (result.online) release = result.version;
+    if (result.online) release = result;
     byId('prepare').textContent = release ? '下载并校验' : '校验更新包';
     target(result.version);
-    message(result.version ? result.file : online && !result.warnings.length ? '未发现更高版本。' : '更新目录中没有更高版本的已签名安装包。');
+    message(result.version ? result.file : online ? '未发现可用的更高版本。' : sources + '中未发现更高版本。');
     byId('warnings').hidden = !result.warnings.length;
     byId('warnings').textContent = result.warnings.join('\n');
   } catch (error) {
@@ -88,12 +90,12 @@ async function check(online = false) {
 async function prepare(file) {
   busy(true);
   target(null);
-  message(release && !file ? '正在从 GitHub 下载并校验更新包…' : '正在校验发布签名和文件完整性…');
+  message(release && !file ? '正在下载并校验更新包…　' + release.file : '正在校验发布签名和文件完整性…');
   try {
     if (file && file.size > 256 * 1024 * 1024) throw new Error('安装包超过 256 MB。');
-    pending = await api(release && !file ? '/prepare?release=' + encodeURIComponent(release) : '/prepare', file);
+    pending = await api(release && !file ? '/prepare?release=' + encodeURIComponent(release.version) : '/prepare', file);
     target(pending.version, true);
-    message('发布签名和文件校验通过。');
+    message('发布签名和文件校验通过。' + (release && !file ? '　' + release.file : ''));
   } catch (error) { message(error.message, true); }
   finally { busy(false); }
 }

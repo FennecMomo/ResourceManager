@@ -82,7 +82,7 @@ internal static class ServerUpdateWorker
         var work = dir.FullName;
         var folder = dir.Parent.FullName;
         var current = Path.Combine(dir.Parent.Parent!.FullName, "current");
-        var exe = Path.Combine(current, ServerPackage.ProgramName);
+        var exe = Path.Combine(current, ResourceManager.Core.ServerUpdateArchive.ProgramName);
         var original = Path.Combine(work, "previous");
         var staged = Path.Combine(work, "staged");
         var backup = Path.Combine(work, "snapshot");
