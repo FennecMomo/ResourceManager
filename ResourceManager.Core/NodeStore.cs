@@ -90,7 +90,11 @@ public sealed partial class NodeStore
                 """;
             migrate.ExecuteNonQuery();
         }
-        if (GetSetting("device_id") is null) SetSetting("device_id", Guid.NewGuid().ToString("N"));
+        if (GetSetting("device_id") is null)
+        {
+            SetSetting("startup_default_pending", "1");
+            SetSetting("device_id", Guid.NewGuid().ToString("N"));
+        }
         if (GetSetting("nickname") is null) SetSetting("nickname", Environment.UserName);
         if (GetSetting("port") is null) SetSetting("port", NodeDefaults.Port.ToString(CultureInfo.InvariantCulture));
         if (GetSetting("close_to_tray") is null) SetSetting("close_to_tray", "1");
@@ -148,17 +152,22 @@ public sealed partial class NodeStore
         }
     }
 
+    // Existing profiles keep their Windows login preference. Only a new profile opts in once.
+    public bool NeedsStartupDefault => GetSetting("startup_default_pending") == "1";
+    public void CompleteStartupDefault() => SetSetting("startup_default_pending", "0");
+
     public AppSettings GetSettings()
     {
         var avatarPath = Path.Combine(DataDirectory, "avatar.png");
         var profile = new NodeProfile(GetSetting("device_id")!, GetSetting("nickname")!, File.Exists(avatarPath) ? File.ReadAllBytes(avatarPath) : null);
-        return new AppSettings(profile, int.Parse(GetSetting("port")!, CultureInfo.InvariantCulture), GetSetting("close_to_tray") == "1", GetSetting("auto_update") == "1");
+        return new AppSettings(profile, int.Parse(GetSetting("port")!, CultureInfo.InvariantCulture), GetSetting("close_to_tray") == "1",
+            GetSetting("auto_update") == "1", GetSetting("auto_connect_server") != "0");
     }
 
     public void SaveSettings(string nickname, byte[]? avatar, int port, bool closeToTray)
         => SaveSettings(nickname, avatar, port, closeToTray, GetSetting("auto_update") == "1");
 
-    public void SaveSettings(string nickname, byte[]? avatar, int port, bool closeToTray, bool autoUpdate)
+    public void SaveSettings(string nickname, byte[]? avatar, int port, bool closeToTray, bool autoUpdate, bool? autoConnectServer = null)
     {
         nickname = nickname.Trim();
         if (nickname.Length is < 1 or > 80) throw new ArgumentException("昵称须为 1 至 80 个字符。");
@@ -171,6 +180,7 @@ public sealed partial class NodeStore
         var path = Path.Combine(DataDirectory, "avatar.png");
         if (avatar is null) { if (File.Exists(path)) File.Delete(path); }
         else File.WriteAllBytes(path, avatar);
+        if (autoConnectServer.HasValue) SetSetting("auto_connect_server", autoConnectServer.Value ? "1" : "0");
     }
 
     public IReadOnlyList<PeerInfo> GetPeers()

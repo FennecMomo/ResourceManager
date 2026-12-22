@@ -15,7 +15,7 @@ internal static partial class Program
         sink.SetValue(window, (Action<string>)copied.Add);
         try
         {
-            ((ListBox)window.FindName("NavList")).SelectedIndex = 2;
+            ((ListBox)window.FindName("NavList")).SelectedIndex = 3;
             var message = new ChatMessage("copy-fixture", "peer", true, "Text", "可复制的中文 🙂\n第二行保持换行", null,
                 null, DateTimeOffset.Now, null, "Delivered", null, 1, null);
             window.ChatMessages.Clear();

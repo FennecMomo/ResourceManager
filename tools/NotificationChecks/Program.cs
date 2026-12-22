@@ -90,7 +90,7 @@ internal static class Program
                 await Task.Delay(80);
                 Call("TickChatNotification");
                 Require((bool)typeof(MainWindow).GetField("chatFlashing", Private)!.GetValue(window)!, "mute expiry restores flashing for existing unread");
-                nav.SelectedIndex = 2;
+                nav.SelectedIndex = 3;
                 Select("a");
                 Require(Unread("a") == 1, "background selected conversation does not mark read");
                 var originalRow = window.ChatMessages.Single();
@@ -129,7 +129,7 @@ internal static class Program
                 foreground = true;
                 Call("ReadVisibleChat");
                 Require(Unread("a") == 1, "foreground non-chat page cannot clear unread");
-                nav.SelectedIndex = 6;
+                nav.SelectedIndex = 7;
                 Control<TextBox>("NicknameBox").Text = "未保存资料";
                 await window.OpenUnreadChatAsync();
                 Require(Control<TabControl>("Tabs").SelectedIndex == 6 && Unread("a") == 1, "canceled settings navigation preserves page and unread");

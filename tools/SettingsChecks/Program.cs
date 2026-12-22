@@ -42,10 +42,17 @@ internal static class Program
                 object? Call(string name, params object?[] args) => typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, args);
                 async Task Navigate(int page)
                 {
-                    Control<ListBox>("NavList").SelectedIndex = page;
+                    Control<ListBox>("NavList").SelectedValue = page.ToString();
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 }
                 var store = new NodeStore();
+                var startupWrites = 0;
+                AutoStartManager.ApplyInitialDefault(store, enabled => { Require(enabled, "new profiles request Windows login startup"); startupWrites++; });
+                AutoStartManager.ApplyInitialDefault(new NodeStore(), _ => startupWrites++);
+                Require(startupWrites == 1 && !store.NeedsStartupDefault, "later launches respect explicit startup opt-out");
+                Require(Control<CheckBox>("AutoStartBox").Content.ToString() == "开机自启", "startup label is concise");
+                var autoConnect = Control<CheckBox>("AutoConnectServerBox");
+                Require(store.GetSettings().AutoConnectServer && autoConnect.IsChecked == true, "new profile auto-connect default");
                 var name = Control<TextBox>("NicknameBox");
                 var port = Control<TextBox>("ListenPortBox");
                 var tabs = Control<TabControl>("Tabs");
@@ -66,13 +73,13 @@ internal static class Program
                 Require(Dirty() && name.Text == "draft" && !(bool)typeof(MainWindow).GetField("exiting", Private)!.GetValue(window)!,
                     "cancel exit preserves the draft and leaves services running");
                 await Navigate(0);
-                Require(tabs.SelectedIndex == 6 && nav.SelectedIndex == 6 && name.Text == "draft", "cancel keeps both selectors and draft");
+                Require(tabs.SelectedIndex == 6 && nav.SelectedIndex == 7 && name.Text == "draft", "cancel keeps both selectors and draft");
                 name.Text = originalName;
                 var before = prompts;
                 await Navigate(0);
                 Require(tabs.SelectedIndex == 0 && prompts == before, "reverted edit needs no prompt");
                 await Navigate(6);
-                foreach (var id in new[] { "CloseToTrayBox", "AutoStartBox" })
+                foreach (var id in new[] { "CloseToTrayBox", "AutoStartBox", "AutoConnectServerBox" })
                 {
                     var box = Control<CheckBox>(id);
                     box.IsChecked = !box.IsChecked;
@@ -107,14 +114,20 @@ internal static class Program
                 registryFails = false;
                 Call("DiscardSettingsEdits");
 
+                autoConnect.IsChecked = false;
+                Require(await (Task<bool>)Call("SaveSettingsAsync")! && !new NodeStore().GetSettings().AutoConnectServer,
+                    "disabled server auto-connect persists after reopening settings");
+                autoConnect.IsChecked = true;
+                Call("DiscardSettingsEdits");
+                Require(autoConnect.IsChecked == false && !Dirty(), "discard keeps server connection preference");
                 var applying = new TaskCompletionSource<bool>();
                 network = () => applying.Task;
                 name.Text = "first save";
-                nav.SelectedIndex = 3;
+                nav.SelectedValue = "3";
                 Require(tabs.SelectedIndex == 6 && !Control<Button>("SaveSettingsButton").IsEnabled, "save awaits network on settings page");
                 name.Text = "second edit";
-                nav.SelectedIndex = 4;
-                Require(tabs.SelectedIndex == 6 && nav.SelectedIndex == 6, "concurrent navigation cannot bypass save");
+                nav.SelectedValue = "4";
+                Require(tabs.SelectedIndex == 6 && nav.SelectedIndex == 7, "concurrent navigation cannot bypass save");
                 applying.SetResult(true);
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Require(tabs.SelectedIndex == 6 && Dirty() && name.Text == "second edit" && store.GetSettings().Profile.Nickname == "first save", "edits during save are not marked saved");

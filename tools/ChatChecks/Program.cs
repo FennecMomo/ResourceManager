@@ -55,7 +55,7 @@ internal static partial class Program
                     input.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice,
                         new TextComposition(InputManager.Current, input, "中文")) { RoutedEvent = phase });
                 }
-                nav.SelectedIndex = 2;
+                nav.SelectedIndex = 3;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Require(conversations.Visibility == Visibility.Collapsed && toggle.ToolTip.ToString() == "展开会话栏", "constructor restores saved collapsed state");
                 Toggle();
@@ -96,7 +96,7 @@ internal static partial class Program
                 Require(input.Text == draft && ((ChatConversationRow)conversations.SelectedItem).PeerId == "peer", "collapse preserves draft and selected conversation");
                 Require(new NodeStore().GetChatConversationsCollapsed(), "collapse survives store reopen");
                 nav.SelectedIndex = 1;
-                nav.SelectedIndex = 2;
+                nav.SelectedIndex = 3;
                 Layout();
                 Require(conversations.Visibility == Visibility.Collapsed && input.Text == draft, "tab changes preserve collapse and draft");
                 Render(root, 1260, 780, "collapsed");

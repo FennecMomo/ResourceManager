@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Windows;
@@ -10,7 +12,11 @@ namespace ResourceManager.App;
 public partial class MainWindow
 {
     public ObservableCollection<ServerTabRow> ServerDirectory { get; } = [];
-    private bool scanningServers, selectingServer, userSelectedServer;
+    private bool selectingServer, userSelectedServer, deferAutomaticJoin;
+    private Task? serverScanTask;
+    private CancellationTokenSource? automaticJoin;
+    private bool CanChooseServerAutomatically => AutoConnectServers && Servers.Count == 0 && !exiting &&
+        !deferAutomaticJoin && !userSelectedServer && !editingServer && !changingServer;
     private ServerTabRow[] discoveredServers = [];
 
     private sealed record DeviceSourceEntry(string Name, ServerTabRow? Server);
@@ -60,7 +66,11 @@ public partial class MainWindow
     {
         if (ServerInspector == null) return;
         var row = ServerList.SelectedItem as ServerTabRow;
-        if (!selectingServer && row != null) userSelectedServer = true;
+        if (!selectingServer && row != null)
+        {
+            userSelectedServer = true;
+            automaticJoin?.Cancel();
+        }
         ServerInspector.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
         ServerEmpty.Visibility = row == null ? Visibility.Visible : Visibility.Collapsed;
         ServerDetailsScroll.ScrollToTop();
@@ -85,55 +95,159 @@ public partial class MainWindow
 
     private void ScanServers_Click(object sender, RoutedEventArgs e) => ScanServers();
 
-    private async void ScanServers()
+    private void ScanServers()
     {
-        if (scanningServers || exiting || !chatDesktopIntegration) return;
-        scanningServers = true;
+        if (serverScanTask is { IsCompleted: false } || exiting || !chatDesktopIntegration) return;
+        serverScanTask = ScanServersAsync(updateCancellation.Token);
+    }
+
+    private async Task ScanServersAsync(CancellationToken token)
+    {
         ServerScan.IsEnabled = false;
         ServerScan.Content = "搜索中…";
         ServerScanError.Text = "";
         try
         {
-            var found = await FeedbackServerDiscovery.DiscoverAsync(allInterfaces: true);
-            var results = await ProbeServersAsync(found.Where(ad => !Servers.Any(s => s.Binding.ServerId == ad.ServerId)));
+            var found = await FeedbackServerDiscovery.DiscoverAsync(cancellationToken: token, allInterfaces: true, inDiscoveryOrder: true);
+            var results = await ProbeServersAsync(found.Where(ad => !Servers.Any(s => s.Binding.ServerId == ad.ServerId)), token);
             if (exiting) return;
             discoveredServers = results;
             RefreshServerDirectory();
+            await TryAutoConnectAsync(results, token);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) { ServerScanError.Text = "局域网搜索失败。" + ex.Message; }
-        finally { scanningServers = false; ServerScan.IsEnabled = true; ServerScan.Content = "刷新局域网"; }
+        finally { ServerScan.IsEnabled = true; ServerScan.Content = "刷新局域网"; }
     }
 
-    internal static async Task<ServerTabRow[]> ProbeServersAsync(IEnumerable<FeedbackServerAdvertisement> advertisements)
+    internal async Task TryAutoConnectAsync(IEnumerable<ServerTabRow> candidates, CancellationToken token)
+    {
+        if (!CanChooseServerAutomatically || automaticJoin != null) return;
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(token);
+        automaticJoin = pending;
+        pending.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            foreach (var candidate in candidates)
+            {
+                if (!CanChooseServerAutomatically || pending.IsCancellationRequested) return;
+                if (!candidate.Discovered) continue;
+                var endpoint = new Uri(candidate.Address);
+                // An HTTP discovery response identifies a candidate, never a remote login transport.
+                if (!endpoint.IsLoopback && endpoint.Scheme != Uri.UriSchemeHttps) continue;
+                var binding = candidate.Binding with { Id = Guid.NewGuid().ToString("N"), Status = "待连接" };
+                WorkspaceSession session;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(5));
+                try
+                {
+                    // JoinAsync checks the identity and signed session before any binding is persisted.
+                    session = await workspaceClient!.JoinAsync(binding, attempt.Token);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or WorkspaceException
+                    or System.IO.InvalidDataException or System.Text.Json.JsonException or System.IO.IOException)
+                {
+                    if (!pending.IsCancellationRequested) AppLog.Write($"无法自动连接服务器 {candidate.Address}", ex);
+                    continue;
+                }
+
+                var accepted = false;
+                try
+                {
+                    // A user may have saved a different server, disabled auto-connect, or started editing meanwhile.
+                    if (!CanChooseServerAutomatically || pending.IsCancellationRequested) return;
+                    var row = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId) { Session = session };
+                    store.SaveServerBinding(binding);
+                    Servers.Add(row);
+                    StartServer(row);
+                    accepted = true;
+                    return;
+                }
+                finally
+                {
+                    if (!accepted)
+                    {
+                        using var leave = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        try { await workspaceClient!.LeaveAsync(binding, session, leave.Token); } catch { }
+                    }
+                }
+            }
+        }
+        finally { automaticJoin = null; }
+    }
+
+    internal static async Task<ServerTabRow[]> ProbeServersAsync(IEnumerable<FeedbackServerAdvertisement> advertisements, CancellationToken token = default)
     {
         var local = NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses)
             .Select(a => a.Address.ToString()).ToHashSet();
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(2), MaxResponseContentBufferSize = 65536 };
-        // Only read the public capability document. Joining uses the normal verified workspace transport.
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        // Resolve candidate addresses concurrently, retaining UDP response order regardless of HTTP latency.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
         using var slots = new SemaphoreSlim(8);
         var checks = advertisements.Where(f => Guid.TryParse(f.ServerId, out _)).Select(async ad =>
         {
+            try { await slots.WaitAsync(deadline.Token); }
+            catch (OperationCanceledException) { return null; }
+            try { return await ProbeServerAsync(http, ad, local.Contains(ad.Address), deadline.Token); }
+            finally { slots.Release(); }
+        });
+        return (await Task.WhenAll(checks)).OfType<ServerTabRow>().ToArray();
+    }
+
+    internal static async Task<ServerTabRow?> ProbeServerAsync(HttpClient http, FeedbackServerAdvertisement ad,
+        bool local, CancellationToken token)
+    {
+        if (!IPAddress.TryParse(ad.Address, out var sender) || sender.AddressFamily != AddressFamily.InterNetwork)
+            return null;
+
+        async Task<WorkspaceCapabilities?> ReadCapabilities(string address)
+        {
             try
             {
-                await slots.WaitAsync(deadline.Token);
-                try
-                {
-                    var address = local.Contains(ad.Address) ? $"http://127.0.0.1:{ad.ApiPort}" : ad.BaseUrl.TrimEnd('/');
-                    using var response = await http.GetAsync(address + "/api/v1/workspace/capabilities", deadline.Token);
-                    if (!response.IsSuccessStatusCode) return null;
-                    var info = await response.Content.ReadFromJsonAsync<WorkspaceCapabilities>(deadline.Token);
-                    if (info == null || info.Protocol != WorkspaceProtocol.Protocol || info.ServerId != ad.ServerId ||
-                        string.IsNullOrWhiteSpace(info.Name) || info.Name.Length > 80 ||
-                        string.IsNullOrWhiteSpace(info.PublicKey) || info.PublicKey.Length > 256) return null;
-                    return ServerTabRow.Candidate(info, address);
-                }
-                finally { slots.Release(); }
+                using var response = await http.GetAsync(address + "/api/v1/workspace/capabilities", token);
+                if (!response.IsSuccessStatusCode) return null;
+                var info = await response.Content.ReadFromJsonAsync<WorkspaceCapabilities>(token);
+                return info != null && info.Protocol == WorkspaceProtocol.Protocol && info.ServerId == ad.ServerId &&
+                    !string.IsNullOrWhiteSpace(info.Name) && info.Name.Length <= 80 &&
+                    !string.IsNullOrWhiteSpace(info.PublicKey) && info.PublicKey.Length <= 256 ? info : null;
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or System.IO.IOException)
             { return null; }
-        });
-        return (await Task.WhenAll(checks)).OfType<ServerTabRow>().ToArray();
+        }
+
+        // Only inspect public metadata until a verified HTTPS endpoint or loopback has been selected.
+        var api = local || IPAddress.IsLoopback(sender) ? $"http://127.0.0.1:{ad.ApiPort}" : ad.BaseUrl.TrimEnd('/');
+        var info = await ReadCapabilities(api);
+        if (local || IPAddress.IsLoopback(sender))
+            return info == null ? null : ServerTabRow.Candidate(info, api);
+
+        async Task<ServerTabRow?> CheckHttps(string address)
+        {
+            var secure = await ReadCapabilities(address);
+            return secure != null && (info == null || secure.PublicKey == info.PublicKey)
+                ? ServerTabRow.Candidate(secure, address) : null;
+        }
+
+        if (await CheckHttps($"https://{sender}") is { } proxy) return proxy;
+        if (info == null && ad.ApiPort != 443 && await CheckHttps($"https://{sender}:{ad.ApiPort}") is { } direct)
+            return direct;
+
+        // An advertised DNS name is only a hint. Never use a hostname that points off the sender's address.
+        var host = info?.Name ?? ad.Name;
+        if (host is { Length: > 0 and <= 253 } && Uri.CheckHostName(host) == UriHostNameType.Dns)
+        {
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
+            lookup.CancelAfter(TimeSpan.FromSeconds(1));
+            try
+            {
+                var addresses = await Dns.GetHostAddressesAsync(host, lookup.Token);
+                if (addresses.Length > 0 && addresses.All(a => a.Equals(sender)) &&
+                    await CheckHttps($"https://{host}") is { } named) return named;
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) { }
+        }
+        return info == null ? null : ServerTabRow.Candidate(info, api);
     }
 }

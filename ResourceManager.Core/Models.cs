@@ -56,7 +56,7 @@ public sealed record ChatProgressReceipt(string MessageId, bool Read, string? Do
 public sealed record ChatProgressQuery(string[] MessageIds);
 public sealed record ChatConversation(string PeerId, string Nickname, long Unread, DateTimeOffset? MutedUntilUtc,
     bool Removed, DateTimeOffset? LastMessageUtc);
-public sealed record AppSettings(NodeProfile Profile, int ListenPort, bool CloseToTray, bool AutoUpdate);
+public sealed record AppSettings(NodeProfile Profile, int ListenPort, bool CloseToTray, bool AutoUpdate, bool AutoConnectServer = true);
 
 public static class NodeDefaults
 {

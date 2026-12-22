@@ -24,7 +24,29 @@ public partial class MainWindow
         Servers.CollectionChanged += (_, _) => { RefreshServerDirectory(); RefreshDeviceSources(); };
         foreach (var binding in store.GetServerBindings()) Servers.Add(new(binding, store.GetSettings().Profile.DeviceId));
     }
-    private void StartServers() { foreach (var row in Servers) StartServer(row); }
+    private bool AutoConnectServers => savedSettings?.AutoConnectServer == true;
+
+    private void StartServers()
+    {
+        if (!AutoConnectServers)
+        {
+            foreach (var row in Servers) row.Update("未连接", null);
+            return;
+        }
+        foreach (var row in Servers) StartServer(row);
+        if (CanChooseServerAutomatically) ScanServers();
+    }
+
+    private void ApplyServerConnectionPreference(bool enabled)
+    {
+        if (!enabled)
+        {
+            automaticJoin?.Cancel();
+            return;
+        }
+        deferAutomaticJoin = false;
+        if (IsLoaded && chatDesktopIntegration) StartServers();
+    }
     private void StartServer(ServerTabRow row)
     {
         if (exiting || row.Worker is { IsCompleted: false }) return;
@@ -33,12 +55,18 @@ public partial class MainWindow
     private async Task RunServerAsync(ServerTabRow row, CancellationToken token)
     {
         var retry = 1; var failures = 0; var cursor = ""; string? profile = null;
+        var initialSession = row.Session;
         try
         {
             while (!token.IsCancellationRequested)
             {
                 try
                 {
+                    if (failures > 0 && !AutoConnectServers)
+                    {
+                        row.Update("未连接", null);
+                        break;
+                    }
                     var currentProfile = JsonSerializer.Serialize(store.GetSettings().Profile, WorkspaceProtocol.Json);
                     if (row.Session is null || currentProfile != profile)
                     {
@@ -46,8 +74,11 @@ public partial class MainWindow
                         row.Update("连接中", null);
                         using var joinDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                         joinDeadline.CancelAfter(TimeSpan.FromSeconds(15));
-                        row.Session = await workspaceClient!.JoinAsync(row.Binding, joinDeadline.Token); profile = currentProfile; cursor = "";
-                        var capabilities = await workspaceClient.InspectAsync(row.Address, joinDeadline.Token);
+                        row.Session = initialSession ?? await workspaceClient!.JoinAsync(row.Binding, joinDeadline.Token);
+                        initialSession = null;
+                        profile = currentProfile;
+                        cursor = "";
+                        var capabilities = await workspaceClient!.InspectAsync(row.Address, joinDeadline.Token);
                         row.ServerVersion = capabilities.Version;
                         row.SupportsNotices = capabilities.Features?.Contains("notices-v1") == true;
                         if (chatDesktopIntegration && row.SupportsNotices && row.NoticeWorker is not { IsCompleted: false })
@@ -61,10 +92,13 @@ public partial class MainWindow
                     watchDeadline.CancelAfter(TimeSpan.FromSeconds(28));
                     var snapshot = await workspaceClient!.WatchAsync(row.Binding, row.Session, cursor, watchDeadline.Token);
                     token.ThrowIfCancellationRequested();
-                    var save = cursor != snapshot.Cursor || row.Status != "在线";
+                    var justConnected = row.Status != "在线";
+                    var save = cursor != snapshot.Cursor || justConnected;
                     cursor = snapshot.Cursor; retry = 1; failures = 0;
                     row.Update("在线", null, snapshot);
                     SelectConnectedServer(row);
+                    if (justConnected && row.SupportsLibrary && Tabs.SelectedItem == LibraryTab &&
+                        (LibraryServer.SelectedItem == null || LibraryServer.SelectedItem == row)) OpenLibrary();
                     if (save) SaveServerState(row);
                     if (row.SupportsResources)
                     {
@@ -89,6 +123,12 @@ public partial class MainWindow
                 {
                     await StopPublicationAsync(row);
                     row.Session = null; cursor = ""; failures++;
+                    if (!AutoConnectServers)
+                    {
+                        row.Update("未连接", ex.Message);
+                        SaveServerState(row);
+                        break;
+                    }
                     var delay = failures >= 3 ? 45 : retry;
                     row.Update(failures >= 3 ? "响应慢 · 稍后重试" : "离线 · 自动重连", ex.Message);
                     SaveServerState(row);
@@ -152,6 +192,8 @@ public partial class MainWindow
     }
     private async Task StopServersAsync()
     {
+        automaticJoin?.Cancel();
+        if (serverScanTask != null) await serverScanTask;
         await Task.WhenAll(Servers.Select(StopServerAsync)); workspaceClient?.Dispose();
     }
     private void AddServer_Click(object sender, RoutedEventArgs e) => EditServer(null);
@@ -159,6 +201,7 @@ public partial class MainWindow
     private void EditServer(ServerTabRow? row, ServerTabRow? candidate = null)
     {
         if (editingServer || changingServer || exiting) return;
+        automaticJoin?.Cancel();
         var dialog = new ServerAddressDialog(row?.Binding, async (name, address) =>
         {
             ServerBinding binding;
@@ -194,7 +237,13 @@ public partial class MainWindow
         if (changingServer || editingServer || exiting || ServerList.SelectedItem is not ServerTabRow { Discovered: false } row) return;
         if (System.Windows.MessageBox.Show(this, $"移除服务器“{row.Binding.Name}”？本机发布资源和局域网设备记录会保留。", "移除服务器", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         changingServer = true;
-        try { await StopServerAsync(row); store.RemoveServerBinding(row.Binding.Id); Servers.Remove(row); }
+        try
+        {
+            await StopServerAsync(row);
+            store.RemoveServerBinding(row.Binding.Id);
+            deferAutomaticJoin = true;
+            Servers.Remove(row);
+        }
         catch (Exception ex) { SetStatus("移除服务器失败：" + ex.Message); if (!exiting) StartServer(row); }
         finally { changingServer = false; }
     }
@@ -209,7 +258,7 @@ public partial class MainWindow
         public string Origin => Discovered ? "局域网" : "已保存";
         public string StatusBrush => Status == "在线" ? "#14785E" : Discovered ? "#2867D9" : "#806125";
         public Visibility SavedVisibility => Discovered ? Visibility.Collapsed : Visibility.Visible;
-        public string ConnectLabel => Discovered ? "连接" : "重新连接";
+        public string ConnectLabel => Discovered || Status == "未连接" ? "连接" : "重新连接";
         public string Features => ServerVersion == null ? "等待连接" : string.Join("、", new[]
         {
             "工作区", SupportsResources ? "资源共享" : null, SupportsStorage ? "文件存储" : null,
@@ -230,8 +279,25 @@ public partial class MainWindow
         }
         public string Header => Name + " · " + Status;
         public string VersionDetail => $"服务端 {ServerVersion ?? "待连接"} · 客户端 {AppVersion}";
-        public string Detail => Discovered ? (new Uri(Address).IsLoopback ? "本机服务，可连接。" :
-            "已发现局域网服务，连接时请填写该服务器的 HTTPS 地址。") : Binding.Error ?? SyncError ?? (Status == "在线" ? $"{Members.Count(m => m.State == "在线")} 台设备在线 · {Members.Count} 台已登记" + (SupportsResources ? "" : " · 资源功能需要服务端 0.2.0") : "保留上次名单，等待服务器连接。");
+        public string Detail
+        {
+            get
+            {
+                if (Discovered)
+                {
+                    var endpoint = new Uri(Address);
+                    if (endpoint.IsLoopback) return "本机服务，可连接。";
+                    return endpoint.Scheme == Uri.UriSchemeHttps ? "已找到可用的 HTTPS 入口。" :
+                        "已发现局域网服务，请在连接时填写该服务器的 HTTPS 地址。";
+                }
+                if (Binding.Error != null) return Binding.Error;
+                if (Status == "未连接") return "自动连接已关闭，可手动连接。";
+                if (SyncError != null) return SyncError;
+                if (Status != "在线") return "保留上次名单，等待服务器连接。";
+                return $"{Members.Count(m => m.State == "在线")} 台设备在线 · {Members.Count} 台已登记" +
+                    (SupportsResources ? "" : " · 资源功能需要服务端 0.2.0");
+            }
+        }
         internal bool SupportsResources;
         internal bool SupportsStorage;
         internal bool SupportsLibrary;
@@ -304,7 +370,8 @@ internal sealed class ServerAddressDialog : Window
         var panel = new StackPanel { Margin = new Thickness(24) };
         panel.Children.Add(new TextBlock { Text = "服务器名称" }); var name = new TextBox { Text = binding?.Name ?? candidate?.Name ?? "我的服务器", MaxLength = 80, Margin = new Thickness(0, 6, 0, 14) }; panel.Children.Add(name);
         var endpoint = candidate == null ? null : new Uri(candidate.Address);
-        var suggested = endpoint?.IsLoopback == true ? candidate!.Address : "https://" + endpoint?.Host;
+        var suggested = endpoint?.IsLoopback == true || endpoint?.Scheme == Uri.UriSchemeHttps
+            ? candidate!.Address : "https://" + endpoint?.Host;
         panel.Children.Add(new TextBlock { Text = endpoint?.IsLoopback == true ? "本机连接地址" : "服务器 HTTPS 地址" });
         var address = new TextBox { Text = binding?.Address ?? suggested, Margin = new Thickness(0, 6, 0, 14) };
         panel.Children.Add(address);

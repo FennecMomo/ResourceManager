@@ -112,7 +112,7 @@ internal static partial class Program
 
     private static async Task CheckChatImageLayoutAsync(MainWindow window, ChatMessage message)
     {
-        ((ListBox)window.FindName("NavList")).SelectedIndex = 2;
+        ((ListBox)window.FindName("NavList")).SelectedIndex = 3;
         window.ChatMessages.Clear();
         window.ChatMessages.Add(new ChatMessageRow(message));
         var root = (FrameworkElement)window.Content;

@@ -141,7 +141,13 @@ public partial class MainWindow : Window
         NicknameBox.Text = settings.Profile.Nickname;
         ListenPortBox.Text = settings.ListenPort.ToString();
         CloseToTrayBox.IsChecked = settings.CloseToTray;
+        if (desktopIntegration)
+        {
+            try { AutoStartManager.ApplyInitialDefault(store, WriteAutoStart); }
+            catch (Exception ex) { AppLog.Write("开机自启设置失败", ex); }
+        }
         AutoStartBox.IsChecked = ReadAutoStart();
+        AutoConnectServerBox.IsChecked = settings.AutoConnectServer;
         DeviceIdText.Text = settings.Profile.DeviceId;
         UpdateStatusText.Text = $"当前版本 v{AppVersion}";
         SetSidebarUpdateState(UpdateIndicatorState.Checking);
@@ -310,7 +316,10 @@ public partial class MainWindow : Window
     private async Task TimerTickAsync()
     {
         if (DateTimeOffset.UtcNow >= nextAutomaticDiscovery)
+        {
+            if (CanChooseServerAutomatically) ScanServers();
             await RefreshDevicesAsync(includeGatewayScan: false);
+        }
         else
             await RefreshAllAsync(skipIfBusy: true);
         await PumpChatSafeAsync();
@@ -632,8 +641,9 @@ public partial class MainWindow : Window
 
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Tabs is not null && NavList.SelectedIndex >= 0 && Tabs.SelectedIndex != NavList.SelectedIndex)
-            Tabs.SelectedIndex = NavList.SelectedIndex;
+        // Keep page numbers stable for commands and local control when sidebar items move.
+        if (Tabs is not null && int.TryParse(NavList.SelectedValue as string, out var page) && Tabs.SelectedIndex != page)
+            Tabs.SelectedIndex = page;
     }
 
     private void UpdatePageHeader()
@@ -652,7 +662,7 @@ public partial class MainWindow : Window
             ("资源库", ""),
         };
         var page = pages[Math.Clamp(Tabs.SelectedIndex, 0, pages.Length - 1)];
-        AnimatePageChange(Tabs.SelectedIndex);
+        AnimatePageChange(NavList.SelectedIndex);
         PageTitleText.Text = page.Title;
         PageSubtitleText.Text = page.Subtitle;
     }
@@ -663,7 +673,7 @@ public partial class MainWindow : Window
         var targetPage = Tabs.SelectedIndex;
         if (!await CanNavigateFromSettingsAsync(targetPage)) return;
         currentPageIndex = targetPage;
-        if (NavList.SelectedIndex != Tabs.SelectedIndex) NavList.SelectedIndex = Tabs.SelectedIndex;
+        NavList.SelectedValue = targetPage.ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdatePageHeader();
         if (Tabs.SelectedItem == LibraryTab && LibraryTab != null) OpenLibrary();
         if (Tabs.SelectedIndex == 7) OpenServerDirectory();

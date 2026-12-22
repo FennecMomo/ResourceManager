@@ -66,6 +66,8 @@ public partial class MainWindow
         CloseToTrayBox.Unchecked += (_, _) => UpdateSettingsSaveHint();
         AutoStartBox.Checked += (_, _) => UpdateSettingsSaveHint();
         AutoStartBox.Unchecked += (_, _) => UpdateSettingsSaveHint();
+        AutoConnectServerBox.Checked += (_, _) => UpdateSettingsSaveHint();
+        AutoConnectServerBox.Unchecked += (_, _) => UpdateSettingsSaveHint();
         savedGatewayName = GatewayNameBox.Text;
         savedGatewayIp = GatewayIpBox.Text;
         GatewayNameBox.TextChanged += (_, _) => UpdateSettingsSaveHint();
@@ -75,6 +77,7 @@ public partial class MainWindow
     private bool HasUnsavedGeneralSettings => savedSettings is { } saved &&
         (NicknameBox.Text != saved.Profile.Nickname || ListenPortBox.Text != saved.ListenPort.ToString() ||
          CloseToTrayBox.IsChecked == true != saved.CloseToTray || AutoStartBox.IsChecked == true != savedAutoStart ||
+         AutoConnectServerBox.IsChecked == true != saved.AutoConnectServer ||
          !(pendingAvatar ?? []).SequenceEqual(saved.Profile.Avatar ?? []));
 
     private void CaptureSavedSettings()
@@ -100,6 +103,7 @@ public partial class MainWindow
         ListenPortBox.Text = saved.ListenPort.ToString();
         CloseToTrayBox.IsChecked = saved.CloseToTray;
         AutoStartBox.IsChecked = savedAutoStart;
+        AutoConnectServerBox.IsChecked = saved.AutoConnectServer;
         pendingAvatar = saved.Profile.Avatar?.ToArray();
         AvatarPreview.Source = AvatarImage(pendingAvatar);
         GatewayNameBox.Text = savedGatewayName;
@@ -113,7 +117,7 @@ public partial class MainWindow
         try
         {
             Tabs.SelectedIndex = page;
-            NavList.SelectedIndex = page;
+            NavList.SelectedValue = page.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         finally { restoringSettingsPage = false; }
     }
@@ -181,12 +185,16 @@ public partial class MainWindow
                 throw new ArgumentException("昵称须为 1 至 80 个字符。");
             var previousPort = store.GetSettings().ListenPort;
             WriteAutoStart(AutoStartBox.IsChecked == true);
-            store.SaveSettings(NicknameBox.Text, pendingAvatar, port, CloseToTrayBox.IsChecked == true, autoUpdate: true);
+            var previousAutoConnect = savedSettings?.AutoConnectServer;
+            var autoConnect = AutoConnectServerBox.IsChecked == true;
+            store.SaveSettings(NicknameBox.Text, pendingAvatar, port, CloseToTrayBox.IsChecked == true, autoUpdate: true, autoConnectServer: autoConnect);
+            store.CompleteStartupDefault();
             persisted = true;
             // Snapshot before the first await so edits made while networking restarts remain dirty.
             NicknameBox.Text = NicknameBox.Text.Trim();
             ListenPortBox.Text = port.ToString();
             CaptureSavedSettings();
+            if (autoConnect != previousAutoConnect) ApplyServerConnectionPreference(autoConnect);
             UpdateIdentity();
             FeedbackEnvironmentText.Text = EnvironmentSummary();
             var discoveryReady = settingsServices is { } services

@@ -90,7 +90,7 @@ public static class FeedbackServerDiscovery
 
     public static async Task<IReadOnlyList<FeedbackServerAdvertisement>> DiscoverAsync(
         int port = FeedbackRules.DefaultDiscoveryPort, TimeSpan? duration = null, CancellationToken cancellationToken = default,
-        bool allInterfaces = false)
+        bool allInterfaces = false, bool inDiscoveryOrder = false)
     {
         using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
         udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
@@ -124,6 +124,6 @@ public static class FeedbackServerDiscovery
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { break; }
             catch (JsonException) { }
         }
-        return found.Values.OrderBy(item => item.Name).ToArray();
+        return inDiscoveryOrder ? found.Values.ToArray() : found.Values.OrderBy(item => item.Name).ToArray();
     }
 }

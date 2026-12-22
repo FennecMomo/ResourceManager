@@ -36,7 +36,7 @@ internal static class Program
         {
             try
             {
-                var services = new SettingsEditorServices(() => false,
+                var services = new SettingsEditorServices(() => args.Contains("--generate-assets"),
                     _ => throw new InvalidOperationException("unexpected registry write"),
                     (_, _) => throw new InvalidOperationException("unexpected network restart"),
                     _ => SettingsLeaveChoice.KeepEditing,
@@ -72,7 +72,17 @@ internal static class Program
                 var navigation = (ListBox)main.FindName("NavList");
                 var tabs = (TabControl)main.FindName("Tabs");
                 Require(navigation.Items.Count == 10 && tabs.Items.Count == 10, "ten pages including resource library");
-                navigation.SelectedIndex = 8;
+                var sidebarOrder = new[] { "设备", "我的发布", "资源库", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "更新历程" };
+                for (var index = 0; index < sidebarOrder.Length; index++)
+                {
+                    navigation.SelectedIndex = index;
+                    Require(((TabItem)tabs.SelectedItem).Header.ToString() == sidebarOrder[index],
+                        $"sidebar position {index + 1} opens {sidebarOrder[index]}");
+                }
+                navigation.SelectedIndex = 2;
+                Require(tabs.SelectedItem == main.LibraryTab && ((TextBlock)main.FindName("PageTitleText")).Text == "资源库",
+                    "third sidebar item opens library directly below publications");
+                navigation.SelectedIndex = 9;
                 root.UpdateLayout();
                 Require(tabs.SelectedIndex == 8 && ((TextBlock)main.FindName("PageTitleText")).Text == "更新历程",
                     "history navigation selects its page without shifting existing modules");
@@ -268,7 +278,7 @@ internal static class Program
             (4, [main.RemoveDownloadButton, main.ResumeDownloadButton, main.OpenDownloadFolderButton])
         })
         {
-            main.NavList.SelectedIndex = page;
+            main.NavList.SelectedValue = page.ToString();
             root.Measure(layout);
             root.Arrange(new Rect(layout));
             root.UpdateLayout();
@@ -361,7 +371,7 @@ internal static class Program
         main.DownloadBadge.Visibility = Visibility.Collapsed;
         foreach (var page in new[] { 2, 3, 4 })
         {
-            main.NavList.SelectedIndex = page;
+            main.NavList.SelectedValue = page.ToString();
             root.UpdateLayout();
             var tabs = main.Tabs;
             var transition = MainWindow.CreatePageTransition(tabs, true);

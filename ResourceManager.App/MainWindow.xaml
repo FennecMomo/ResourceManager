@@ -406,23 +406,23 @@
                     </StackPanel>
                 </StackPanel>
                 <TextBlock Grid.Row="1" Text="工作空间" Style="{StaticResource Caption}" Margin="16,0,0,12" FontWeight="SemiBold"/>
-                <ListBox x:Name="NavList" Grid.Row="2" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="Nav_SelectionChanged" SelectedIndex="0">
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="设备"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="我的发布"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F2;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="聊天"/>
+                <ListBox x:Name="NavList" Grid.Row="2" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="Nav_SelectionChanged" SelectedValuePath="Tag" SelectedIndex="0">
+                    <ListBoxItem Tag="0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="设备"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="1"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="我的发布"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="9"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="资源库"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="2"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F2;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="聊天"/>
                         <Border x:Name="ChatUnreadBadge" Background="#E13745" CornerRadius="9" Padding="6,1" Margin="10,0,0,0" Visibility="Collapsed"><TextBlock x:Name="ChatUnreadText" Foreground="White" FontSize="11" FontWeight="SemiBold"/></Border>
                     </StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock x:Name="FavoriteAnchor" Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="收藏"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock x:Name="DownloadAnchor" Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="下载"/>
+                    <ListBoxItem Tag="3"><StackPanel Orientation="Horizontal"><TextBlock x:Name="FavoriteAnchor" Text="&#xE734;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="收藏"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="4"><StackPanel Orientation="Horizontal"><TextBlock x:Name="DownloadAnchor" Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="下载"/>
                         <Border x:Name="DownloadBadge" Background="{StaticResource Accent}" CornerRadius="10" Padding="7,2" Margin="10,0,0,0" Visibility="Collapsed">
                             <TextBlock x:Name="DownloadBadgeText" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
                         </Border>
                     </StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE939;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="反馈"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="设置"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE968;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="服务器"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="更新历程"/></StackPanel></ListBoxItem>
-                    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="资源库"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="5"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE939;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="反馈"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="6"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="设置"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="7"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE968;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="服务器"/></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="8"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="30"/><TextBlock Text="更新历程"/></StackPanel></ListBoxItem>
                 </ListBox>
                 <StackPanel Grid.Row="3">
                     <Border x:Name="StorageUsagePanel" Background="#F4F8FE" CornerRadius="12" Padding="13" Margin="0,0,0,10">
@@ -949,9 +949,11 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel>
                             <TextBlock Text="连接与运行" Style="{StaticResource PageHeading}"/><TextBlock Text="对方通过你的 IP 地址和监听端口连接。" Style="{StaticResource Caption}" Margin="0,5,0,22"/>
                             <TextBlock Text="监听端口" Style="{StaticResource Caption}" Margin="0,0,0,6"/><TextBox x:Name="ListenPortBox" Width="150" HorizontalAlignment="Left" Margin="0,0,0,18"/>
-                            <CheckBox x:Name="CloseToTrayBox" Content="关闭窗口后继续在系统托盘共享" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,0,0,8"/>
-                            <CheckBox x:Name="AutoStartBox" Content="登录 Windows 后自动启动并在托盘共享" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,0,0,8"/>
-                            <TextBlock Text="开机启动仅为当前 Windows 用户设置，不需要管理员权限。" Style="{StaticResource Caption}"/>
+                            <WrapPanel>
+                                <CheckBox x:Name="CloseToTrayBox" Content="关闭窗口后继续在系统托盘共享" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,0,24,6"/>
+                                <CheckBox x:Name="AutoStartBox" Content="开机自启" ToolTip="登录 Windows 后在系统托盘启动" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,0,24,6"/>
+                                <CheckBox x:Name="AutoConnectServerBox" Content="自动连接服务器" ToolTip="优先连接已保存的服务器，没有保存的连接时自动加入局域网中首个可用服务器" FontSize="13" Foreground="{StaticResource Ink}" Margin="0,0,0,6"/>
+                            </WrapPanel>
                         </StackPanel></Border>
                         <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel>
                             <TextBlock Text="软件更新" Style="{StaticResource PageHeading}"/><TextBlock Text="每次启动会自动检查一次；仅在发现新版本时提醒，由你决定何时下载和安装。安装前会核对版本、大小和 SHA-256。" Style="{StaticResource Caption}" Margin="0,5,0,22" TextWrapping="Wrap"/>

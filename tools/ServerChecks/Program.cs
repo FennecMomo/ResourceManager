@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Net.Http.Json;
 using System.IO;
 using System.Reflection;
@@ -98,7 +99,7 @@ internal static class Program
                 var cover = await other.LibraryCoverAsync(otherBinding, session, first.Id, default);
                 Require(artwork.SequenceEqual(cover.Bytes!) && LibraryArtwork.Decode(cover.Bytes!).PixelWidth > 0, "server cover round trip");
                 await ExpectDenied(() => client.EditLibraryAsync(row.Binding, row.Session!, first.Id, edit, default), conflict, "stale metadata edit rejected");
-                Control<ListBox>("NavList").SelectedIndex = 9;
+                Control<ListBox>("NavList").SelectedIndex = 2;
                 if (Control<ComboBox>("LibraryServer").SelectedItem != row)
                 {
                     await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
@@ -208,7 +209,7 @@ internal static class Program
                 var ownGroup = store.GetResourceGroups().First();
                 var publishDialog = new ServerPublicationDialog(store, "group", ownGroup.Id, ownGroup.Name);
                 Require(publishDialog.Choices.Count() == 2 && !publishDialog.IsVisible, "publication dialog lists both server targets without showing a window"); publishDialog.Close();
-                Control<ListBox>("NavList").SelectedIndex = 7;
+                Control<ListBox>("NavList").SelectedIndex = 8;
                 var directory = Control<ListBox>("ServerList");
                 Require(directory.SelectedItem is MainWindow.ServerTabRow { Status: "在线" }, "server directory initially highlights an active connection");
                 var ad = new FeedbackServerAdvertisement(FeedbackRules.DiscoveryProtocol, "response", row.Binding.ServerId,
@@ -216,6 +217,14 @@ internal static class Program
                 var verified = await MainWindow.ProbeServersAsync([ad, ad with { ServerId = Guid.NewGuid().ToString("N") }]);
                 Require(verified.Length == 1 && verified[0].Binding.PublicKey == row.Binding.PublicKey && verified[0].Name != ad.Name &&
                     verified[0].Address == row.Address, "workspace discovery checks identity and reads actual capabilities on loopback");
+                var remote = ad with { Address = "192.0.2.15", ApiPort = 37644, Name = "Server test" };
+                var publicInfo = (await client.InspectAsync(one.Address)) with { Name = remote.Name };
+                using var tls = new HttpClient(new DiscoveryResponse(publicInfo, publicInfo));
+                var secure = await MainWindow.ProbeServerAsync(tls, remote, false, default);
+                Require(secure?.Address == "https://192.0.2.15", "matching HTTPS endpoint selected for LAN enrollment");
+                using var changed = new HttpClient(new DiscoveryResponse(publicInfo, publicInfo with { PublicKey = "different" }));
+                var unverified = await MainWindow.ProbeServerAsync(changed, remote, false, default);
+                Require(unverified?.Address == "http://192.0.2.15:37644", "different HTTPS key leaves discovery metadata for manual inspection only");
                 var candidate = MainWindow.ServerTabRow.Candidate(new WorkspaceCapabilities(WorkspaceProtocol.Protocol,
                     Guid.NewGuid().ToString("N"), "发现的服务器", "0.6.1", "example", ["library-v1"]), "http://192.168.1.90:37644");
                 typeof(MainWindow).GetField("discoveredServers", Private)!.SetValue(window, new[] { candidate, candidate, verified[0] });
@@ -227,7 +236,7 @@ internal static class Program
                 Require(directory.SelectedItem == candidate && !Control<Button>("ServerUploadButton").IsEnabled,
                     "refresh retains inspected server without enabling uploads to a discovery result");
                 Control<ListBox>("NavList").SelectedIndex = 0;
-                Control<ListBox>("NavList").SelectedIndex = 7;
+                Control<ListBox>("NavList").SelectedIndex = 8;
                 Require(directory.SelectedItem is MainWindow.ServerTabRow { Status: "在线" }, "returning to server page focuses an online connection");
                 directory.SelectedItem = row;
                 var root = (FrameworkElement)window.Content;
@@ -299,6 +308,45 @@ internal static class Program
                 Require(row.Status == "连接受限" && row.Worker!.IsCompleted, "superseded connection stops retries instead of stealing session back");
                 await CallAsync("StopServerAsync", row); store.RemoveServerBinding(row.Binding.Id); window.Servers.Remove(row);
                 Require(store.GetServerBindings().Count == 1 && window.Servers.Single().Status == "在线", "remove leaves other connection active");
+                var saved = window.Servers.Single();
+                var serverTwo = MainWindow.ServerTabRow.Candidate(await client.InspectAsync(two.Address), two.Address);
+                var serverOne = MainWindow.ServerTabRow.Candidate(await client.InspectAsync(one.Address), one.Address);
+                await window.TryAutoConnectAsync([serverOne], default);
+                Require(window.Servers.Single() == saved, "a saved choice prevents a second automatic join");
+                await CallAsync("StopServerAsync", saved);
+                void SetAutomaticConnection(bool enabled)
+                {
+                    var profile = store.GetSettings();
+                    store.SaveSettings(profile.Profile.Nickname, profile.Profile.Avatar, profile.ListenPort, profile.CloseToTray, true, enabled);
+                    typeof(MainWindow).GetMethod("CaptureSavedSettings", Private)!.Invoke(window, null);
+                    typeof(MainWindow).GetMethod("ApplyServerConnectionPreference", Private)!.Invoke(window, [enabled]);
+                }
+                SetAutomaticConnection(false);
+                typeof(MainWindow).GetMethod("StartServers", Private)!.Invoke(window, null);
+                Require(saved.Session == null && saved.Status == "未连接" && saved.ConnectLabel == "连接",
+                    "disabling automatic connections leaves history ready for manual connection");
+                directory.SelectedItem = saved;
+                typeof(MainWindow).GetMethod("ReconnectServer_Click", Private)!.Invoke(window, [window, new RoutedEventArgs()]);
+                await Until(() => saved.Status == "在线");
+                Require(saved.Session != null, "manual connection works while auto-connect is off");
+                await CallAsync("StopServerAsync", saved);
+                store.RemoveServerBinding(saved.Binding.Id);
+                window.Servers.Remove(saved);
+                await window.TryAutoConnectAsync([serverTwo], default);
+                Require(window.Servers.Count == 0 && store.GetServerBindings().Count == 0, "disabled automatic selection skips LAN enrollment");
+                SetAutomaticConnection(true);
+                var mismatch = MainWindow.ServerTabRow.Candidate((await client.InspectAsync(one.Address)) with { PublicKey = "changed" }, one.Address);
+                await window.TryAutoConnectAsync([unverified!, mismatch], default);
+                Require(window.Servers.Count == 0 && store.GetServerBindings().Count == 0, "failed identity verification never saves a server");
+                using var canceled = new CancellationTokenSource();
+                canceled.Cancel();
+                await window.TryAutoConnectAsync([serverOne], canceled.Token);
+                Require(window.Servers.Count == 0 && store.GetServerBindings().Count == 0,
+                    "canceled discovery cannot create a saved binding");
+                await window.TryAutoConnectAsync([serverTwo, serverOne], default);
+                await Until(() => window.Servers.Count == 1 && window.Servers[0].Status == "在线");
+                Require(window.Servers.Single().Address == two.Address && store.GetServerBindings().Single().Address == two.Address &&
+                    directory.SelectedItem == window.Servers[0], "first usable LAN server is joined once, highlighted, and remembered");
                 Require(!window.IsVisible, "all checks ran without opening windows");
                 Console.WriteLine($"PASS: {checks} isolated server UI checks.");
             }
@@ -314,6 +362,19 @@ internal static class Program
     }
     private static async Task Until(Func<bool> condition) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40)); while (!condition()) await Task.Delay(50, timeout.Token); }
     private static void Require(bool value, string message) { if (!value) throw new Exception(message); checks++; Console.WriteLine("PASS " + message); }
+    private sealed class DiscoveryResponse(WorkspaceCapabilities plain, WorkspaceCapabilities secure) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != "/api/v1/workspace/capabilities")
+                throw new InvalidOperationException("Discovery must only read public capabilities");
+            return Task.FromResult(new HttpResponseMessage
+            {
+                Content = JsonContent.Create(request.RequestUri.Scheme == Uri.UriSchemeHttps ? secure : plain)
+            });
+        }
+    }
+
     private sealed class Host(WebApplication app) : IAsyncDisposable
     {
         public string Address => app.Urls.Single();

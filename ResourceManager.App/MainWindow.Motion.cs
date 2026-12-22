@@ -44,7 +44,7 @@ public partial class MainWindow
         {
             if (generation != transitionGeneration) return;
             Tabs.Opacity = 1;
-            if (!CanAnimate || Tabs.SelectedIndex != page) return;
+            if (!CanAnimate || NavList.SelectedIndex != page) return;
             CreatePageTransition(Tabs, page > previous).Begin(Tabs);
             if (NavList.Items[page] is ListBoxItem item &&
                 item.Template?.FindName("NavMarker", item) is Border marker)
