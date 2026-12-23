@@ -35,8 +35,7 @@ public partial class MainWindow
             var args = request.Arguments;
             switch (request.Command)
             {
-                case "library_search":
-                case "library_fetch":
+                case string library when library.StartsWith("library_", StringComparison.Ordinal):
                     return await LibraryBridge(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
@@ -196,7 +195,8 @@ public partial class MainWindow
                     return await HandleAdditionalAiBridgeAsync(request, token);
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException
+            or WorkspaceException or InvalidDataException or FormatException or NotSupportedException or System.Net.Http.HttpRequestException)
         {
             return new(false, ex.Message);
         }

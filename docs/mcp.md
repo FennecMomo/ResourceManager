@@ -51,7 +51,18 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 | `resource_manager_send_message` | 向已登记设备发送文字，离线时进入本机重试队列 | 对外发送 |
 | `resource_manager_send_resource_card` | 发送已发布资源卡片 | 对外发送 |
 | `resource_manager_library_search` | 搜索版本化资源 | 只读 |
-| `resource_manager_library_fetch` | 读取指定版本并校验 | 写入本机独立目录 |
+| `resource_manager_library_fetch` | 读取指定版本并校验 | 写入本机并返回实际路径 |
+| `resource_manager_library_get` | 查看资料、版本、权限、在线授权候选和引用位置 | 只读 |
+| `resource_manager_library_get_cover` | 读取示例图 | 只读 |
+| `resource_manager_library_publish` | 从本机文件或文件夹发布新资源 v1 | 写入服务器 |
+| `resource_manager_library_edit` | 按资料修订号编辑名称、分类、简介、标签或封面 | 发布者或编辑者 |
+| `resource_manager_library_commit` | 按当前文件版本追加新版本 | 发布者或编辑者 |
+| `resource_manager_library_list_folders` | 查看项目目录和引用 | 只读 |
+| `resource_manager_library_create_folder` | 新建项目或子目录 | 写入服务器 |
+| `resource_manager_library_move` | 按资料修订号移动原资源 | 发布者或编辑者 |
+| `resource_manager_library_reference` | 在项目中引用全局资源 | 写入服务器 |
+| `resource_manager_library_unreference` | 移除指定引用并保留源资源 | 引用者或目录管理者 |
+| `resource_manager_library_set_editor` | 授权在线设备或撤销已有授权 | 仅发布者 |
 | `resource_manager_list_servers` | 查看服务器、在线成员和已加载目录 | 只读 |
 | `resource_manager_list_server_resources` | 浏览指定服务器和设备的可见资源 | 只读 |
 | `resource_manager_list_downloads` | 查看下载任务、路径和进度 | 只读 |
@@ -79,6 +90,14 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 1.0.3：`list_messages` 的消息条目新增 `progress`，包含 `read`、`downloadState`、字节进度和 `observedUtc`。发送消息的值是最后取得的远端回执，可能为 null；该只读工具不主动标记已读。
 
 ## 资源库（Windows 1.4.0，Server 0.4.0 起）
+
+Windows 1.10.0 增加资料编辑、提交版本和组织资源的接口。连接的桌面客户端与 MCP 命令都应使用新版。旧会话工具清单可能仍停留在搜索和下载，重连后先检查 `tools/list`。只读验证可使用 `library_get`，无需用上传试权限。下文省略统一前缀 `resource_manager_`。
+
+- `library_get(serverId, itemId)` 返回 `item`、`currentVersion`、`canEdit`、`canManageEditors`、`eligibleEditors` 和引用路径。`library_get_cover` 返回图像块，无图返回 `hasCover=false`。
+- `library_publish(serverId, path, name, category)` 创建 v1，支持可选的 note、description、tags、folder、coverPath。path 与 coverPath 均使用本机绝对路径。`supportsLibraryEditing` 对应服务端 0.6.0 起，标签和目录需 `supportsLibraryFolders`。
+- `library_edit(serverId, itemId, revision)` 修改资料，`revision` 取 `item.revision`。只提交变更字段，tags 整体替换，[] 清空，`clearCover=true` 删除封面。`library_move` 还要指定 folder，移回全局时填“全局资源”。
+- `library_commit(serverId, itemId, baseVersion, path, note)` 追加文件版本。`baseVersion` 取 `currentVersion`。两个版本号各自检查，过期时重新读取并核对，不自动覆盖。`library_set_editor` 仅发布者可用，授权选 `eligibleEditors` 的 deviceId，撤销选 `item.editors` 已有 ID。
+- `library_list_folders` 查看完整目录。`library_create_folder` 省略 parent 时新建项目。`library_reference` 与 `library_unreference` 使用 serverId、itemId 和目标 folder，关联或解除全局资源引用，原文件和历史保留。
 
 先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version) 下载并校验，返回 path。version 为 0 表示最新。两者均不改写服务器。详见 [资源库](library.md)。
 

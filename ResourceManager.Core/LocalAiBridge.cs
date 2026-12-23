@@ -14,11 +14,14 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
     public static string PipeName(int processId) => $"FennecMomo.ResourceManager.Ai.v1.{processId}";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal static TimeSpan CommandTimeout(string command) =>
-        command == "library_fetch" ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(2);
+        command is "library_fetch" or "library_publish" or "library_commit" ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(2);
     public const int MaxRequestCharacters = 32768;
     private static readonly HashSet<string> Commands =
     [
-        "library_search", "library_fetch", "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",
+        "library_search", "library_fetch", "library_get", "library_get_cover", "library_list_folders",
+        "library_publish", "library_commit", "library_edit", "library_create_folder", "library_move",
+        "library_reference", "library_unreference", "library_set_editor",
+        "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",
         "list_publications", "publish", "get_publication_operation", "list_conversations", "list_messages", "send_message", "send_resource_card",
         "list_servers", "list_server_resources", "list_downloads", "download_resource", "pause_download", "resume_download",
         "list_favorites", "add_favorite", "remove_favorite", "set_publication_note", "move_publication",
@@ -28,6 +31,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "check_updates", "get_update_status", "request_ai_search", "get_ai_request", "continue_ai_request",
         "send_ai_result", "cancel_ai_request", "list_ai_requests"
     ];
+    private const int MaxClients = 4;
     private readonly CancellationTokenSource cancellation = new();
     private readonly Task listener;
     private bool disposed;
@@ -35,7 +39,9 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
     public LocalAiBridge(Func<AiBridgeRequest, CancellationToken, Task<AiBridgeResponse>> handler,
         string? pipeName = null)
     {
-        listener = ListenAsync(pipeName ?? PipeName(Environment.ProcessId), handler, cancellation.Token);
+        // A long file transfer must leave room for status, progress and pause requests.
+        listener = Task.WhenAll(Enumerable.Range(0, MaxClients).Select(_ =>
+            ListenAsync(pipeName ?? PipeName(Environment.ProcessId), handler, cancellation.Token)));
     }
 
     private static async Task ListenAsync(string name,
@@ -45,7 +51,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, MaxClients,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -67,7 +73,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
                         text.Append(buffer[0]);
                     }
                     var request = JsonSerializer.Deserialize<AiBridgeRequest>(text.ToString(), Json);
-                    if (request?.Command == "library_fetch") deadline.CancelAfter(CommandTimeout(request.Command));
+                    if (request != null) deadline.CancelAfter(CommandTimeout(request.Command));
                     response = request is null || request.Protocol != 1 || request.ProcessId != Environment.ProcessId
                         ? new(false, "invalid_protocol_or_process")
                         : !Commands.Contains(request.Command)

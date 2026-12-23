@@ -86,6 +86,7 @@ public partial class MainWindow
                 })
             });
         }
+        if (command != "library_fetch") return await LibraryOperation(row, command, args, token);
         var items = await workspaceClient!.LibraryAsync(row.Binding, row.Session!, token);
         var id = Required(args, "itemId", 64);
         var number = OptionalLong(args, "version") ?? 0;
@@ -382,9 +383,9 @@ public partial class MainWindow
         });
     }
 
-    private IEnumerable<EditorChoice> OnlineChoices(ServerTabRow row)
+    private IEnumerable<EditorChoice> OnlineChoices(ServerTabRow row, LibraryItem? item = null)
     {
-        var known = new HashSet<string>(editingItem?.Editors ?? []) { LibraryDevice };
+        var known = new HashSet<string>((item ?? editingItem)?.Editors ?? []) { LibraryDevice };
         var registered = store.GetPeers().Select(p => p.DeviceId).ToHashSet();
         foreach (var peer in Peers.Where(p => p.Status == "在线" && registered.Contains(p.Peer.DeviceId)))
         {

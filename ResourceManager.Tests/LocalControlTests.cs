@@ -111,6 +111,32 @@ public sealed class LocalControlTests
 public sealed class LocalAiBridgeTests
 {
     [Fact]
+    public async Task LongLibraryTransferDoesNotBlockProgressReads()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new LocalAiBridge(async (request, token) =>
+        {
+            if (request.Command == "library_fetch")
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+            return new(true, Data: new { request.Command });
+        });
+        var client = new LocalAiBridgeClient(Environment.ProcessId);
+        var fetch = client.CallAsync("library_fetch");
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            var read = await client.CallAsync("list_downloads").WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("list_downloads", read.GetProperty("command").GetString());
+        }
+        finally { release.TrySetResult(); }
+        Assert.Equal("library_fetch", (await fetch).GetProperty("command").GetString());
+    }
+
+    [Fact]
     public async Task ClientUsesCurrentUserPipeAndReportsHandlerErrors()
     {
         await using var server = new LocalAiBridge((request, _) =>

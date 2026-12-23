@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--library-mcp-only"))
+                {
+                    await CheckLibraryMcp(window, row, store, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);
+                    Console.WriteLine($"PASS {checks} isolated library MCP checks");
+                    return;
+                }
                 var first = await client.PublishLibraryAsync(row.Binding, () => row.Session, null, "示例", "代码模块", "初版", sharedPath, null, default);
                 if (args.Contains("--library-download-only"))
                 {

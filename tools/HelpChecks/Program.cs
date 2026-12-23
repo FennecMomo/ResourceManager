@@ -141,7 +141,7 @@ internal static class Program
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
                 Require(help.Chapters.All(c => c.Steps.Count == 3 && c.Steps.All(s => !string.IsNullOrWhiteSpace(s.Screenshot)) && !string.IsNullOrWhiteSpace(c.Tip)),
                     "every chapter includes three screenshot steps and a note");
-                Require(help.Chapters.Last().Tools?.Count == 47, "MCP chapter documents every current tool");
+                CheckMcpTools(help);
                 var aiChapter = help.Chapters.Last();
                 Require(aiChapter.AiSetupPrompt?.Contains("resource-manager/SKILL.md") == true &&
                     aiChapter.AiSetupPrompt.Contains("resource-library/SKILL.md") && aiChapter.AiSetupPrompt.Contains("resource_manager_library_fetch") &&
@@ -210,6 +210,17 @@ internal static class Program
         return result;
     }
 
+    private static void CheckMcpTools(HelpWindow help)
+    {
+        var implemented = typeof(ResourceManagerMcpTools).GetMethods()
+            .SelectMany(method => method.GetCustomAttributes(typeof(ModelContextProtocol.Server.McpServerToolAttribute), false))
+            .Cast<ModelContextProtocol.Server.McpServerToolAttribute>().Select(tool => tool.Name).Order().ToArray();
+        var chapter = help.Chapters.Last();
+        Require(implemented.SequenceEqual(chapter.Tools!.Select(t => t.Name).Order()), "MCP chapter matches all runtime tool names");
+        Require(implemented.Where(t => t!.StartsWith("resource_manager_library_")).All(t => chapter.AiSetupPrompt!.Contains(t!)),
+            "embedded skill covers each library tool");
+    }
+
     private static async Task CheckAiSetupAsync(MainWindow main, FrameworkElement root, Grid header)
     {
         var button = main.CopyAiSetupButton;
@@ -253,6 +264,7 @@ internal static class Program
         main.AiSetupClipboard = value => copy = value;
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var help = new HelpWindow();
+        CheckMcpTools(help);
         Require(copy != null && copy == help.Chapters.Last().AiSetupPrompt && copy.Contains("resource-manager/SKILL.md") &&
             copy.Contains("resource-library/SKILL.md") && copy.Contains("resource_manager_status") && copy.Contains("resource_manager_list_servers") &&
             copy.Contains("resource_manager_library_search") && main.AiSetupLabel.Text.StartsWith("已复制"),

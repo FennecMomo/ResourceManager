@@ -150,7 +150,7 @@ public partial class HelpWindow : Window
             [T("01", "保持客户端运行", "先正常启动 ResourceManager。AI 使用工具时，本机客户端需要处于运行状态；最小化到托盘也可以。"),
              T("02", "注册 MCP 服务", "在支持本机 stdio MCP 的 AI 客户端中，把当前版本的 ResourceManager.exe 设为命令，并添加 --mcp 参数。Codex 可运行：codex mcp add resource-manager -- <EXE 绝对路径> --mcp。"),
              T("03", "验证并开始使用", "运行 codex mcp get resource-manager 核对路径；在新的 AI 会话中要求它“刷新设备并搜索名称包含报告的资源”。发布或发消息前，请核对目标和内容。")],
-            "AI 会话可能不会热加载刚注册的工具。升级程序后，要把 MCP 注册路径更新为新版 EXE。发布和私发先返回操作 ID，应查询完成状态；下载和上传先返回任务 ID，应查看任务进度。",
+            "升级后检查 MCP 的程序路径。若工具仍是旧列表，重连 MCP 或新开 AI 会话。资源库操作使用当前设备权限，修改资料前检查修订号，提交文件前检查当前版本。普通传输可按任务 ID 查看进度。",
             [new("resource_manager_status", "查看正在运行的客户端状态"),
              new("resource_manager_list_devices", "查看设备、在线状态和连接入口"),
              new("resource_manager_refresh_devices", "后台刷新设备连接"),
@@ -165,6 +165,17 @@ public partial class HelpWindow : Window
              new("resource_manager_send_resource_card", "发送已发布资源卡片"),
              new("resource_manager_library_search", "按项目目录、标签和关键词检索资源与历史版本"),
              new("resource_manager_library_fetch", "下载并校验资源库指定版本"),
+             new("resource_manager_library_get", "查看资料、版本、权限、在线授权候选和引用位置"),
+             new("resource_manager_library_get_cover", "读取示例图"),
+             new("resource_manager_library_publish", "从本机文件或文件夹发布新资源 v1"),
+             new("resource_manager_library_edit", "按资料修订号编辑名称、分类、简介、标签或封面"),
+             new("resource_manager_library_commit", "按当前文件版本追加新版本"),
+             new("resource_manager_library_list_folders", "查看项目目录和引用"),
+             new("resource_manager_library_create_folder", "新建项目或子目录"),
+             new("resource_manager_library_move", "按资料修订号移动原资源"),
+             new("resource_manager_library_reference", "在项目中引用全局资源"),
+             new("resource_manager_library_unreference", "移除指定引用并保留源资源"),
+             new("resource_manager_library_set_editor", "授权在线设备或撤销已有授权"),
              new("resource_manager_list_servers", "查看服务器、成员和目录状态"),
              new("resource_manager_list_server_resources", "浏览服务器上的可见资源"),
              new("resource_manager_list_downloads", "查看下载任务和进度"),
@@ -230,7 +241,7 @@ public partial class HelpWindow : Window
         using var libraryReader = new StreamReader(libraryStream);
         var librarySkill = libraryReader.ReadToEnd().TrimEnd();
         return $"""
-            请帮我把当前 Agent 接入本机的资源管理器，以后我找团队模型、音频、图像、代码模块，或需要跨设备查找和发送文件时，可以调用它的工具。
+            请帮我把当前 Agent 接入本机资源管理器。我需要它查找、下载和发布团队模型、音频、图像、代码模块，编辑资料、提交版本、管理项目引用和编辑授权，也会用它跨设备查找和发送文件。
 
             本机 Windows 客户端的程序路径为 {path}
             保持桌面客户端运行。请在同一个 Windows 用户下注册名为 resource-manager 的 stdio MCP。使用上面的程序作为命令，单独传入 --mcp 参数。请按当前宿主支持的用户级配置格式接入，下面的 JSON 供支持 mcpServers 的宿主使用。
@@ -239,9 +250,11 @@ public partial class HelpWindow : Window
             {config}
             ```
 
-            先检查已有配置。已接入时直接核对路径和工具，保留其他配置，不覆盖同名的无关内容。宿主支持用户级 Skill 时，再按下面的两个模板安装并核对可发现性。如果不支持 Skill，请继续完成 MCP 接入。若当前环境无法访问本机 EXE 或不支持本地 stdio，请说明限制和手动配置步骤。不要控制桌面或模拟鼠标键盘。
+            先检查已有配置。已接入时核对路径和工具，保留其他配置。宿主支持用户级 Skill 时，请安装或更新下方两个模板，保留已有的自定义内容，核对可发现性。不支持 Skill 时继续完成 MCP 接入。如果无法访问本机 EXE 或不支持本地 stdio，请说明限制和手动配置步骤。不要控制桌面或模拟鼠标键盘。
 
-            请用只读操作验证。先列出 MCP 工具并调用 resource_manager_status，再调用 resource_manager_list_servers。若有已连接且支持资源库的服务器，用返回的绑定 id 作为 serverId 调用 resource_manager_library_search。没有在线服务器时，单独说明资源库暂时无法验证。接入测试不需要发送消息、发布资源或下载文件。
+            请只读验证。先列出工具并确认 resource_manager_library_publish、resource_manager_library_edit、resource_manager_library_commit 和 resource_manager_library_set_editor 等写入工具已注册。若只看到搜索和下载，请检查桌面客户端和 MCP 程序均为 1.10.0 或更高版本，重连 MCP 刷新清单。写入工具是否可见与具体资源是否有编辑权限要分别说明。
+
+            调用 resource_manager_status、resource_manager_list_servers。若已连接支持资源库的服务器，用其绑定 id 作为 serverId 调用 resource_manager_library_search，有结果时用 resource_manager_library_get 核对版本、目录和 canEdit。没有在线服务器时说明资源库暂时无法验证。接入测试不要下载、上传、修改、授权或发消息。以后只在我明确要求时按当前设备权限执行相应写入。
 
             最后告诉我配置保存位置、实际验证结果和未完成的步骤。若需重新打开 AI 会话才能使用，请说明，并把等待验证的部分标出来。
 

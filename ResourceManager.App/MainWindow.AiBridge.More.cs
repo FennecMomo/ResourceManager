@@ -54,7 +54,7 @@ public partial class MainWindow
                 {
                     id = row.Binding.Id, serverIdentity = row.Binding.ServerId,
                     row.Name, row.Address, row.Status, row.ServerVersion,
-                    row.SupportsResources, row.SupportsStorage, row.SupportsLibrary, row.SupportsLibraryFolders, row.SyncError,
+                    row.SupportsResources, row.SupportsStorage, row.SupportsLibrary, row.SupportsLibraryEditing, row.SupportsLibraryFolders, row.SyncError,
                     members = row.Members.Select(member => new { member.DeviceId, member.Nickname,
                         member.State, member.Version, member.LastSeen, member.ResourceCount }).ToArray(),
                     catalogOwners = row.Catalogs.Select(catalog => new { deviceId = catalog.Owner,

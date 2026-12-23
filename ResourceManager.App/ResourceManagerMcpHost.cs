@@ -29,7 +29,7 @@ internal static class ResourceManagerMcpHost
 }
 
 [McpServerToolType]
-public static class ResourceManagerMcpTools
+public static partial class ResourceManagerMcpTools
 {
     private static LocalAiBridgeClient Client()
     {
@@ -45,12 +45,12 @@ public static class ResourceManagerMcpTools
     [McpServerTool(Name = "resource_manager_library_search", ReadOnly = true),
      Description("搜索服务器资源库。serverId 来自 list_servers。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
     public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0, string tag = "", string folder = "") =>
-        Call("library_search", new { serverId, query, offset, tag, folder });
+        LibraryCall("library_search", new { serverId, query, offset, tag, folder });
 
-    [McpServerTool(Name = "resource_manager_library_fetch"),
-     Description("下载资源库指定版本到独立本机目录并校验，返回路径。version 为 0 时取最新。不会执行或导入文件。")]
-    public static Task<string> LibraryFetch(string serverId, string itemId, int version = 0) =>
-        Call("library_fetch", new { serverId, itemId, version });
+    [McpServerTool(Name = "resource_manager_library_fetch", Destructive = false),
+     Description("下载资源库指定版本并校验，返回实际本机路径。version 为 0 时取最新。同名自动编号，不会覆盖、执行或导入文件。")]
+    public static Task<string> LibraryFetch(string serverId, string itemId, int version = 0, CancellationToken cancellationToken = default) =>
+        LibraryCall("library_fetch", new { serverId, itemId, version }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_status", ReadOnly = true, OpenWorld = false),
      Description("读取正在运行的 ResourceManager 客户端状态、版本和资料目录；不唤起窗口。")]

@@ -73,12 +73,12 @@ public partial class MainWindow
             unreadChatMessages = chatUnreadCount,
             chatTrayFlashing = chatFlashing,
             preparingPrivateResource = preparingChatResource || preparingChatClipboardImage,
-            publishingResources = publishing,
+            publishingResources = publishing || libraryTransfers > 0,
             editingServer = editingServer || changingServer,
             servers = Servers.Count,
             connectedServers = Servers.Count(s => s.Status == "在线"),
             activeDownloads = activeDownloads.Count,
-            activeUploads = activeUploads.Count,
+            activeUploads = activeUploads.Count + libraryTransfers,
             publishedResources = store.GetResources().Count,
             peers = store.GetPeers().Count,
             aiRequests = aiRequests.ListLocal().Count(s => s.State is "AwaitingApproval" or "Running" or "Sending"),
@@ -91,7 +91,7 @@ public partial class MainWindow
         if (unsaved) return new(false, "unsaved_settings", state);
         if (preparingChatResource || preparingChatClipboardImage) return new(false, "preparing_private_resource", state);
         if (editingServer || changingServer) return new(false, "editing_server", state);
-        if (publishing) return new(false, "publishing_resources", state);
+        if (publishing || libraryTransfers > 0) return new(false, "publishing_resources", state);
         return new(true, Data: state)
         {
             AfterResponse = () => Dispatcher.BeginInvoke(async () =>

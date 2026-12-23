@@ -1,4 +1,4 @@
 interface:
   display_name: "资源管理器资源库"
-  short_description: "从已连接的资源管理器服务器查找、校验并复用版本化文件与代码模块"
-  default_prompt: "使用 $resource-library 查找适合当前项目的资源并按指定版本下载。"
+  short_description: "查找、下载和发布团队资源，编辑资料、提交版本、管理项目引用与编辑授权"
+  default_prompt: "使用 $resource-library 查找项目资源，核对指定版本和可用的编辑权限。"
