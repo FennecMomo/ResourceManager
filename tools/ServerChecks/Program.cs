@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--library-trash-only"))
+                {
+                    await CheckLibraryTrash(rootDir, client, row, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);
+                    Console.WriteLine($"PASS {checks} isolated trash checks");
+                    return;
+                }
                 if (args.Contains("--skills-hub-only"))
                 {
                     await CheckSkillsHub(window, row, rootDir, sharedPath);
@@ -576,7 +582,7 @@ internal static partial class Program
                     await context.Response.WriteAsJsonAsync(info with
                     {
                         Version = old ? "0.7.2" : "0.8.1",
-                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature && f != LibrarySkill.Feature).ToArray() : info.Features
+                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature && f != LibrarySkill.Feature && f != LibraryTrashEntry.Feature).ToArray() : info.Features
                     });
                 });
             }

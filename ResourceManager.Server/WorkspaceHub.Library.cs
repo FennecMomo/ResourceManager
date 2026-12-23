@@ -6,11 +6,13 @@ namespace ResourceManager.Server;
 
 public sealed partial class WorkspaceHub
 {
-    private bool Pinned(string id)
+    private bool Pinned(string id, bool forRead = false)
     {
         using var db = Open();
-        using var find = Command(db, "SELECT 1 FROM library_versions WHERE storage=$id", "$id", id);
-        return find.ExecuteScalar() != null;
+        using var find = Command(db, "SELECT EXISTS(SELECT 1 FROM library l WHERE l.id=v.item) FROM library_versions v WHERE storage=$id", "$id", id);
+        var active = find.ExecuteScalar();
+        if (forRead && active is 0L) throw new WorkspaceException("此资源已移入回收站。", HttpStatusCode.NotFound);
+        return active != null;
     }
 
     private void RequireUnpinned(string id)
@@ -127,7 +129,7 @@ public sealed partial class WorkspaceHub
     {
         lock (gate) Authenticate(token, device, false);
         using var db = Open();
-        using var read = Command(db, "SELECT bytes FROM library_covers WHERE id=$id", "$id", id);
+        using var read = Command(db, "SELECT bytes FROM library_covers JOIN library USING(id) WHERE id=$id", "$id", id);
         return new(read.ExecuteScalar() as byte[]);
     }
 
@@ -198,6 +200,7 @@ public static partial class WorkspaceEndpoints
     {
         const string route = "/api/v1/workspace/library";
         MapLibraryFolders(app, route);
+        MapLibraryTrash(app, route);
         app.MapGet(route, (HttpContext c, WorkspaceHub h) => Execute(() => Results.Ok(h.Library(Token(c), Device(c)))));
         app.MapPost(route, (HttpContext c, WorkspaceHub h, LibraryCommit request, CancellationToken ct) =>
             StorageResult(h, c, request.Storage, async () => Results.Ok(await h.CommitLibrary(Token(c), Device(c), request, ct))));
