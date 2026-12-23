@@ -10,16 +10,42 @@ public partial class MainWindow
     private string? gatewayRefreshId;
     private StorageLocation UserStorage => settingsServices?.Locations ?? StorageBootstrap.Locations;
 
-    private object CurrentSettings()
+    private object CurrentSettings(string[]? pendingProfileServers = null)
     {
         var value = store.GetSettings();
+        var profile = JsonSerializer.Serialize(value.Profile, WorkspaceProtocol.Json);
+        pendingProfileServers ??= Servers.Where(s => s.Status == "连接中" ||
+            s.Status == "在线" && s.JoinedProfile != profile).Select(s => s.Binding.Id).ToArray();
         return new
         {
             value.Profile.DeviceId, value.Profile.Nickname, value.ListenPort, value.CloseToTray, value.AutoConnectServer,
             hasAvatar = value.Profile.Avatar is { Length: > 0 }, autoStart = ReadAutoStart(),
             address = AddressText.Text, discoveryRunning = discovery.IsRunning,
-            unsaved = HasUnsavedSettings, saving = savingSettings
+            unsaved = HasUnsavedSettings, saving = savingSettings,
+            pendingProfileServers
         };
+    }
+
+    private static async Task<bool> AwaitProfileAsync(ServerTabRow row, string profile, CancellationToken token)
+    {
+        // Joining changes the server token. Do not let the next tool start a write using the previous one.
+        bool Ready() => row.JoinedProfile == profile && row.Status == "在线" && row.Session != null;
+        if (Ready()) return true;
+        if (row.Worker is not { IsCompleted: false } worker || row.Status is not ("在线" or "连接中")) return false;
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object? _, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (Ready() || row.Status is not ("在线" or "连接中")) settled.TrySetResult();
+        }
+        row.PropertyChanged += Changed;
+        try
+        {
+            if (row.JoinedProfile != profile) row.RosterWatch?.Cancel();
+            await Task.WhenAny(worker, settled.Task).WaitAsync(TimeSpan.FromSeconds(18), token);
+            return Ready();
+        }
+        catch (TimeoutException) { return false; }
+        finally { row.PropertyChanged -= Changed; }
     }
 
     private async Task<AiBridgeResponse> PreferencesActionAsync(string command, JsonElement args, CancellationToken token)
@@ -50,8 +76,11 @@ public partial class MainWindow
                 AutoConnectServerBox.IsChecked = autoConnect;
                 pendingAvatar = avatar;
                 AvatarPreview.Source = AvatarImage(pendingAvatar);
+                var connected = Servers.Where(s => s.Status == "连接中" || s.Status == "在线" && s.Session != null).ToArray();
                 if (HasUnsavedGeneralSettings) await PersistSettingsAsync(fromAgent: true);
-                return new(true, Data: CurrentSettings());
+                var profile = JsonSerializer.Serialize(store.GetSettings().Profile, WorkspaceProtocol.Json);
+                var synced = await Task.WhenAll(connected.Select(row => AwaitProfileAsync(row, profile, token)));
+                return new(true, Data: CurrentSettings(connected.Where((_, i) => !synced[i]).Select(s => s.Binding.Id).ToArray()));
             }
             case "get_storage":
             {

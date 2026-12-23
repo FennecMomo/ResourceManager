@@ -48,7 +48,16 @@ internal static partial class Program
         Require(permission.GetProperty("subtree").GetProperty("resources").GetArrayLength() == 0 &&
             (await Call("delete_group", new { groupId = group, revokePublications = false })).GetProperty("deleted").GetBoolean(),
             "typed group creation, permission inspection and removal");
+        var sessions = window.Servers.ToDictionary(s => s.Binding.Id, s => s.Session);
         var settings = await Call("update_settings", new { nickname = "隔离设备" });
+        Require(settings.GetProperty("pendingProfileServers").GetArrayLength() == 0 &&
+            window.Servers.All(s => s.Status == "在线" && s.Session != null && s.Session != sessions[s.Binding.Id] &&
+            s.Binding.Cached!.Members.Any(m => m.Profile.DeviceId == settings.GetProperty("deviceId").GetString() &&
+                m.Profile.Nickname == "隔离设备")), "nickname change settles both sessions before subsequent writes");
+        sessions = window.Servers.ToDictionary(s => s.Binding.Id, s => s.Session);
+        await Call("update_settings", new { closeToTray = !settings.GetProperty("closeToTray").GetBoolean() });
+        Require(window.Servers.All(s => s.Session == sessions[s.Binding.Id] && s.Status == "在线"),
+            "unrelated preferences do not interrupt healthy sessions");
         var draft = await Call("get_feedback_draft", new { });
         var saved = await Call("save_feedback_draft", new { draftVersion = draft.GetProperty("draftVersion").GetString(), title = "测试草稿" });
         Require(settings.GetProperty("nickname").GetString() == "隔离设备" && saved.GetProperty("title").GetString() == "测试草稿" &&

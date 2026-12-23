@@ -11,7 +11,7 @@ public static partial class ResourceManagerMcpTools
         Call("get_settings");
 
     [McpServerTool(Name = "resource_manager_update_settings", Destructive = false),
-     Description("只更新指定的客户端设置。改端口会重新连接，头像传本机图片绝对路径，clearAvatar 用来清除头像。有未保存编辑时保护原稿。")]
+     Description("只更新指定的客户端设置。改端口会重新连接，头像传本机图片绝对路径，clearAvatar 用来清除头像。有未保存编辑时保护原稿。pendingProfileServers 中的连接还未同步个人资料，先从 list_servers 核对再进行后续操作。")]
     public static Task<string> UpdateSettings(string? nickname = null, int? listenPort = null, bool? closeToTray = null, bool? autoStart = null, bool? autoConnectServer = null, string? avatarPath = null, bool clearAvatar = false) =>
         Call("update_settings", new { nickname, listenPort, closeToTray, autoStart, autoConnectServer, avatarPath, clearAvatar });
 

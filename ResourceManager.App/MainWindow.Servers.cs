@@ -70,7 +70,8 @@ public partial class MainWindow
 
     private async Task RunServerAsync(ServerTabRow row, CancellationToken token)
     {
-        var retry = 1; var failures = 0; var cursor = ""; string? profile = null;
+        var retry = 1; var failures = 0; var cursor = "";
+        row.JoinedProfile = null;
         var inspectedCursor = "";
         var nextInspection = DateTimeOffset.MinValue;
         var initialSession = row.Session;
@@ -86,7 +87,7 @@ public partial class MainWindow
                         break;
                     }
                     var currentProfile = JsonSerializer.Serialize(store.GetSettings().Profile, WorkspaceProtocol.Json);
-                    if (row.Session is null || currentProfile != profile)
+                    if (row.Session is null || currentProfile != row.JoinedProfile)
                     {
                         await StopPublicationAsync(row);
                         row.Update("连接中", null);
@@ -94,14 +95,23 @@ public partial class MainWindow
                         joinDeadline.CancelAfter(TimeSpan.FromSeconds(15));
                         row.Session = initialSession ?? await workspaceClient!.JoinAsync(row.Binding, joinDeadline.Token);
                         initialSession = null;
-                        profile = currentProfile;
+                        row.JoinedProfile = currentProfile;
                         cursor = "";
                         ApplyServerCapabilities(row, await workspaceClient!.InspectBoundAsync(row.Binding, joinDeadline.Token), token);
                         nextInspection = DateTimeOffset.MinValue;
                     }
                     using var watchDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     watchDeadline.CancelAfter(TimeSpan.FromSeconds(28));
-                    var snapshot = await workspaceClient!.WatchAsync(row.Binding, row.Session, cursor, watchDeadline.Token);
+                    WorkspaceSnapshot snapshot;
+                    row.RosterWatch = watchDeadline;
+                    try { snapshot = await workspaceClient!.WatchAsync(row.Binding, row.Session, cursor, watchDeadline.Token); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested &&
+                        row.JoinedProfile != JsonSerializer.Serialize(store.GetSettings().Profile, WorkspaceProtocol.Json))
+                    {
+                        // A saved profile interrupted only the roster long poll. Rejoin without counting a network failure.
+                        continue;
+                    }
+                    finally { row.RosterWatch = null; }
                     token.ThrowIfCancellationRequested();
                     var justConnected = row.Status != "在线";
                     var libraryChanged = false;
@@ -436,6 +446,8 @@ public partial class MainWindow
         }
         public ObservableCollection<ServerMemberRow> Members { get; } = [];
         internal CancellationTokenSource? Cancellation;
+        internal CancellationTokenSource? RosterWatch;
+        internal string? JoinedProfile;
         internal Task? Worker;
         internal WorkspaceSession? Session;
         public ServerTabRow(ServerBinding binding, string? ownDeviceId = null) { this.ownDeviceId = ownDeviceId; Binding = binding; Update("待连接", null); }

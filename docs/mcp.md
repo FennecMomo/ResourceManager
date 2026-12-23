@@ -211,6 +211,7 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 
 - 普通传输按任务 ID 查询列表。私发与发布先取操作 ID，查询准备结果，再核对消息或资源状态。列表有分页时按实际返回数量增加 offset。移除上传任务可能一并清除服务器副本，移除下载记录保留已下载文件。
 - 已保存连接使用 `resource_manager_list_servers` 返回的绑定 id。新发现的服务器用 `resource_manager_list_server_directory` 返回的 serverIdentity。手动添加、修改地址和诊断时可输入服务器地址，公网使用 HTTPS。已保存连接会核对原身份。
+- 变更昵称或头像后，`update_settings` 会等待原有连接同步新资料。`pendingProfileServers` 非空时，先核对这些绑定的在线状态。不要自动重发写请求。
 - 定时提醒用 serverId、noticeId（取 id）和 number 指定本次触发。只允许确认本人收到的提醒，发信方允许时可延时。即时资源提醒与定时提醒分别处理。
 - 提交反馈前核对 draftVersion、目标和附件。提交 GitHub 会在项目仓库创建 Issue。设备登录由用户在浏览器授权，不通过 MCP 传递令牌。
 - 更新按 `resource_manager_check_updates` 的候选版本和 SHA-256 准备。无对应官方摘要时，先核实用户信任的来源，再传 trustedDeviceId。用 `resource_manager_get_update_status` 核对结果。安装、迁移与退出会中断连接，重启后重连并核对版本和目录。
