@@ -1847,7 +1847,7 @@ public partial class MainWindow : Window
         FeedbackGithubStatusText.Text = feedbackGitHubSession is null
             ? string.IsNullOrWhiteSpace(GitHubClientId) ? "此构建尚未配置 GitHub App Client ID" : "尚未登录"
             : $"已登录 {feedbackGitHubLogin ?? "GitHub 用户"}";
-        FeedbackGithubLoginButton.IsEnabled = feedbackGitHubSession is null && !string.IsNullOrWhiteSpace(GitHubClientId);
+        FeedbackGithubLoginButton.IsEnabled = !githubLoginPending && feedbackGitHubSession is null && !string.IsNullOrWhiteSpace(GitHubClientId);
         FeedbackGithubLogoutButton.IsEnabled = feedbackGitHubSession is not null;
         UpdateFeedbackTargetStatus();
     }
@@ -1986,15 +1986,44 @@ public partial class MainWindow : Window
 
     private Task RefreshFeedbackTargetHealthAsync() => RefreshFeedbackServerAsync();
 
+    private bool githubLoginPending;
     private async void FeedbackGithubLogin_Click(object sender, RoutedEventArgs e)
     {
+        if (githubLoginPending) return;
+        try { await StartFeedbackLoginAsync(fromAgent: false); }
+        catch (Exception ex) { ShowError("GitHub 登录失败", ex); }
+    }
+
+    private async Task<GitHubDeviceCode> StartFeedbackLoginAsync(bool fromAgent)
+    {
+        if (githubLoginPending || feedbackGitHubSession != null) throw new InvalidOperationException("正在登录或已经登录。");
+        if (string.IsNullOrWhiteSpace(GitHubClientId)) throw new InvalidOperationException("此构建尚未配置 GitHub App Client ID。");
+        githubLoginPending = true;
         FeedbackGithubLoginButton.IsEnabled = false;
         try
         {
             var flow = await githubFeedbackClient.StartDeviceFlowAsync(GitHubClientId, feedbackCancellation.Token);
-            FeedbackGithubCodeText.Text = $"请在 GitHub 输入代码 {flow.UserCode}（已复制）";
-            System.Windows.Clipboard.SetText(flow.UserCode);
-            Process.Start(new ProcessStartInfo(flow.VerificationUri) { UseShellExecute = true });
+            FeedbackGithubCodeText.Text = $"请在 GitHub 输入代码 {flow.UserCode}" + (fromAgent ? "" : "（已复制）");
+            if (!fromAgent)
+            {
+                System.Windows.Clipboard.SetText(flow.UserCode);
+                Process.Start(new ProcessStartInfo(flow.VerificationUri) { UseShellExecute = true });
+            }
+            _ = CompleteFeedbackLoginAsync(flow, fromAgent);
+            return flow;
+        }
+        catch
+        {
+            githubLoginPending = false;
+            UpdateFeedbackBindingStatus();
+            throw;
+        }
+    }
+
+    private async Task CompleteFeedbackLoginAsync(GitHubDeviceCode flow, bool fromAgent)
+    {
+        try
+        {
             var expires = DateTimeOffset.UtcNow.AddSeconds(flow.ExpiresIn);
             var interval = TimeSpan.FromSeconds(flow.Interval);
             while (DateTimeOffset.UtcNow < expires)
@@ -2021,11 +2050,17 @@ public partial class MainWindow : Window
             throw new TimeoutException("GitHub 登录已超时，请重试。");
         }
         catch (OperationCanceledException) when (exiting) { }
-        catch (Exception ex) { ShowError("GitHub 登录失败", ex); }
-        finally { UpdateFeedbackBindingStatus(); }
+        catch (Exception ex)
+        {
+            FeedbackGithubCodeText.Text = "登录没有完成，请重试。";
+            if (!fromAgent) ShowError("GitHub 登录失败", ex);
+        }
+        finally { githubLoginPending = false; UpdateFeedbackBindingStatus(); }
     }
 
-    private void FeedbackGithubLogout_Click(object sender, RoutedEventArgs e)
+    private void FeedbackGithubLogout_Click(object sender, RoutedEventArgs e) => LogoutFeedbackAccount();
+
+    private void LogoutFeedbackAccount()
     {
         feedbackGitHubSession = null;
         feedbackGitHubLogin = null;
@@ -2086,29 +2121,31 @@ public partial class MainWindow : Window
     private async void FeedbackSubmit_Click(object sender, RoutedEventArgs e)
     {
         if (feedbackBusy || FeedbackTargetBox.SelectedItem is not FeedbackTargetOption target) return;
-        var category = FeedbackCategoryBox.SelectedItem is ComboBoxItem categoryItem &&
-                       Enum.TryParse<FeedbackCategory>(categoryItem.Tag?.ToString(), out var parsed)
-            ? parsed : FeedbackCategory.Problem;
-        var now = DateTimeOffset.UtcNow;
-        var submission = new FeedbackSubmission(Guid.NewGuid().ToString(), category, FeedbackTitleBox.Text,
-            FeedbackBodyBox.Text, store.GetSettings().Profile.Nickname, AppVersion, RuntimeInformation.OSDescription,
-            RuntimeInformation.OSArchitecture.ToString(), RuntimeInformation.ProcessArchitecture.ToString(), now);
-        try
-        {
-            FeedbackRules.ValidateSubmission(submission);
-            FeedbackRules.ValidateAttachments(FeedbackAttachments.Select(row => (row.FileName, row.Attachment.Size)));
-            if (target.Kind == FeedbackTargetKind.Github && FeedbackAttachments.Count > 0)
-                throw new InvalidOperationException("GitHub 目标不支持附件，请先移除附件或改用局域网服务端。");
-            if (now - lastFeedbackSubmitUtc < TimeSpan.FromMinutes(1))
-                throw new InvalidOperationException("两次反馈提交至少间隔一分钟。");
-        }
-        catch (Exception ex) { ShowError("无法提交反馈", ex); return; }
+        try { await SubmitFeedbackDraftAsync(target, fromAgent: false); }
+        catch (Exception ex) { ShowError("无法提交反馈", ex); }
+    }
 
+    private async Task<FeedbackHistoryItem> SubmitFeedbackDraftAsync(FeedbackTargetOption target, bool fromAgent)
+    {
+        var draft = CurrentFeedbackDraft();
+        var version = FeedbackDraftVersion(draft);
+        var category = draft.Category;
+        var now = DateTimeOffset.UtcNow;
+        var submission = new FeedbackSubmission(Guid.NewGuid().ToString(), category, draft.Title,
+            draft.Body, store.GetSettings().Profile.Nickname, AppVersion, RuntimeInformation.OSDescription,
+            RuntimeInformation.OSArchitecture.ToString(), RuntimeInformation.ProcessArchitecture.ToString(), now);
+        FeedbackRules.ValidateSubmission(submission);
+        FeedbackRules.ValidateAttachments(draft.Attachments.Select(a => (a.FileName, a.Size)));
+        if (target.Kind == FeedbackTargetKind.Github && draft.Attachments.Count > 0)
+            throw new InvalidOperationException("GitHub 目标不支持附件，请先移除附件或改用局域网服务端。");
+        if (now - lastFeedbackSubmitUtc < TimeSpan.FromMinutes(1))
+            throw new InvalidOperationException("两次反馈提交至少间隔一分钟。");
+        SaveFeedbackDraft();
         var targetName = target.Kind == FeedbackTargetKind.Github
             ? $"GitHub · {GitHubFeedbackClient.OfficialOwner}/{GitHubFeedbackClient.OfficialRepository}"
             : feedbackServerBinding?.Name ?? "局域网服务端";
         var history = new FeedbackHistoryItem(submission.ClientSubmissionId, target.Kind, targetName, category,
-            submission.Title.Trim(), submission.Body.Trim(), string.Join("；", FeedbackAttachments.Select(row => row.FileName)),
+            submission.Title.Trim(), submission.Body.Trim(), string.Join("；", draft.Attachments.Select(a => a.FileName)),
             null, null, "Submitting", now, now, null);
         feedbackStore.SaveHistory(history);
         RefreshFeedbackHistoryView();
@@ -2121,7 +2158,7 @@ public partial class MainWindow : Window
             {
                 var binding = feedbackServerBinding ?? throw new InvalidOperationException("请先绑定局域网服务端。");
                 var receipt = await feedbackServerClient.SubmitAsync(binding, submission,
-                    FeedbackAttachments.Select(row => row.Attachment).ToArray(), feedbackCancellation.Token);
+                    draft.Attachments, feedbackCancellation.Token);
                 history = history with { RemoteIssueId = receipt.IssueId, Status = receipt.Status.ToString(), UpdatedUtc = receipt.UpdatedUtc };
             }
             else
@@ -2135,20 +2172,31 @@ public partial class MainWindow : Window
             feedbackStore.SaveHistory(history);
             lastFeedbackSubmitUtc = DateTimeOffset.UtcNow;
             feedbackStore.SetSetting("last_submit_utc", lastFeedbackSubmitUtc.ToString("O"));
-            feedbackInitialized = false;
-            FeedbackTitleBox.Clear();
-            FeedbackBodyBox.Clear();
-            FeedbackCategoryBox.SelectedIndex = 0;
-            FeedbackAttachments.Clear();
-            feedbackStore.ClearDraft();
-            feedbackInitialized = true;
+            if (FeedbackDraftVersion(CurrentFeedbackDraft()) == version)
+            {
+                feedbackInitialized = false;
+                try
+                {
+                    feedbackStore.ClearDraft();
+                    FeedbackTitleBox.Clear();
+                    FeedbackBodyBox.Clear();
+                    FeedbackCategoryBox.SelectedIndex = 0;
+                    FeedbackAttachments.Clear();
+                }
+                finally { feedbackInitialized = true; }
+            }
             SaveFeedbackDraft();
             FeedbackSubmitStatusText.Text = "反馈已提交。";
+            return history;
         }
         catch (Exception ex)
         {
-            feedbackStore.SaveHistory(history with { Status = "Failed", UpdatedUtc = DateTimeOffset.UtcNow, Error = ex.Message });
-            FeedbackSubmitStatusText.Text = $"提交失败：{ex.Message}；草稿已保留。";
+            var submitted = history.RemoteIssueId != null;
+            if (!submitted)
+                feedbackStore.SaveHistory(history with { Status = "Failed", UpdatedUtc = DateTimeOffset.UtcNow, Error = ex.Message });
+            FeedbackSubmitStatusText.Text = submitted ? "远端已接收反馈，但本地记录更新失败，请先核对。" : $"提交失败：{ex.Message}；草稿已保留。";
+            if (fromAgent) throw new InvalidOperationException(FeedbackSubmitStatusText.Text + " 提交编号 " + submission.ClientSubmissionId, ex);
+            return history;
         }
         finally
         {
@@ -2168,14 +2216,16 @@ public partial class MainWindow : Window
         UpdateFeedbackHistoryActions();
     }
 
-    private async void FeedbackRefreshHistory_Click(object sender, RoutedEventArgs e)
+    private async void FeedbackRefreshHistory_Click(object sender, RoutedEventArgs e) => await RefreshFeedbackRecordsAsync(null);
+
+    private async Task RefreshFeedbackRecordsAsync(string? submissionId)
     {
         if (feedbackBusy) return;
         feedbackBusy = true;
         try
         {
             foreach (var item in feedbackStore.GetHistory().Where(item =>
-                         item.Status != "UserClosed" &&
+                         (submissionId == null || submissionId == item.ClientSubmissionId) && item.Status != "UserClosed" &&
                          (item.TargetKind == FeedbackTargetKind.LanServer || item.RemoteIssueId is not null)))
             {
                 try
@@ -2220,27 +2270,28 @@ public partial class MainWindow : Window
         if (FeedbackHistoryList.SelectedItem is not FeedbackHistoryRow row || !row.CanClose) return;
         if (System.Windows.MessageBox.Show("关闭后，后端会把反馈标记为“用户已关闭”；该操作不会物理删除反馈。", "关闭反馈",
             MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        try
-        {
-            var item = row.Item;
-            if (item.TargetKind == FeedbackTargetKind.LanServer)
-            {
-                var binding = feedbackServerBinding ?? throw new InvalidOperationException("原局域网服务端尚未绑定。");
-                if (binding.Name != item.TargetName) throw new InvalidOperationException("当前绑定的服务端与反馈目标不一致。");
-                var result = await feedbackServerClient.CloseAsync(binding, item.ClientSubmissionId, feedbackCancellation.Token);
-                feedbackStore.SaveHistory(item with { Status = result.Status.ToString(), UpdatedUtc = result.UpdatedUtc, Error = null });
-            }
-            else
-            {
-                if (!int.TryParse(item.RemoteIssueId, out var number)) throw new InvalidOperationException("GitHub Issue 编号无效。");
-                var session = await GetValidGithubSessionAsync();
-                var issue = await githubFeedbackClient.SetIssueStateAsync(session.AccessToken, GitHubFeedbackClient.OfficialOwner,
-                    GitHubFeedbackClient.OfficialRepository, number, "closed", "not_planned", feedbackCancellation.Token);
-                feedbackStore.SaveHistory(item with { Status = "UserClosed", UpdatedUtc = issue.UpdatedUtc, Error = null });
-            }
-            RefreshFeedbackHistoryView(item.ClientSubmissionId);
-        }
+        try { await CloseFeedbackRecordAsync(row.Item); }
         catch (Exception ex) { ShowError("关闭反馈失败", ex); }
+    }
+
+    private async Task CloseFeedbackRecordAsync(FeedbackHistoryItem item)
+    {
+        if (item.TargetKind == FeedbackTargetKind.LanServer)
+        {
+            var binding = feedbackServerBinding ?? throw new InvalidOperationException("原局域网服务端尚未绑定。");
+            if (binding.Name != item.TargetName) throw new InvalidOperationException("当前绑定的服务端与反馈目标不一致。");
+            var result = await feedbackServerClient.CloseAsync(binding, item.ClientSubmissionId, feedbackCancellation.Token);
+            feedbackStore.SaveHistory(item with { Status = result.Status.ToString(), UpdatedUtc = result.UpdatedUtc, Error = null });
+        }
+        else
+        {
+            if (!int.TryParse(item.RemoteIssueId, out var number)) throw new InvalidOperationException("GitHub Issue 编号无效。");
+            var session = await GetValidGithubSessionAsync();
+            var issue = await githubFeedbackClient.SetIssueStateAsync(session.AccessToken, GitHubFeedbackClient.OfficialOwner,
+                GitHubFeedbackClient.OfficialRepository, number, "closed", "not_planned", feedbackCancellation.Token);
+            feedbackStore.SaveHistory(item with { Status = "UserClosed", UpdatedUtc = issue.UpdatedUtc, Error = null });
+        }
+        RefreshFeedbackHistoryView(item.ClientSubmissionId);
     }
 
     private void FeedbackDeleteHistory_Click(object sender, RoutedEventArgs e)

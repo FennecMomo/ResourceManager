@@ -60,6 +60,20 @@ public partial class MainWindow
                 case "get_router":
                 case "remove_router_mapping":
                     return await PreferencesActionAsync(request.Command, args, token);
+                case "list_feedback_targets":
+                case "refresh_feedback_targets":
+                case "select_feedback_target":
+                case "get_feedback_draft":
+                case "save_feedback_draft":
+                case "submit_feedback":
+                case "list_feedback":
+                case "get_feedback":
+                case "refresh_feedback":
+                case "close_feedback":
+                case "delete_feedback_history":
+                case "start_feedback_github_login":
+                case "logout_feedback_github":
+                    return await FeedbackActionAsync(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {

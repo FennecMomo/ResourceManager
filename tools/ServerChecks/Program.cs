@@ -103,6 +103,12 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated connections-mcp checks");
                     return;
                 }
+                if (args.Contains("--feedback-mcp-only"))
+                {
+                    await CheckFeedbackMcp(window, row, store, sharedPath);
+                    Console.WriteLine($"PASS {checks} isolated feedback-mcp checks");
+                    return;
+                }
                 if (args.Contains("--library-trash-only"))
                 {
                     await CheckLibraryTrash(rootDir, client, row, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);
