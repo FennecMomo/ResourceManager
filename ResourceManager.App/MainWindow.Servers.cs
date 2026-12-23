@@ -157,12 +157,12 @@ public partial class MainWindow
                     row.Session = null; cursor = ""; failures++;
                     if (!AutoConnectServers)
                     {
-                        row.Update("未连接", ex.Message);
+                        row.Update("未连接", ServerDiagnosis.Explain(ex, row.Address));
                         SaveServerState(row);
                         break;
                     }
                     var delay = failures >= 3 ? 45 : retry;
-                    row.Update(failures >= 3 ? "响应慢 · 稍后重试" : "离线 · 自动重连", ex.Message);
+                    row.Update(failures >= 3 ? "连接失败 · 稍后重试" : "离线 · 自动重连", ServerDiagnosis.Explain(ex, row.Address));
                     SaveServerState(row);
                     await Task.Delay(TimeSpan.FromSeconds(delay), token);
                     retry = Math.Min(retry * 2, 30);
@@ -229,6 +229,28 @@ public partial class MainWindow
         await Task.WhenAll(Servers.Select(StopServerAsync)); workspaceClient?.Dispose();
     }
     private void AddServer_Click(object sender, RoutedEventArgs e) => EditServer(null);
+    private void DiagnoseServer_Click(object sender, RoutedEventArgs e) =>
+        ShowDiagnosis(this, (ServerList.SelectedItem as ServerTabRow)?.Address ?? "");
+
+    private void ShowDiagnosis(Window owner, string address)
+    {
+        var dialog = new ServerDiagnosisWindow(address, DiagnosisContext) { Owner = owner, Icon = Icon };
+        dialog.ShowDialog();
+    }
+
+    internal (ServerBinding? Binding, Func<CancellationToken, Task<bool>>? Session) DiagnosisContext(string address)
+    {
+        var selected = ServerDirectory.FirstOrDefault(r => r.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
+        if (selected?.Session is not { } session || workspaceClient == null) return (selected?.Binding, null);
+        // An edited address must never receive the previous server's token.
+        var binding = selected.Binding;
+        var device = store.GetSettings().Profile.DeviceId;
+        return (binding, async token =>
+        {
+            var snapshot = await workspaceClient.WatchAsync(binding, session, "", token);
+            return snapshot.Members.Any(m => m.Profile.DeviceId == device && m.Online);
+        });
+    }
     private void EditServer_Click(object sender, RoutedEventArgs e) { if (ServerList.SelectedItem is ServerTabRow { Discovered: false } row) EditServer(row); }
     private void EditServer(ServerTabRow? row, ServerTabRow? candidate = null)
     {
@@ -257,7 +279,7 @@ public partial class MainWindow
             store.SaveServerBinding(binding);
             if (row is not null) Servers.Remove(row);
             var replacement = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId); Servers.Add(replacement); ServerList.SelectedItem = replacement; StartServer(replacement);
-        }, candidate) { Owner = this, Icon = Icon };
+        }, candidate, ShowDiagnosis) { Owner = this, Icon = Icon };
         editingServer = true;
         try { dialog.ShowDialog(); } finally { editingServer = false; }
     }
@@ -292,15 +314,24 @@ public partial class MainWindow
         public string Status => Binding.Status;
         public bool Discovered { get; private init; }
         public string Origin => Discovered ? "局域网" : "已保存";
-        public string StatusBrush => Status == "在线" ? "#14785E" : Discovered ? "#2867D9" : "#806125";
+        internal bool Verified => !string.IsNullOrWhiteSpace(Binding.PublicKey);
+        public string StatusBrush => Status == "在线" ? "#14785E" : Binding.Error != null ? "#B43337" : Discovered ? "#2867D9" : "#806125";
         public Visibility SavedVisibility => Discovered ? Visibility.Collapsed : Visibility.Visible;
-        public string ConnectLabel => Discovered || Status == "未连接" ? "连接" : "重新连接";
+        public string ConnectLabel => Discovered && !Verified ? "重试连接" : Discovered || Status == "未连接" ? "连接" : "重新连接";
         public string Features => ServerVersion == null ? "等待连接" : string.Join("、", new[]
         {
             "工作区", SupportsResources ? "资源共享" : null, SupportsStorage ? "文件存储" : null,
             SupportsLibrary ? "资源库" : null, SupportsLibraryFolders ? "项目目录与标签" : null,
             SupportsNotices ? "定时提醒" : null
         }.Where(f => f != null));
+        internal static ServerTabRow Unreachable(FeedbackServerAdvertisement ad, string address, string reason)
+        {
+            var name = !string.IsNullOrWhiteSpace(ad.Name) && ad.Name.Length <= 80 && !ad.Name.Any(char.IsControl)
+                ? ad.Name : ad.Address;
+            var row = new ServerTabRow(new("", name, address, ad.ServerId, "", "", null, null)) { Discovered = true };
+            row.Update("已发现 · 连接失败", reason);
+            return row;
+        }
         internal static ServerTabRow Candidate(WorkspaceCapabilities info, string address)
         {
             var row = new ServerTabRow(new("", info.Name, address, info.ServerId, info.PublicKey, "", null, null))
@@ -321,6 +352,7 @@ public partial class MainWindow
         {
             get
             {
+                if (Binding.Error != null) return Binding.Error;
                 if (Discovered)
                 {
                     var endpoint = new Uri(Address);
@@ -328,7 +360,6 @@ public partial class MainWindow
                     return WorkspaceProtocol.CanUseHttp(endpoint) ? "已发现局域网服务，可使用当前 IP 和端口直接连接。" :
                         "已找到可用的 HTTPS 入口。";
                 }
-                if (Binding.Error != null) return Binding.Error;
                 if (Status == "未连接") return "自动连接已关闭，可手动连接。";
                 if (SyncError != null) return SyncError;
                 if (Status != "在线") return "保留上次名单，等待服务器连接。";
@@ -403,7 +434,8 @@ public partial class MainWindow
 
 internal sealed class ServerAddressDialog : Window
 {
-    internal ServerAddressDialog(ServerBinding? binding, Func<string, string, Task> save, MainWindow.ServerTabRow? candidate = null)
+    internal ServerAddressDialog(ServerBinding? binding, Func<string, string, Task> save, MainWindow.ServerTabRow? candidate = null,
+        Action<Window, string>? diagnose = null)
     {
         Title = binding is null ? "添加服务器" : "编辑服务器"; Width = 490; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         var panel = new StackPanel { Margin = new Thickness(24) };
@@ -414,7 +446,10 @@ internal sealed class ServerAddressDialog : Window
         panel.Children.Add(address);
         panel.Children.Add(new TextBlock { Text = "可信局域网可用 http://内网IP:端口，公网请使用 HTTPS 地址。", TextWrapping = TextWrapping.Wrap });
         var error = new TextBlock { Foreground = System.Windows.Media.Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 10) }; panel.Children.Add(error);
-        var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var buttons = new DockPanel();
+        var test = new Button { Content = "连接诊断", Padding = new Thickness(14, 8, 14, 8), Visibility = diagnose == null ? Visibility.Collapsed : Visibility.Visible };
+        test.Click += (_, _) => diagnose?.Invoke(this, address.Text);
+        buttons.Children.Add(test);
         var cancel = new Button { Content = "取消", IsCancel = true, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0) };
         var confirm = new Button { Content = "保存并连接", IsDefault = true, Padding = new Thickness(16, 8, 16, 8) };
         var saving = false; Closing += (_, e) => { if (saving) e.Cancel = true; };
@@ -423,25 +458,16 @@ internal sealed class ServerAddressDialog : Window
             try
             {
                 if (string.IsNullOrWhiteSpace(name.Text)) throw new ArgumentException("请填写服务器名称。");
-                var normalized = WorkspaceProtocol.NormalizeAddress(address.Text); saving = true; confirm.IsEnabled = cancel.IsEnabled = false; error.Text = "正在核对服务器…";
+                var normalized = WorkspaceProtocol.NormalizeAddress(address.Text); saving = true; test.IsEnabled = confirm.IsEnabled = cancel.IsEnabled = false; error.Text = "正在核对服务器…";
                 await save(name.Text.Trim(), normalized); saving = false; DialogResult = true;
             }
             catch (Exception ex)
             {
-                error.Text = ex switch
-                {
-                    OperationCanceledException => "连接超时，请检查服务器地址、端口和网络。",
-                    System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.SecureConnectionError }
-                        => "HTTPS 握手失败，请检查服务器协议和证书。",
-                    System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.NameResolutionError }
-                        => "无法解析服务器名称，请检查域名。",
-                    System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.ConnectionError }
-                        => "连接失败，请检查服务器是否运行，以及端口是否可访问。",
-                    _ => ex.Message
-                };
+                error.Text = ServerDiagnosis.Explain(ex, address.Text);
             }
-            finally { saving = false; confirm.IsEnabled = cancel.IsEnabled = true; }
+            finally { saving = false; test.IsEnabled = confirm.IsEnabled = cancel.IsEnabled = true; }
         };
-        buttons.Children.Add(cancel); buttons.Children.Add(confirm); panel.Children.Add(buttons); Content = panel;
+        var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        actions.Children.Add(cancel); actions.Children.Add(confirm); buttons.Children.Add(actions); panel.Children.Add(buttons); Content = panel;
     }
 }

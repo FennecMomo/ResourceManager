@@ -5,9 +5,25 @@ namespace ResourceManager.App;
 public partial class MainWindow
 {
     internal Task<LocalControlResponse> HandleLocalControlAsync(LocalControlRequest request, CancellationToken token) =>
-        Dispatcher.InvokeAsync(() => request.Command == "connectLan"
-            ? ConnectLanFromControlAsync(request, token)
-            : Task.FromResult(HandleLocalControl(request)), System.Windows.Threading.DispatcherPriority.Background, token).Task.Unwrap();
+        Dispatcher.InvokeAsync(() => request.Command switch
+        {
+            "connectLan" => ConnectLanFromControlAsync(request, token),
+            "diagnoseServer" => DiagnoseFromControlAsync(request, token),
+            _ => Task.FromResult(HandleLocalControl(request))
+        }, System.Windows.Threading.DispatcherPriority.Background, token).Task.Unwrap();
+
+    private async Task<LocalControlResponse> DiagnoseFromControlAsync(LocalControlRequest request, CancellationToken token)
+    {
+        if (exiting || workspaceClient == null) return new(false, "client_not_ready");
+        // Only an existing server may be checked. The pipe cannot supply arbitrary network destinations.
+        var row = string.IsNullOrEmpty(request.ServerId)
+            ? Servers.FirstOrDefault(r => r.Status == "在线") ?? ServerList.SelectedItem as ServerTabRow
+            : ServerDirectory.FirstOrDefault(r => r.Binding.ServerId == request.ServerId || r.Binding.Id == request.ServerId);
+        if (row == null || request.ServerAddress != null) return new(false, "unknown_server");
+        var context = DiagnosisContext(row.Address);
+        var report = await ServerDiagnosis.RunAsync(row.Address, context.Binding, context.Session, _ => { }, token);
+        return new(true, Data: new { report.Failed, report.Summary, report.CopyText });
+    }
 
     private async Task<LocalControlResponse> ConnectLanFromControlAsync(LocalControlRequest request, CancellationToken token)
     {
@@ -29,7 +45,7 @@ public partial class MainWindow
             var found = await FeedbackServerDiscovery.DiscoverAsync(cancellationToken: deadline.Token, allInterfaces: true);
             var matches = found.Where(ad => ad.Address == endpoint.Host && ad.ApiPort == endpoint.Port &&
                 Guid.TryParse(ad.ServerId, out var id) && id == expected);
-            var candidate = (await ProbeServersAsync(matches, deadline.Token)).FirstOrDefault(s => s.Address == address);
+            var candidate = (await ProbeServersAsync(matches, deadline.Token)).FirstOrDefault(s => s.Verified && s.Address == address);
             if (candidate == null) return new(false, "server_not_discovered");
             var row = await AddDiscoveredServerAsync(candidate, candidate.Name, address, false, deadline.Token);
             return new(true, Data: new { row.Binding.Id, row.Binding.ServerId, row.Name, row.Address });

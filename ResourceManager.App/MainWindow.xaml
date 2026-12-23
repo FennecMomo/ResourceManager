@@ -1026,6 +1026,8 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="ServerAddButton" Content="添加服务器" Click="AddServer_Click" Margin="0,0,8,0"/>
                                 <Button x:Name="ServerScan" Content="刷新局域网" Click="ScanServers_Click" Style="{StaticResource SecondaryButton}"/>
+                                <Button x:Name="ServerDiagnose" Content="连接诊断" Click="DiagnoseServer_Click"
+                                        Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
                             </StackPanel>
                         </DockPanel>
                         <Grid Grid.Row="1">

@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Status', 'Shutdown', 'Restart', 'ConnectLan')][string]$Action = 'Status',
+    [ValidateSet('Status', 'Shutdown', 'Restart', 'ConnectLan', 'DiagnoseServer')][string]$Action = 'Status',
     [int]$ClientProcessId = 0,
     [string]$ExecutablePath,
     [int]$TimeoutSeconds = 30,
@@ -26,14 +26,14 @@ function Invoke-ClientCommand([int]$TargetProcessId, [string]$Command) {
         $writer = [System.IO.StreamWriter]::new($pipe, [System.Text.UTF8Encoding]::new($false), 1024, $true)
         try {
             $request = @{ protocol = 1; command = $Command; processId = $TargetProcessId }
-            if ($Command -eq 'connectLan') {
-                $request.serverAddress = $ServerAddress
+            if ($Command -in 'connectLan', 'diagnoseServer') {
+                if ($Command -eq 'connectLan') { $request.serverAddress = $ServerAddress }
                 $request.serverId = $ServerId
             }
             $writer.WriteLine(($request | ConvertTo-Json -Compress))
             $writer.Flush()
             $read = $reader.ReadLineAsync()
-            $responseWait = if ($Command -eq 'connectLan') { 22000 } else { 5000 }
+            $responseWait = if ($Command -in 'connectLan', 'diagnoseServer') { 22000 } else { 5000 }
             if (-not $read.Wait($responseWait)) { throw 'control_response_timeout' }
             if ($null -eq $read.Result) { throw 'control_connection_closed' }
             return ($read.Result | ConvertFrom-Json)
@@ -59,6 +59,16 @@ if ($Action -eq 'Status') {
         catch { @{ success = $false; error = $_.Exception.Message; processId = $client.Id; executable = $client.Path } }
     })
     ConvertTo-Json -InputObject $result -Depth 8
+    return
+}
+
+if ($Action -eq 'DiagnoseServer') {
+    if ($ServerAddress) { throw 'DiagnoseServer only supports a known server. Specify -ServerId or omit for the current server.' }
+    $client = Get-SelectedClient
+    if ($null -eq $client) { throw 'client_not_running' }
+    $result = Invoke-ClientCommand $client.Id 'diagnoseServer'
+    if (-not $result.success) { throw $result.error }
+    $result | ConvertTo-Json -Depth 8
     return
 }
 

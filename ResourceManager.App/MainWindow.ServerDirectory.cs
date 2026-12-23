@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Windows;
 using ResourceManager.Core;
 
@@ -131,7 +130,7 @@ public partial class MainWindow
             foreach (var candidate in candidates)
             {
                 if (!CanChooseServerAutomatically || pending.IsCancellationRequested) return;
-                if (!candidate.Discovered) continue;
+                if (!candidate.Discovered || !candidate.Verified) continue;
                 var endpoint = new Uri(candidate.Address);
                 if (endpoint.Scheme != Uri.UriSchemeHttps && !WorkspaceProtocol.CanUseHttp(endpoint)) continue;
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
@@ -144,7 +143,11 @@ public partial class MainWindow
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or WorkspaceException
                     or System.IO.InvalidDataException or System.Text.Json.JsonException or System.IO.IOException)
                 {
-                    if (!pending.IsCancellationRequested) AppLog.Write($"无法自动连接服务器 {candidate.Address}", ex);
+                    if (!token.IsCancellationRequested)
+                    {
+                        candidate.Update("已发现 · 连接失败", ServerDiagnosis.Explain(ex, candidate.Address));
+                        AppLog.Write($"无法自动连接服务器 {candidate.Address}", ex);
+                    }
                 }
             }
         }
@@ -161,6 +164,13 @@ public partial class MainWindow
         if (Servers.Any(s => s.Binding.ServerId == binding.ServerId || s.Address == binding.Address))
             throw new ArgumentException("这台服务器已经添加。");
 
+        if (!candidate.Verified)
+        {
+            // The UDP row is only a hint. Require a fresh, matching service response before sending registration data.
+            var info = await workspaceClient!.InspectAsync(binding.Address, token);
+            if (info.ServerId != binding.ServerId) throw new InvalidOperationException("该地址返回了其他服务器的身份，请刷新局域网。");
+            binding = binding with { PublicKey = info.PublicKey };
+        }
         // JoinAsync checks the discovery ID, public key and signed session before saving anything.
         var session = await workspaceClient!.JoinAsync(binding, token);
         var accepted = false;
@@ -190,8 +200,7 @@ public partial class MainWindow
     {
         var local = NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses)
             .Select(a => a.Address.ToString()).ToHashSet();
-        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-            { Timeout = TimeSpan.FromSeconds(2), MaxResponseContentBufferSize = 65536 };
+        using var http = WorkspaceNetwork.CreateClient(TimeSpan.FromSeconds(2), discovery: true);
         // Resolve candidate addresses concurrently, retaining UDP response order regardless of HTTP latency.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(6));
@@ -210,22 +219,23 @@ public partial class MainWindow
         bool local, CancellationToken token)
     {
         if (!IPAddress.TryParse(ad.Address, out var sender) || sender.AddressFamily != AddressFamily.InterNetwork ||
-            ad.ApiPort is < 1 or > 65535)
+            ad.ApiPort is < 1 or > 65535 || !Guid.TryParse(ad.ServerId, out _))
             return null;
 
+        Exception? lanFailure = null;
         async Task<WorkspaceCapabilities?> ReadCapabilities(string address)
         {
             try
             {
-                using var response = await http.GetAsync(address + "/api/v1/workspace/capabilities", token);
-                if (!response.IsSuccessStatusCode) return null;
-                var info = await response.Content.ReadFromJsonAsync<WorkspaceCapabilities>(token);
-                return info != null && info.Protocol == WorkspaceProtocol.Protocol && info.ServerId == ad.ServerId &&
-                    !string.IsNullOrWhiteSpace(info.Name) && info.Name.Length <= 80 &&
-                    !string.IsNullOrWhiteSpace(info.PublicKey) && info.PublicKey.Length <= 256 ? info : null;
+                var info = await WorkspaceClient.ReadCapabilitiesAsync(http, address, token);
+                return info.ServerId == ad.ServerId ? info : null;
             }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or System.IO.IOException)
-            { return null; }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException
+                or System.IO.IOException or System.IO.InvalidDataException or WorkspaceException)
+            {
+                if (address.StartsWith("http://", StringComparison.Ordinal)) lanFailure = ex;
+                return null;
+            }
         }
 
         // Use the UDP packet's source address, not a name supplied by the advertiser.
@@ -235,7 +245,9 @@ public partial class MainWindow
         {
             var info = await ReadCapabilities(api);
             if (info != null) return ServerTabRow.Candidate(info, api);
-            if (loopback) return null;
+            if (lanFailure == null) return null; // A different server answered. Never display a mislabeled endpoint.
+            if (loopback || lanFailure is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError } or OperationCanceledException)
+                return ServerTabRow.Unreachable(ad, api, ServerDiagnosis.Explain(lanFailure, api));
         }
 
         async Task<ServerTabRow?> CheckHttps(string address)
@@ -262,6 +274,6 @@ public partial class MainWindow
             }
             catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) { }
         }
-        return null;
+        return lanFailure == null ? null : ServerTabRow.Unreachable(ad, api, ServerDiagnosis.Explain(lanFailure, api));
     }
 }

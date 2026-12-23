@@ -72,6 +72,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args.Contains("--diagnosis-only"))
+                {
+                    await CheckDiagnosis(window, row, store, client);
+                    Console.WriteLine($"PASS {checks} isolated connection diagnosis checks");
+                    return;
+                }
                 if (args.Contains("--notices-only"))
                 {
                     await CheckScheduledReminders(window, row, store.GetSettings().Profile.DeviceId);

@@ -62,26 +62,21 @@ public sealed class WorkspaceException(string message, HttpStatusCode code) : Ex
 
 public sealed partial class WorkspaceClient(NodeStore store, string version) : IDisposable
 {
-    // Keep LAN requests on the same direct path used during discovery. HTTPS keeps the system proxy.
-    private sealed class WorkspaceProxy(IWebProxy upstream) : IWebProxy
-    {
-        public ICredentials? Credentials { get; set; } = upstream.Credentials;
-        public bool IsBypassed(Uri host) => WorkspaceProtocol.CanUseHttp(host) || upstream.IsBypassed(host);
-        public Uri? GetProxy(Uri destination) => WorkspaceProtocol.CanUseHttp(destination) ? destination : upstream.GetProxy(destination);
-    }
-    private static HttpClientHandler CreateHandler() => new()
-        { AllowAutoRedirect = false, Proxy = new WorkspaceProxy(HttpClient.DefaultProxy) };
-    private readonly HttpClient http = new(CreateHandler()) { Timeout = TimeSpan.FromSeconds(35), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
-    private readonly HttpClient resourceHttp = new(CreateHandler()) { Timeout = TimeSpan.FromMinutes(6), MaxResponseContentBufferSize = 16 * 1024 * 1024 };
+    private readonly HttpClient http = WorkspaceNetwork.CreateClient(TimeSpan.FromSeconds(35), 64 * 1024 * 1024);
+    private readonly HttpClient resourceHttp = WorkspaceNetwork.CreateClient(TimeSpan.FromMinutes(6), 16 * 1024 * 1024);
     private static Uri Route(string address, string route) => new(WorkspaceProtocol.NormalizeAddress(address) + "/api/v1/workspace/" + route);
 
-    public async Task<WorkspaceCapabilities> InspectAsync(string address, CancellationToken token = default)
+    public Task<WorkspaceCapabilities> InspectAsync(string address, CancellationToken token = default) =>
+        ReadCapabilitiesAsync(http, address, token);
+
+    public static async Task<WorkspaceCapabilities> ReadCapabilitiesAsync(HttpClient connection, string address, CancellationToken token)
     {
-        using var response = await http.GetAsync(Route(address, "capabilities"), token).ConfigureAwait(false);
+        using var response = await connection.GetAsync(Route(address, "capabilities"), token).ConfigureAwait(false);
         await Check(response, token).ConfigureAwait(false);
         var result = await response.Content.ReadFromJsonAsync<WorkspaceCapabilities>(WorkspaceProtocol.Json, token).ConfigureAwait(false);
         if (result is null || result.Protocol != WorkspaceProtocol.Protocol || !Guid.TryParse(result.ServerId, out _) ||
-            string.IsNullOrWhiteSpace(result.Name) || result.PublicKey is null || result.PublicKey.Length > 256)
+            string.IsNullOrWhiteSpace(result.Name) || result.Name.Length > 80 ||
+            string.IsNullOrWhiteSpace(result.PublicKey) || result.PublicKey.Length > 256)
             throw new InvalidDataException("目标不是兼容的 ResourceManager 服务器，请核对地址或升级服务端。");
         return result;
     }

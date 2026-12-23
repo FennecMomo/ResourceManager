@@ -16,6 +16,9 @@ Windows 客户端统一安装至 `%LOCALAPPDATA%\Programs\ResourceManager\Resour
 # 只读状态；旧版会返回 control_unavailable，不会唤醒窗口
 ./tools/client-control.ps1 -Action Status
 
+# 1.9.0 起只读诊断已连接或列表中已知的服务器，可传 -ServerId 指定服务器 ID 或绑定 ID
+./tools/client-control.ps1 -Action DiagnoseServer -ClientProcessId 12345
+
 # 正常退出指定客户端，保存反馈草稿并停止共享、下载等服务
 ./tools/client-control.ps1 -Action Shutdown -ClientProcessId 12345
 
@@ -44,7 +47,7 @@ Windows 客户端统一安装至 `%LOCALAPPDATA%\Programs\ResourceManager\Resour
 {"protocol":1,"command":"status","processId":12345}
 ```
 
-接受 `status`、`shutdown` 和 `connectLan`。版本和目标 PID 必须匹配，请求最多 4096 字符。请求读取和普通应答有 5 秒期限，局域网连接应答最长 20 秒。没有激活窗口、任意执行脚本或任意文件读写命令。
+接受 `status`、`shutdown`、`connectLan` 和 `diagnoseServer`。版本和目标 PID 必须匹配，请求最多 4096 字符。请求读取和普通应答有 5 秒期限，连接和诊断应答最长 20 秒。诊断仅接受已知服务器的标识，不接受任意地址。返回 `failed`、`summary` 和 `copyText`，不包含会话令牌或密钥。没有激活窗口、任意执行脚本或任意文件读写命令。
 
 1.6.3 起可明确指定要添加的局域网服务。命令会重新发现目标，要求 IP、业务端口、服务器 ID 同时匹配，再调用与界面相同的登记流程。成功后保存并启动该连接，不替换其他已保存的服务器。已添加的服务器请使用客户端的“重新连接”。
 
