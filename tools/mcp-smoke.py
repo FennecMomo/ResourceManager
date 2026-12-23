@@ -86,6 +86,13 @@ def main() -> None:
             assert catalog["version"] == sys.argv[2] and catalog["toolCount"] == len(names)
             assert {tool["name"] for tool in catalog["tools"]} == names
             print("PASS: client help and stdio expose the same client-only catalog")
+            request({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {
+                "name": "resource_manager_get_capabilities", "arguments": {"query": "删除资源"}}})
+            called = responses.get(timeout=20)
+            assert called.get("id") == 6 and not called["result"].get("isError"), called
+            hits = json.loads(called["result"]["content"][0]["text"])["tools"]
+            assert hits and hits[0]["name"] == "resource_manager_library_delete", hits
+            print("PASS: Chinese resource deletion lookup finds the recoverable action first")
     finally:
         if process.stdin:
             process.stdin.close()

@@ -40,13 +40,18 @@ public partial class MainWindow
             case "get_capabilities":
             {
                 var query = Optional(args, "query", 100) ?? "";
-                var tools = HelpWindow.CreateChapters().SelectMany(c => c.Tools ?? []).ToArray();
-                var matches = tools.Where(t => t.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                    t.Description.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var tools = HelpWindow.ClientTools;
+                var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                var matches = tools.Where(t => terms.All(t.Matches))
+                    .OrderByDescending(t => t.Name.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+                        t.Name.Equals("resource_manager_" + query, StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(t => terms.Any(term => t.Description.StartsWith(term, StringComparison.OrdinalIgnoreCase)))
+                    .ThenByDescending(t => terms.Count(term => t.Description.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                    .ToArray();
                 return new(true, Data: new
                 {
                     version = AppVersion, clientOnly = true, serverAdmin = false,
-                    toolCount = tools.Length, total = matches.Length, tools = matches,
+                    toolCount = tools.Count, total = matches.Length, tools = matches,
                     note = "当前用户的客户端操作。请用 list_servers 核对在线状态和服务端能力，资源权限请查 library_get。"
                 });
             }

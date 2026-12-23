@@ -13,7 +13,15 @@ public sealed record HelpStep(string Number, string Title, string Description)
     public string Screenshot { get; set; } = "";
 }
 
-public sealed record HelpTool(string Name, string Description);
+public sealed record HelpTool(string Name, string Description,
+    [property: System.Text.Json.Serialization.JsonIgnore] string Keywords = "")
+{
+    internal bool Matches(string term) =>
+        Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+        Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+        Keywords.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+        term == "资源库" && Name.StartsWith("resource_manager_library_", StringComparison.Ordinal);
+}
 public sealed record HelpChapter(string Number, string Title, string Subtitle, string Intro,
     IReadOnlyList<HelpStep> Steps, string Tip, IReadOnlyList<HelpTool>? Tools = null, string? AiSetupPrompt = null)
 {
@@ -151,6 +159,16 @@ public partial class HelpWindow : Window
              T("02", "注册 MCP 服务", "在支持本机 stdio MCP 的 AI 客户端中，把当前版本的 ResourceManager.exe 设为命令，并添加 --mcp 参数。Codex 可运行：codex mcp add resource-manager -- <EXE 绝对路径> --mcp。"),
              T("03", "验证并开始使用", "运行 codex mcp get resource-manager 核对路径；在新的 AI 会话中要求它“刷新设备并搜索名称包含报告的资源”。发布或发消息前，请核对目标和内容。")],
             "旧会话工具不全时，核对程序路径并重连 MCP。用 get_capabilities 查操作。资源库原件只能由发布者删除，项目引用可以单独移除。删除会先进入本人的回收站，彻底删除会清除所有历史文件。",
+            ClientTools, CreateAiSetupPrompt())
+        };
+
+        foreach (var chapter in chapters)
+        foreach (var step in chapter.Steps)
+            step.Screenshot = $"/ResourceManager;component/Assets/Help/{chapter.Number}-{step.Number}.png";
+        return chapters;
+    }
+
+    internal static IReadOnlyList<HelpTool> ClientTools { get; } = Array.AsReadOnly<HelpTool>(
             [new("resource_manager_status", "查看正在运行的客户端状态"),
              new("resource_manager_list_devices", "查看设备、在线状态和连接入口"),
              new("resource_manager_refresh_devices", "后台刷新设备连接"),
@@ -163,26 +181,26 @@ public partial class HelpWindow : Window
              new("resource_manager_list_messages", "查看指定会话的消息和状态"),
              new("resource_manager_send_message", "发送文字消息"),
              new("resource_manager_send_resource_card", "发送已发布资源卡片"),
-             new("resource_manager_library_search", "按分类、目录、标签和关键词检索资源与历史版本"),
-             new("resource_manager_library_fetch", "下载并校验资源库指定版本"),
+             new("resource_manager_library_search", "按分类、目录、标签和关键词搜索资源与历史版本", "查找资源 检索资源 SkillsHub 搜索技能 tag"),
+             new("resource_manager_library_fetch", "下载资源库指定版本并校验文件", "保存资源 下载资源"),
              new("resource_manager_library_check_updates", "检查已下载的资源库资源是否有新版本"),
-             new("resource_manager_library_get", "查看资料、版本、权限、在线授权候选和引用位置"),
-             new("resource_manager_library_get_cover", "读取示例图"),
-             new("resource_manager_library_publish", "从本机文件或文件夹发布新资源 v1"),
-             new("resource_manager_library_edit", "按资料修订号编辑名称、分类、简介、标签或封面"),
-             new("resource_manager_library_commit", "按当前文件版本追加新版本"),
-             new("resource_manager_library_list_folders", "查看项目目录和引用"),
-             new("resource_manager_library_create_folder", "新建项目或子目录"),
-             new("resource_manager_library_move", "按资料修订号移动原资源"),
+             new("resource_manager_library_get", "查看资源详情、版本、权限、在线授权候选和引用位置"),
+             new("resource_manager_library_get_cover", "读取资源封面示例图", "预览"),
+             new("resource_manager_library_publish", "上传本机文件或文件夹，发布资源 v1", "上传资源 新建资源 新增资源 SkillsHub 发布技能"),
+             new("resource_manager_library_edit", "编辑资源名称、分类、简介、标签或封面，需资料修订号", "修改资源 重命名资源 tag"),
+             new("resource_manager_library_commit", "为已有资源上传并提交新版本", "更新资源 上传新版 追加版本"),
+             new("resource_manager_library_list_folders", "查看项目目录和引用", "文件夹"),
+             new("resource_manager_library_create_folder", "新建项目或子目录", "创建项目 新建目录 新建文件夹"),
+             new("resource_manager_library_move", "按资料修订号移动资源"),
              new("resource_manager_library_reference", "在项目中引用全局资源"),
-             new("resource_manager_library_unreference", "移除指定引用并保留源资源"),
-             new("resource_manager_library_set_editor", "授权在线设备或撤销已有授权"),
-             new("resource_manager_library_rename_folder", "重命名可管理的项目或目录"),
-             new("resource_manager_library_delete_folder", "删除可管理的空项目或目录"),
-             new("resource_manager_library_delete", "将本人发布的资源库原件移至回收站"),
+             new("resource_manager_library_unreference", "移除项目引用并保留全局资源", "移除引用 解除引用 删除引用 取消引用"),
+             new("resource_manager_library_set_editor", "授权在线设备编辑资源或撤销已有授权", "编辑权限 添加编辑者"),
+             new("resource_manager_library_delete", "删除资源库原件，移至本人回收站，仅发布者可用", "删除原件 移除资源 删除资源 原件删除"),
+             new("resource_manager_library_rename_folder", "重命名可管理的项目或目录", "改名 重命名目录 重命名文件夹"),
+             new("resource_manager_library_delete_folder", "移除可管理的空目录或空项目", "删除项目 删除目录 删除文件夹"),
              new("resource_manager_library_list_trash", "查看本人资源库回收站"),
-             new("resource_manager_library_restore", "恢复本人回收站中的资源和所有版本"),
-             new("resource_manager_library_purge", "彻底删除本人回收站中的原件和所有历史文件，无法撤销"),
+             new("resource_manager_library_restore", "从本人回收站还原资源和所有版本", "恢复资源 恢复原件"),
+             new("resource_manager_library_purge", "彻底删除本人回收站中的原件和所有历史文件，无法撤销", "永久删除 永久清除 彻底清理"),
              new("resource_manager_library_ignore_update", "忽略已下载资源的指定新版提醒"),
              new("resource_manager_get_stored_permission", "查看本人上传副本的当前权限"),
              new("resource_manager_set_device_note", "设置设备的本机备注，空字符串清除备注"),
@@ -211,9 +229,9 @@ public partial class HelpWindow : Window
              new("resource_manager_diagnose_server", "按客户端连接诊断逐步检查资源管理器服务器地址，只有匹配已有连接时才检查会话"),
              new("resource_manager_list_notices", "只查看当前设备到期且尚未确认的定时提醒，返回 id、number 和允许的延时分钟数"),
              new("resource_manager_acknowledge_notice", "代本人确认指定的这一次定时提醒，关闭对应弹窗"),
-             new("resource_manager_snooze_notice", "暂时隐藏本人的指定提醒，按发信方允许的时长稍后再提醒"),
+             new("resource_manager_snooze_notice", "按发信方允许的时长延后本次定时提醒", "稍后提醒我 稍后延时 延时提醒"),
              new("resource_manager_get_settings", "读取当前用户的昵称、监听端口、头像状态、开机自启、关窗到托盘、服务器自动连接和未保存编辑标志"),
-             new("resource_manager_update_settings", "只更新指定的客户端设置"),
+             new("resource_manager_update_settings", "修改指定的客户端设置", "改昵称 更换头像 开机自启 关闭到托盘 监听端口 自动连接服务器"),
              new("resource_manager_get_storage", "查看当前及上次存储目录、磁盘空间、已统计的程序占用和迁移状态"),
              new("resource_manager_migrate_storage", "按用户明确要求迁移本机全部资料到空目录并重启客户端"),
              new("resource_manager_list_gateways", "读取用户已保存的路由器入口、扫描状态和已关联设备"),
@@ -288,15 +306,7 @@ public partial class HelpWindow : Window
              new("resource_manager_send_private_resource", "私发文件或文件夹"),
              new("resource_manager_get_private_resource_operation", "查询私发准备状态"),
              new("resource_manager_check_updates", "检查更新来源"),
-             new("resource_manager_get_update_status", "查看当前更新状态")],
-            CreateAiSetupPrompt())
-        };
-
-        foreach (var chapter in chapters)
-        foreach (var step in chapter.Steps)
-            step.Screenshot = $"/ResourceManager;component/Assets/Help/{chapter.Number}-{step.Number}.png";
-        return chapters;
-    }
+             new("resource_manager_get_update_status", "查看当前更新状态")]);
 
     private static HelpStep T(string number, string title, string description) => new(number, title, description);
 
@@ -332,7 +342,7 @@ public partial class HelpWindow : Window
 
             先检查已有配置。已接入时核对路径和工具，保留其他配置。宿主支持用户级 Skill 时，请安装或更新下方两个模板，保留已有的自定义内容，核对可发现性。不支持 Skill 时继续完成 MCP 接入。如果无法访问本机 EXE 或不支持本地 stdio，请说明限制和手动配置步骤。不要控制桌面或模拟鼠标键盘。
 
-            请只读验证。先列出宿主实际加载的工具，调用 resource_manager_status 和 resource_manager_get_capabilities 核对客户端版本及能力。Windows 1.12.0 提供 138 个工具，其中资源库 21 个。检查 resource_manager_library_delete、resource_manager_library_restore、resource_manager_get_publication_permissions、resource_manager_list_notices 等是否可见。工具清单不全时核对客户端和 MCP 程序是否同版，重连或新开会话。工具缺失、服务端功能不足和用户没有权限请分别说明。
+            请只读验证。先列出宿主实际加载的工具，调用 resource_manager_status 和 resource_manager_get_capabilities 核对客户端版本及能力。Windows {typeof(HelpWindow).Assembly.GetName().Version!.ToString(3)} 提供 {ClientTools.Count} 个工具，其中资源库 {ClientTools.Count(t => t.Name.StartsWith("resource_manager_library_", StringComparison.Ordinal))} 个。用 query="资源库" 查完整列表，用 query="删除资源" 查找移入回收站的操作。检查 resource_manager_library_delete、resource_manager_library_restore、resource_manager_get_publication_permissions、resource_manager_list_notices 等是否可见。工具清单不全时核对客户端和 MCP 程序是否同版，重连或新开会话。工具缺失、服务端功能不足和用户没有权限请分别说明。
 
             调用 resource_manager_list_servers。若已连接支持资源库的服务器，用其绑定 id 作为 serverId 调用 resource_manager_library_search，有结果时用 resource_manager_library_get 核对版本、目录、canEdit、canDelete 和引用。当 supportsLibrarySkills 为 true 时，用 category="Skill" 只读查询 SkillsHub。当 supportsLibraryTrash 为 true 时，表示支持本人回收站，需服务端 0.10.0 或更高版本。无在线服务器时说明哪些检查无法完成。
 

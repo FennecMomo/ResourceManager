@@ -7,7 +7,7 @@ namespace ResourceManager.App;
 public static partial class ResourceManagerMcpTools
 {
     [McpServerTool(Name = "resource_manager_get_capabilities", ReadOnly = true),
-     Description("列出当前桌面版本支持的 MCP 客户端工具和简要用途，支持中英文关键词查找。实际操作仍受本人权限、对端版本和在线状态限制。")]
+     Description("查找本机客户端工具和用途。可传入中文、英文或空格分隔的组合词，例如「资源库」「删除资源」「资源库 上传」。实际操作仍受本人权限、对端版本和在线状态限制。")]
     public static Task<string> GetCapabilities(string? query = null) =>
         Call("get_capabilities", new { query });
 

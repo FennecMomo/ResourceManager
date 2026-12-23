@@ -22,6 +22,18 @@ internal static partial class Program
             !catalog.GetProperty("serverAdmin").GetBoolean(), "all client tools unique and in capability list, no admin tools");
         Require(ReadMcp(await GetCapabilities("library_delete")).GetProperty("total").GetInt32() >= 2 &&
             ReadMcp(await GetCapabilities("回收站")).GetProperty("total").GetInt32() > 0, "English and Chinese ability lookup");
+        async Task<string[]> FindTools(string query) => ReadMcp(await GetCapabilities(query)).GetProperty("tools")
+            .EnumerateArray().Select(t => t.GetProperty("name").GetString()!).ToArray();
+        Require((await FindTools("资源库")).Order().SequenceEqual(tools.Where(n => n!.StartsWith("resource_manager_library_"))),
+            "Chinese library category includes every library action");
+        foreach (var query in new[] { "删除", "删除资源", "资源库 删除", "library_delete" })
+            Require((await FindTools(query)).First() == "resource_manager_library_delete", $"default recoverable deletion first for {query}");
+        Require((await FindTools("永久删除")).Single() == "resource_manager_library_purge" &&
+            (await FindTools("移除引用")).Single() == "resource_manager_library_unreference" &&
+            (await FindTools("恢复资源")).Single() == "resource_manager_library_restore", "distinguish purge, unlink and restore");
+        Require((await FindTools("资源库 上传资源")).Contains("resource_manager_library_publish") &&
+            (await FindTools("编辑资源")).Contains("resource_manager_library_edit") &&
+            (await FindTools("稍后提醒我")).Contains("resource_manager_snooze_notice"), "lookup by client action wording");
         var version = catalog.GetProperty("version").GetString()!;
         Require(ReadMcp(await GetReleaseHistory("v" + version)).GetProperty("total").GetInt32() == 1 &&
             ReadMcp(await GetReleaseHistory(limit: 2, offset: 1)).GetProperty("entries").GetArrayLength() == 2, "release version and pagination");

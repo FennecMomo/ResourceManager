@@ -5,7 +5,7 @@ description: 通过资源管理器的 MCP 查找、复用、上传、编辑、�
 
 # 使用团队资源库
 
-使用当前电脑的客户端身份和已有权限。先通过 resource_manager_status 和实际工具清单确认连接。Windows 1.12.0 起可用 resource_manager_get_capabilities(query="library_") 查资源库工具。若缺少工具，核对运行中客户端和 MCP 命令的版本与路径，重连 MCP 或新开会话。区分工具缺失、服务器版本不足与本人无权操作。仅配置或验证接入时保持只读。
+使用当前电脑的客户端身份和已有权限。先通过 resource_manager_status 和实际工具清单确认连接。Windows 1.12.0 起用 resource_manager_get_capabilities(query="library_") 查资源库工具。1.12.1 起也可用 query="资源库"。查找原件删除用 query="删除资源"，查找关联操作用 query="移除引用"。若缺少工具，核对运行中客户端和 MCP 命令的版本与路径，重连 MCP 或新开会话。区分工具缺失、服务器版本不足与本人无权操作。仅配置或验证接入时保持只读。
 
 ## 查找和复用
 
