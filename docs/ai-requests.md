@@ -1,4 +1,4 @@
-# AI 跨设备文件查找（Windows 1.1.0）
+# AI 跨设备文件查找（Windows 1.1.0 起，1.12.0 增加接收端 MCP）
 
 当 A 端不清楚文件的准确名称、普通发布目录检索无法满足需求时，A 端 AI 可以申请让 B 端 Codex 在 B 用户指定的目录中查找。双方 ResourceManager 传递请求、结果与文件；B 端使用自己的 Codex 登录和额度。
 
@@ -16,7 +16,12 @@
 - `resource_manager_continue_ai_request(deviceId, requestId, question)`：Ready 后继续追问，沿用已批准目录，不扩展权限。
 - `resource_manager_send_ai_result(deviceId, requestId, fileId)`：只接受当前结果中的文件 ID，异步准备私发副本。再次查询取得 messageId/resourceId；随后通过聊天消息和正常下载工具获取文件。Ready、入队、送达、下载完成是不同阶段。
 - `resource_manager_cancel_ai_request(deviceId, requestId)`：取消本人的请求和正在准备的副本；已经送达的文件不会被远程删除。
-- `resource_manager_list_ai_requests()`：只读查看本机接收到的请求。授权和免授权设置只在接收端界面操作。
+
+## B 端 MCP 流程
+
+- 在接收端使用 `resource_manager_list_ai_requests` 查看本机收到的请求。使用 `resource_manager_get_ai_settings` 查看本机配置。设置本机 Codex 路径用 `resource_manager_set_ai_cli`。
+- 使用 `resource_manager_save_ai_scope` 为指定设备保存可查找的本机目录和免逐次授权开关，撤销用 `resource_manager_remove_ai_scope`。变更前核对设备和目录。
+- 使用 `resource_manager_approve_incoming_ai_request` 批准选定请求，拒绝或取消用 `resource_manager_cancel_incoming_ai_request`。发送端不能替接收端授权。
 
 ## 边界与失败处理
 

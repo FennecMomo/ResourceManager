@@ -1,15 +1,15 @@
 ---
 name: resource-library
-description: 用户要在资源管理器的团队资源库查找、下载、复用、上传、发布或编辑模型、音频、图像、代码模块、SkillsHub 中的独立 Skill 和其他文件，提交版本、检查资源更新、整理标签、项目目录和全局引用，或授权编辑者时使用。通过 resource-manager MCP 连接本机 Windows 客户端。
+description: 通过资源管理器的 MCP 查找、复用、上传、编辑、删除或还原团队资源库中的模型、音频、图像、代码模块和 SkillsHub 独立 Skill。适用于资源版本、回收站、授权、标签、项目目录和全局引用管理。
 ---
 
 # 使用团队资源库
 
-使用当前电脑的客户端身份和已有权限。先通过 resource_manager_status 和实际工具清单确认连接。Windows 1.10.0 起支持资源库写入，旧会话只看到搜索和下载时，核对正在运行的客户端、MCP 命令路径，重连 MCP 或用新会话刷新工具。工具缺失与账号无权分开说明。仅配置或验证接入时保持只读。
+使用当前电脑的客户端身份和已有权限。先通过 resource_manager_status 和实际工具清单确认连接。Windows 1.12.0 起可用 resource_manager_get_capabilities(query="library_") 查资源库工具。若缺少工具，核对运行中客户端和 MCP 命令的版本与路径，重连 MCP 或新开会话。区分工具缺失、服务器版本不足与本人无权操作。仅配置或验证接入时保持只读。
 
 ## 查找和复用
 
-1. 调用 resource_manager_list_servers，按指定名称或地址选择在线服务器，使用返回的绑定 id。不要把 serverIdentity 当作 serverId。没有在线服务器时说明需要在客户端的“服务器”页连接支持资源库的服务器。
+1. 调用 resource_manager_list_servers，按指定名称或地址选择在线服务器，使用返回的绑定 id。不要把 serverIdentity 当作资源库的 serverId。没有在线服务器时用 resource_manager_list_server_directory 查看发现结果与连接历史。用户指定服务器后可用 resource_manager_connect_server 连接，随后重新核对绑定 id。
 2. 调用 resource_manager_library_search，传 serverId，按需传 query，可匹配名称、分类、标签、目录路径、文件名、说明或 ID。每页 20 条，后续页将 offset 增加 20，直至达到 total。不同服务器分别查询。
    - Windows 1.11.0 起可传 category 精确筛选分类。查找 SkillsHub 时，确认 supportsLibrarySkills 为 true（服务端 0.9.2 起）且搜索工具包含 category 参数。传 category="Skill"，可叠加 query、tag 和 folder。旧工具缺少参数时先重连，不把关键词匹配当作分类结果。
    - supportsLibraryFolders 为 true 时，可用 tag 精确筛选一个标签，folder 填“全局资源”、项目路径（如“训练平台/通用模块”）或目录 ID。组合条件同时生效。省略 folder 搜索全部。旧服务端如不支持这些条件，说明限制，不擅自扩大搜索范围。

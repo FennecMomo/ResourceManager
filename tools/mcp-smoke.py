@@ -46,8 +46,13 @@ def main() -> None:
         request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         listed = responses.get(timeout=10)
         assert listed.get("id") == 2 and "result" in listed, listed
-        names = {tool["name"] for tool in listed["result"]["tools"]}
-        assert len(names) == 45, f"expected 45 MCP tools, found {len(names)}"
+        tools = listed["result"]["tools"]
+        names = {tool["name"] for tool in tools}
+        assert len(names) == len(tools) == 138, f"expected 138 unique MCP tools, found {len(names)} of {len(tools)}"
+        assert not any(name.startswith("resource_manager_admin_") for name in names)
+        assert sum(name.startswith("resource_manager_library_") for name in names) == 21
+        for action in ("delete", "restore", "list_trash", "purge", "unreference", "ignore_update"):
+            assert "resource_manager_library_" + action in names
         assert "resource_manager_replace_publication_reference" in names
         for name in ("request_ai_search", "get_ai_request", "continue_ai_request", "send_ai_result", "cancel_ai_request", "list_ai_requests"):
             assert "resource_manager_" + name in names
@@ -72,6 +77,15 @@ def main() -> None:
             local_requests = json.loads(called["result"]["content"][0]["text"])
             assert isinstance(local_requests.get("requests"), list), local_requests
             print("PASS: MCP AI request listing reached the running client")
+            request({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+                "name": "resource_manager_get_capabilities", "arguments": {}}})
+            called = responses.get(timeout=20)
+            assert called.get("id") == 5 and not called["result"].get("isError"), called
+            catalog = json.loads(called["result"]["content"][0]["text"])
+            assert catalog["clientOnly"] and not catalog["serverAdmin"]
+            assert catalog["version"] == sys.argv[2] and catalog["toolCount"] == len(names)
+            assert {tool["name"] for tool in catalog["tools"]} == names
+            print("PASS: client help and stdio expose the same client-only catalog")
     finally:
         if process.stdin:
             process.stdin.close()

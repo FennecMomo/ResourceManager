@@ -222,6 +222,10 @@ internal static class Program
             "every advertised MCP command is accepted by the local bridge");
         Require(implemented.Where(t => t!.StartsWith("resource_manager_library_")).All(t => chapter.AiSetupPrompt!.Contains(t!)),
             "embedded skill covers each library tool");
+        Require(chapter.AiSetupPrompt!.Contains($"{implemented.Length} 个工具") &&
+            chapter.AiSetupPrompt.Contains($"资源库 {implemented.Count(t => t!.StartsWith("resource_manager_library_"))} 个") &&
+            chapter.AiSetupPrompt.Contains("resource_manager_get_capabilities") && chapter.AiSetupPrompt.Contains("supportsLibraryTrash"),
+            "shared prompt has the actual tool count and versioned trash capability probe");
     }
 
     private static async Task CheckAiSetupAsync(MainWindow main, FrameworkElement root, Grid header)
