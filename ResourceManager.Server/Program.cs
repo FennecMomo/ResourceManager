@@ -269,6 +269,7 @@ app.MapPatch("/admin/api/github/issues/{number:int}/state", async (int number, G
     GitHubSessionManager github, CancellationToken token) =>
     await TryAsync(async () => Results.Ok(await github.SetStateAsync(number, payload.State, payload.StateReason, token))));
 
+app.MapFeedbackImport();
 app.MapServerUpdates(options, serverStore, args);
 app.MapWorkspace();
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Code={Code} Version={Version}", "SERVER_READY", options.Version));

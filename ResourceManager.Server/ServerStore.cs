@@ -15,7 +15,7 @@ public sealed record CachedGitHubIssue(int Number, string Title, string Body, st
     string HtmlUrl, string Author, FeedbackCategory? Category, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc,
     IReadOnlyList<string> Labels);
 
-public sealed class ServerStore
+public sealed partial class ServerStore
 {
     private readonly object gate = new();
     private readonly string connectionString;
@@ -168,17 +168,10 @@ public sealed class ServerStore
             {
                 using var db = Open();
                 using var transaction = db.BeginTransaction();
-                using (var insert = Cmd(db, """
-                    INSERT INTO issues(id,submission_id,client_id,nickname,category,title,body,user_name,app_version,
-                        os_description,os_architecture,process_architecture,status,created_utc,updated_utc)
-                    VALUES($id,$submission,$client,$nickname,$category,$title,$body,$username,$version,$os,$osarch,$process,
-                        $status,$created,$updated)
-                    """, "$id", issueId, "$submission", submission.ClientSubmissionId, "$client", client.ClientId,
-                    "$nickname", client.UserName.Trim(), "$category", submission.Category.ToString(), "$title", submission.Title.Trim(),
-                    "$body", submission.Body.Trim(), "$username", submission.UserName.Trim(), "$version", submission.AppVersion,
-                    "$os", submission.OsDescription, "$osarch", submission.OsArchitecture, "$process", submission.ProcessArchitecture,
-                    "$status", LocalIssueStatus.PendingReview.ToString(), "$created", now.ToString("O"), "$updated", now.ToString("O")))
-                    insert.ExecuteNonQuery();
+                InsertIssue(db, new ServerLocalIssue(issueId, submission.ClientSubmissionId, client.ClientId,
+                    client.UserName.Trim(), submission.Category, submission.Title.Trim(), submission.Body.Trim(),
+                    submission.UserName.Trim(), submission.AppVersion, submission.OsDescription, submission.OsArchitecture,
+                    submission.ProcessArchitecture, null, LocalIssueStatus.PendingReview, now, now, []));
                 foreach (var attachment in staged)
                 {
                     var finalPath = Path.Combine(AttachmentDirectory, attachment.Id);
@@ -203,6 +196,21 @@ public sealed class ServerStore
             throw;
         }
         return new FeedbackReceipt(submission.ClientSubmissionId, issueId, LocalIssueStatus.PendingReview, now, now);
+    }
+
+    private static void InsertIssue(SqliteConnection db, ServerLocalIssue item)
+    {
+        using var insert = Cmd(db, """
+            INSERT INTO issues(id,submission_id,client_id,nickname,category,title,body,user_name,app_version,
+                os_description,os_architecture,process_architecture,rejection_reason,status,created_utc,updated_utc)
+            VALUES($id,$submission,$client,$nickname,$category,$title,$body,$username,$version,$os,$osarch,$process,
+                $reason,$status,$created,$updated)
+            """, "$id", item.Id, "$submission", item.SubmissionId, "$client", item.ClientId,
+            "$nickname", item.Nickname, "$category", item.Category.ToString(), "$title", item.Title,
+            "$body", item.Body, "$username", item.UserName, "$version", item.AppVersion, "$os", item.OsDescription,
+            "$osarch", item.OsArchitecture, "$process", item.ProcessArchitecture, "$reason", item.RejectionReason,
+            "$status", item.Status.ToString(), "$created", item.CreatedUtc.ToString("O"), "$updated", item.UpdatedUtc.ToString("O"));
+        insert.ExecuteNonQuery();
     }
 
     public ServerLocalIssue? GetIssueBySubmission(string clientId, string submissionId)
