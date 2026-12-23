@@ -11,42 +11,61 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
     public async Task<DownloadJob> RunAsync(string jobId, IProgress<DownloadJob>? progress = null, CancellationToken cancellationToken = default)
     {
         var job = store.GetDownload(jobId) ?? throw new ArgumentException("下载任务不存在。", nameof(jobId));
+        if (job.Library != null && job.Status == "已完成") return job;
         try
         {
             var peer = resolvePeer?.Invoke(job) ?? store.GetPeer(job.PeerId) ?? throw new InvalidOperationException("发布者已从设备列表删除。");
-            var resource = await client.GetResourceAsync(peer, job.ResourceId, cancellationToken).ConfigureAwait(false)
-                ?? throw new FileNotFoundException("发布者已撤销资源。");
-            if (!resource.Available || resource.Kind != job.Kind) throw new IOException("资源已不可用或类型已变化。");
+            if (job.Library == null)
+            {
+                var resource = await client.GetResourceAsync(peer, job.ResourceId, cancellationToken).ConfigureAwait(false)
+                    ?? throw new FileNotFoundException("发布者已撤销资源。");
+                if (!resource.Available || resource.Kind != job.Kind) throw new IOException("资源已不可用或类型已变化。");
+            }
             var entries = await client.GetFilesAsync(peer, job.ResourceId, cancellationToken).ConfigureAwait(false);
             if (job.Kind == ResourceKind.File && (entries.Count != 1 || entries[0].IsDirectory))
                 throw new InvalidDataException("文件目录信息无效。");
+            // A library version is immutable. Keep the reserved user path untouched until the whole tree is verified.
+            var work = job.Library == null ? job : LibraryDownloadStage.Work(job);
             var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in entries)
             {
-                if (entry.Size < 0 || !targets.Add(TargetFor(job, entry))) throw new InvalidDataException("远端目录包含无效大小或重复路径。");
+                if (entry.Size < 0 || !targets.Add(TargetFor(work, entry))) throw new InvalidDataException("远端目录包含无效大小或重复路径。");
             }
-            if (entries.Where(e => !e.IsDirectory).Any(e => targets.Contains(TargetFor(job, e) + ".rm-part") ||
-                    targets.Contains(TargetFor(job, e) + ".rm-etag")))
+            if (entries.Where(e => !e.IsDirectory).Any(e => targets.Contains(TargetFor(work, e) + ".rm-part") ||
+                    targets.Contains(TargetFor(work, e) + ".rm-etag")))
                 throw new InvalidDataException("远端文件名与下载临时文件冲突。");
             var total = entries.Where(e => !e.IsDirectory).Sum(e => e.Size);
+            if (job.Library != null)
+            {
+                if (total != job.TotalBytes) throw new InvalidDataException("资源版本与文件清单大小不一致。");
+                LibraryDownloadStage.Prepare(work);
+            }
             job = job with { Status = "下载中", TotalBytes = total, Error = null };
             SaveAndReport(job, progress);
-            if (job.Kind == ResourceKind.Folder) Directory.CreateDirectory(job.TargetPath);
+            if (job.Kind == ResourceKind.Folder) Directory.CreateDirectory(work.TargetPath);
             var saved = store.DownloadFiles(job.Id);
             var completed = 0L;
+            var lastReport = Environment.TickCount64;
             foreach (var entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var target = TargetFor(job, entry);
+                var target = TargetFor(work, entry);
                 if (entry.IsDirectory) { Directory.CreateDirectory(target); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 var baseCompleted = completed;
                 await DownloadFileAsync(peer, job, entry, target, saved.GetValueOrDefault(entry.RelativePath), bytes =>
                 {
                     job = job with { DownloadedBytes = Math.Min(total, baseCompleted + bytes) };
+                    if (job.Library != null && Environment.TickCount64 - lastReport < 150) return;
+                    lastReport = Environment.TickCount64;
                     SaveAndReport(job, progress);
                 }, cancellationToken).ConfigureAwait(false);
                 completed += entry.Size;
+            }
+            if (job.Library != null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                job = job with { TargetPath = LibraryDownloadStage.Publish(store, job, work, targets, cancellationToken) };
             }
             job = job with { Status = "已完成", DownloadedBytes = total, Error = null };
             SaveAndReport(job, progress);
@@ -70,7 +89,8 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
     {
         var job = store.GetDownload(jobId);
         if (job is null) return;
-        if (deleteLocalData) DeleteLocalData(job);
+        if (deleteLocalData && job.Library != null) LibraryDownloadStage.Discard(store, job);
+        else if (deleteLocalData) DeleteLocalData(job);
         store.RemoveDownload(jobId);
     }
 
@@ -128,6 +148,7 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
         // Fresh LAN transfers hash bytes locally. Only resumed entries need a second read at the publisher.
         var metadata = client is PeerClient && existing is null && !hasPart ? null :
             await client.GetFileMetadataAsync(peer, job.ResourceId, file.RelativePath, cancellationToken).ConfigureAwait(false);
+        if (job.Library != null && metadata == null) throw new InvalidDataException("缺少资源库校验信息。");
         if (metadata is not null && metadata.Size != file.Size) throw new IOException("文件已变化，请重新下载。");
         if (existing is not null && metadata is not null && existing.Equals(metadata.Sha256, StringComparison.OrdinalIgnoreCase))
         {
@@ -185,7 +206,7 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
                 File.Delete(backup);
             }
             else File.Move(partial, target, overwrite: false);
-            if (job.Kind == ResourceKind.Folder) store.SaveDownloadFile(job.Id, file.RelativePath, new(hash));
+            if (job.Kind == ResourceKind.Folder || job.Library != null) store.SaveDownloadFile(job.Id, file.RelativePath, new(hash));
             File.SetLastWriteTimeUtc(target, file.ModifiedUtc.UtcDateTime);
             DeleteMatchingTag(tagPath, tag);
             report(file.Size);
@@ -248,6 +269,7 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
         {
             if (started && File.Exists(partial) && !IsLink(partial))
             {
+                if (job.Library != null) report(new FileInfo(partial).Length);
                 var partialHash = digest is null ? await HashAsync(partial, CancellationToken.None).ConfigureAwait(false)
                     : Convert.ToHexString(digest.GetCurrentHash());
                 store.SaveDownloadFile(job.Id, file.RelativePath, new(saved?.Sha256, partialHash, tag));

@@ -99,6 +99,6 @@ Windows 1.10.0 增加资料编辑、提交版本和组织资源的接口。连�
 - `library_commit(serverId, itemId, baseVersion, path, note)` 追加文件版本。`baseVersion` 取 `currentVersion`。两个版本号各自检查，过期时重新读取并核对，不自动覆盖。`library_set_editor` 仅发布者可用，授权选 `eligibleEditors` 的 deviceId，撤销选 `item.editors` 已有 ID。
 - `library_list_folders` 查看完整目录。`library_create_folder` 省略 parent 时新建项目。`library_reference` 与 `library_unreference` 使用 serverId、itemId 和目标 folder，关联或解除全局资源引用，原文件和历史保留。
 
-先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version) 下载并校验，返回 path。version 为 0 表示最新。两者均不改写服务器。详见 [资源库](library.md)。
+先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version, targetDirectory) 加入本机下载队列，完成校验后返回 path 和 jobId。version 为 0 表示最新。targetDirectory 可指定已存在的本机绝对目录，省略时使用客户端资料目录下的 library-downloads。resource_manager_list_downloads 返回 library、running 和 queued，可按任务 ID 暂停或继续。详见 [资源库](library.md)。
 
 Windows 1.7.0 连接服务端 0.8.0 起，supportsLibraryFolders 为 true。可传入 `tag="Unity"` 精确匹配单个标签，`folder="训练平台/通用模块"` 搜索指定目录及其子目录。folder 也可使用目录 ID 或“全局资源”，省略表示全部。引用按原资源 ID 去重，locations 按 itemId 返回原始 path 和 references 中的引用目录。旧服务端收到目录或标签筛选时返回 `library_folders_require_server_0.8.0`。

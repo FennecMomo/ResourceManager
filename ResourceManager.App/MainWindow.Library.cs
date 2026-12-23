@@ -90,11 +90,19 @@ public partial class MainWindow
         var items = await workspaceClient!.LibraryAsync(row.Binding, row.Session!, token);
         var id = Required(args, "itemId", 64);
         var number = OptionalLong(args, "version") ?? 0;
-        var version = items.SingleOrDefault(i => i.Id == id)?.Versions.FirstOrDefault(v => number == 0 || v.Number == number);
-        if (version == null) return new(false, "library_version_not_found");
-        var path = await workspaceClient.FetchLibraryAsync(row.Binding, () => row.Session, version,
-            Path.Combine(store.DataDirectory, "library-downloads"), token);
-        return new(true, Data: new { id, version.Number, version.Storage, path, version.Bytes });
+        var item = items.SingleOrDefault(i => i.Id == id);
+        var version = item?.Versions.FirstOrDefault(v => number == 0 || v.Number == number);
+        if (item == null || version == null) return new(false, "library_version_not_found");
+        var directory = Optional(args, "targetDirectory", 32700);
+        if (directory != null && (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory)))
+            return new(false, "existing_absolute_target_directory_required");
+        var job = store.CreateLibraryDownload(row.Binding, item, version, directory ?? Path.Combine(store.DataDirectory, "library-downloads"));
+        var transfer = QueueDownload(job.Id, animate: false, token);
+        if (transfer == null) return new(false, "download_not_queued");
+        await transfer.Task;
+        var saved = store.GetDownload(job.Id);
+        if (saved?.Status != "已完成") return new(false, $"下载任务 {job.Id} {saved?.Status ?? "已移除"}。{saved?.Error}");
+        return new(true, Data: new { id, jobId = job.Id, version.Number, version.Storage, path = saved.TargetPath, version.Bytes });
     }
 
     private void OpenLibrary()
@@ -435,13 +443,18 @@ public partial class MainWindow
 
     private void FetchLibrary(object sender, RoutedEventArgs e)
     {
-        if (LibraryHistory.SelectedItem is not LibraryVersion version) return;
-        var picker = new Microsoft.Win32.OpenFolderDialog();
-        if (picker.ShowDialog(this) != true) return;
-        RunLibrary(async row =>
+        if (LibraryHistory.SelectedItem is not LibraryVersion version || SelectedLibrary is not { } item ||
+            LibraryServer.SelectedItem is not ServerTabRow row) return;
+        try
         {
-            var path = await workspaceClient!.FetchLibraryAsync(row.Binding, () => row.Session, version, picker.FolderName, default);
-            LibraryFeedback.Text = "已校验并保存到 " + path;
-        });
+            var destination = ChooseDownloadDestination(new(version.Storage, version.FileName, version.Kind,
+                PublishMode.Copy, version.Bytes, version.Created, true, version.Note, ServerStored: true), false);
+            if (destination == null) return;
+            if (row.Status != "在线" || row.Session == null) throw new IOException("请先连接资源库服务器。");
+            var job = store.CreateLibraryDownload(row.Binding, item, version, destination.Directory);
+            QueueDownload(job.Id);
+            LibraryFeedback.Text = $"已加入下载 · {item.Name} v{version.Number}";
+        }
+        catch (Exception ex) { LibraryFeedback.Text = "创建下载失败。" + ex.Message; }
     }
 }

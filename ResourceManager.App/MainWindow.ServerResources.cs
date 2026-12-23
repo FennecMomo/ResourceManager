@@ -39,13 +39,14 @@ public partial class MainWindow
             var job = ChooseDownloadJob(WorkspacePeer(member), selected.Resource, IsSaveAs(sender));
             if (job is null) return;
             store.SaveServerDownload(job.Id, row.Binding.Id, member.Nickname, selected.Resource.ServerStored);
-            RefreshDownloadsView(); Tabs.SelectedIndex = 4; QueueDownload(job.Id);
+            QueueDownload(job.Id);
         }
         catch (Exception ex) { ShowError("创建下载失败", ex); }
     }
     private static PeerInfo WorkspacePeer(ServerMemberRow member) => new(member.DeviceId, "", 0, member.Nickname, null, null);
     private string DownloadSourceName(DownloadJob job)
     {
+        if (job.Library is { } library) return $"资源库 / {library.ServerName} / v{library.Version}";
         var source = store.GetServerDownload(job.Id);
         if (source is null) return "设备直连 / " + (store.GetPeer(job.PeerId)?.Nickname ?? "未知设备");
         var binding = store.GetServerBindings().FirstOrDefault(b => b.Id == source.Value.Server);
@@ -53,9 +54,17 @@ public partial class MainWindow
     }
     private async Task RunResourceDownloadAsync(string id, IProgress<DownloadJob> progress, CancellationToken token)
     {
+        var job = store.GetDownload(id) ?? throw new IOException("下载任务已移除。");
+        if (job.Library is { } library)
+        {
+            var server = Servers.FirstOrDefault(s => s.Binding.ServerId == library.ServerIdentity &&
+                s.Session != null && s.Status == "在线" && s.SupportsLibrary)
+                ?? throw new IOException($"请先连接资源库服务器“{library.ServerName}”再继续。");
+            await workspaceClient!.RunLibraryDownloadAsync(server.Binding, () => server.Session, id, progress, token);
+            return;
+        }
         var source = store.GetServerDownload(id);
         if (source is null) { await downloader.RunAsync(id, progress, token); return; }
-        var job = store.GetDownload(id)!;
         var row = Servers.FirstOrDefault(s => s.Binding.Id == source.Value.Server) ?? throw new IOException("此任务对应的服务器已移除。");
         if (row.Session is null || row.Status != "在线") throw new IOException("服务器尚未连接，请连接后继续任务。");
         using var transport = new WorkspaceResourceClient(store, workspaceClient!, row.Binding, () => row.Session, job.PeerId, serverStored: source.Value.Stored);

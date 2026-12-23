@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace ResourceManager.Core;
@@ -71,6 +72,7 @@ public sealed partial class NodeStore
             """;
         command.ExecuteNonQuery();
         EnsureColumn(db, "server_downloads", "stored", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, "downloads", "library", "TEXT");
         EnsureColumn(db, "resources", "note", "TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, "resources", "group_id", "TEXT NOT NULL DEFAULT 'default'");
         using (var groups = Cmd(db, """
@@ -720,10 +722,13 @@ public sealed partial class NodeStore
         lock (gate)
         {
             using var db = Open();
-            using var command = Cmd(db, "SELECT id,peer_id,resource_id,resource_name,kind,target_path,status,downloaded_bytes,total_bytes,error FROM downloads ORDER BY rowid DESC");
+            using var command = Cmd(db, "SELECT id,peer_id,resource_id,resource_name,kind,target_path,status,downloaded_bytes,total_bytes,error,library FROM downloads ORDER BY rowid DESC");
             using var reader = command.ExecuteReader();
             var result = new List<DownloadJob>();
-            while (reader.Read()) result.Add(new DownloadJob(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), Enum.Parse<ResourceKind>(reader.GetString(4)), reader.GetString(5), reader.GetString(6), reader.GetInt64(7), reader.GetInt64(8), reader.IsDBNull(9) ? null : reader.GetString(9)));
+            while (reader.Read()) result.Add(new DownloadJob(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.GetString(3), Enum.Parse<ResourceKind>(reader.GetString(4)), reader.GetString(5), reader.GetString(6),
+                reader.GetInt64(7), reader.GetInt64(8), reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(10) ? null : JsonSerializer.Deserialize<LibraryDownload>(reader.GetString(10))));
             return result;
         }
     }
@@ -736,10 +741,14 @@ public sealed partial class NodeStore
         {
             using var db = Open();
             using var command = Cmd(db, """
-                INSERT INTO downloads(id,peer_id,resource_id,resource_name,kind,target_path,status,downloaded_bytes,total_bytes,error)
-                VALUES($id,$peer,$resource,$name,$kind,$target,$status,$done,$total,$error)
-                ON CONFLICT(id) DO UPDATE SET status=excluded.status,downloaded_bytes=excluded.downloaded_bytes,total_bytes=excluded.total_bytes,error=excluded.error
-                """, "$id", job.Id, "$peer", job.PeerId, "$resource", job.ResourceId, "$name", job.ResourceName, "$kind", job.Kind.ToString(), "$target", job.TargetPath, "$status", job.Status, "$done", job.DownloadedBytes, "$total", job.TotalBytes, "$error", job.Error);
+                INSERT INTO downloads(id,peer_id,resource_id,resource_name,kind,target_path,status,downloaded_bytes,total_bytes,error,library)
+                VALUES($id,$peer,$resource,$name,$kind,$target,$status,$done,$total,$error,$library)
+                ON CONFLICT(id) DO UPDATE SET status=excluded.status,downloaded_bytes=excluded.downloaded_bytes,
+                    total_bytes=excluded.total_bytes,error=excluded.error,
+                    target_path=CASE WHEN downloads.library IS NOT NULL AND excluded.status='已完成' THEN excluded.target_path ELSE downloads.target_path END
+                """, "$id", job.Id, "$peer", job.PeerId, "$resource", job.ResourceId, "$name", job.ResourceName,
+                "$kind", job.Kind.ToString(), "$target", job.TargetPath, "$status", job.Status, "$done", job.DownloadedBytes,
+                "$total", job.TotalBytes, "$error", job.Error, "$library", job.Library == null ? null : JsonSerializer.Serialize(job.Library));
             command.ExecuteNonQuery();
             using var receipt = Cmd(db, """
                 INSERT INTO chat_download_progress(peer_id,message_id,state,done,total)
@@ -748,7 +757,7 @@ public sealed partial class NodeStore
                 ON CONFLICT(peer_id,message_id) DO UPDATE SET state=excluded.state,done=excluded.done,total=excluded.total
                 """, "$peer", job.PeerId, "$resource", job.ResourceId, "$status", job.Status,
                 "$done", job.DownloadedBytes, "$total", job.TotalBytes);
-            receipt.ExecuteNonQuery();
+            if (job.Library == null) receipt.ExecuteNonQuery();
             if (job.Status == "已完成")
             {
                 using var clear = Cmd(db, "DELETE FROM download_files WHERE job=$job", "$job", job.Id);

@@ -170,14 +170,14 @@ public partial class MainWindow
         });
     }
 
-    private void ShowDownloadActivity()
+    private void ShowDownloadActivity(bool animate)
     {
         badgeTimeout.Stop();
         RefreshDownloadBadge();
-        if (!CanAnimate || !DownloadAnchor.IsVisible) return;
+        if (!animate || !CanAnimate || !DownloadAnchor.IsVisible) return;
         NavList.UpdateLayout();
         var target = DownloadAnchor.TranslatePoint(new Point(9, DownloadAnchor.ActualHeight / 2), MotionLayer);
-        var start = new Point(MotionLayer.ActualWidth - 96, MotionLayer.ActualHeight - 104);
+        var start = IsMouseOver ? Mouse.GetPosition(MotionLayer) : new Point(MotionLayer.ActualWidth - 96, MotionLayer.ActualHeight - 104);
         var bubble = CreateDownloadBubble(start, target, out var flight);
         // A burst of jobs shares a single flight. The badge includes every active job.
         MotionLayer.Children.Clear();
@@ -240,13 +240,48 @@ public partial class MainWindow
         return bubble;
     }
 
+    private void DownloadFloat_Click(object sender, RoutedEventArgs e)
+    {
+        var first = activeDownloads.Values.Where(a => a.Running).MinBy(a => a.Order)?.Progress;
+        Tabs.SelectedIndex = 4;
+        if (Tabs.SelectedIndex != 4 || first == null) return;
+        var row = Downloads.FirstOrDefault(r => r.Job.Id == first.Id);
+        if (row == null) return;
+        DownloadsGrid.SelectedItem = row;
+        DownloadsGrid.ScrollIntoView(row);
+    }
+
+    private void RefreshDownloadFloat()
+    {
+        var running = activeDownloads.Values.Where(a => a.Running).OrderBy(a => a.Order).ToArray();
+        if (running.FirstOrDefault()?.Progress is not { } job)
+        {
+            DownloadFloat.Visibility = Visibility.Collapsed;
+            StatusText.Margin = new Thickness(24, 0, 24, 0);
+            LibraryFeedback.Margin = new Thickness(0);
+            return;
+        }
+        var waiting = activeDownloads.Count - running.Length;
+        var ratio = job.TotalBytes > 0 ? Math.Clamp((double)job.DownloadedBytes / job.TotalBytes, 0, 1) : 0;
+        DownloadFloatPercent.Text = job.TotalBytes == 0 ? "…" : $"{Math.Floor(100 * ratio)}%";
+        // WPF dash lengths are measured in stroke widths. Diameter 56, stroke 4.
+        DownloadFloatRing.StrokeDashArray = new DoubleCollection { 13 * Math.PI * ratio, 48 };
+        DownloadFloatName.Text = job.Library is { } lib ? $"{lib.Name} v{lib.Version}" : job.ResourceName;
+        DownloadFloatQueue.Text = $"{running.Length} 项下载中  ·  {waiting} 项排队";
+        DownloadFloat.ToolTip = $"{DownloadFloatName.Text}\n{SizeText(job.DownloadedBytes)} / {SizeText(job.TotalBytes)}\n点击查看下载任务";
+        StatusText.Margin = new Thickness(24, 0, 300, 0);
+        LibraryFeedback.Margin = new Thickness(0, 0, 275, 0);
+        DownloadFloat.Visibility = Visibility.Visible;
+    }
+
     private void RefreshDownloadBadge(string? lastStatus = null)
     {
+        RefreshDownloadFloat();
         if (activeDownloads.Count > 0)
         {
             DownloadBadge.Background = (Brush)FindResource("Accent");
             DownloadBadgeText.Text = DownloadProgressText(activeDownloads.Values.Select(a => a.Progress));
-            DownloadBadge.ToolTip = $"{activeDownloads.Count} 个下载任务正在进行";
+            DownloadBadge.ToolTip = DownloadFloatQueue.Text;
         }
         else if (lastStatus is "已完成" or "已中断")
         {

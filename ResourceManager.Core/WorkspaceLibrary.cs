@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-
 namespace ResourceManager.Core;
 
 public sealed record LibraryVersion(int Number, string Storage, string FileName, ResourceKind Kind, long Bytes,
@@ -70,52 +68,33 @@ public sealed partial class WorkspaceClient
         }
     }
 
+    public async Task<DownloadJob> RunLibraryDownloadAsync(ServerBinding binding, Func<WorkspaceSession?> session,
+        string jobId, IProgress<DownloadJob>? progress, CancellationToken token)
+    {
+        var job = store.GetDownload(jobId) ?? throw new ArgumentException("下载任务不存在。");
+        if (job.Library == null || binding.ServerId != job.Library.ServerIdentity)
+            throw new InvalidOperationException("资源库任务与服务器身份不匹配。");
+        using var source = new WorkspaceResourceClient(store, this, binding, session, job.PeerId, serverStored: true);
+        var manager = new DownloadManager(store, source, _ => new PeerInfo(job.PeerId, "", 0, binding.Name, null, null));
+        return await manager.RunAsync(job.Id, progress, token).ConfigureAwait(false);
+    }
+
+    // One-shot callers share validation and collision handling, but do not own a persistent desktop queue.
     public async Task<string> FetchLibraryAsync(ServerBinding b, Func<WorkspaceSession?> session, LibraryVersion version,
         string destination, CancellationToken ct)
     {
-        using var source = new WorkspaceResourceClient(store, this, b, session, version.Author, serverStored: true);
-        var peer = new PeerInfo(version.Author, "", 0, "", null, null);
-        var tree = await source.GetFilesAsync(peer, version.Storage, ct).ConfigureAwait(false);
-        var folder = version.Kind == ResourceKind.Folder;
-        if (!StoredPaths.Valid(version.FileName) || version.FileName.Contains('/') ||
-            !folder && (tree.Count != 1 || tree[0].RelativePath != "" || tree[0].IsDirectory) ||
-            tree.Sum(e => e.Size) != version.Bytes) throw new InvalidDataException("资源清单无效。");
-        // Stage on the destination volume. Only expose the verified file or folder, never a version wrapper.
-        destination = Path.GetFullPath(destination);
-        var root = Path.Combine(destination, ".rm-library-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var committed = false;
+        ct.ThrowIfCancellationRequested();
+        var items = await LibraryAsync(b, session() ?? throw new IOException("请先连接服务器。"), ct).ConfigureAwait(false);
+        var item = items.SingleOrDefault(i => i.Versions.Contains(version)) ?? throw new InvalidDataException("资源版本无效。");
+        var job = store.CreateLibraryDownload(b, item, version, destination);
         try
         {
-            if (OperatingSystem.IsWindows()) File.SetAttributes(root, File.GetAttributes(root) | FileAttributes.Hidden);
-            var target = StoredPaths.Resolve(root, version.FileName);
-            if (folder) Directory.CreateDirectory(target);
-            foreach (var entry in tree)
-            {
-                ct.ThrowIfCancellationRequested();
-                var path = folder ? StoredPaths.Resolve(target, entry.RelativePath) : target;
-                if (entry.IsDirectory) { Directory.CreateDirectory(path); continue; }
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var meta = await source.GetFileMetadataAsync(peer, version.Storage, entry.RelativePath, ct).ConfigureAwait(false)
-                    ?? throw new InvalidDataException("缺少文件校验信息。");
-                using var response = await source.OpenFileAsync(peer, version.Storage, entry.RelativePath, 0, meta.Etag, ct).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, true);
-                await response.Content.CopyToAsync(output, ct).ConfigureAwait(false);
-                output.Position = 0;
-                var digest = Convert.ToHexString(await SHA256.HashDataAsync(output, ct).ConfigureAwait(false));
-                if (output.Length != entry.Size || !digest.Equals(meta.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("文件校验失败。");
-            }
-            ct.ThrowIfCancellationRequested();
-            var saved = store.CommitLibraryDownload(target, destination, version.Kind);
-            committed = true;
-            return saved;
+            return (await RunLibraryDownloadAsync(b, session, job.Id, null, ct).ConfigureAwait(false)).TargetPath;
         }
         finally
         {
-            // After the move the staging directory must be empty. Never descend into the final path.
-            Directory.Delete(root, recursive: !committed);
+            try { LibraryDownloadStage.Discard(store, job); }
+            finally { store.RemoveDownload(job.Id); }
         }
     }
 }

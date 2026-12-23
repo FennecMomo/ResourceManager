@@ -80,9 +80,10 @@ public partial class MainWindow
                 return new(true, Data: new { downloads = store.GetDownloads().Take(Limit(args, 100))
                     .Select(job => new { job.Id, job.PeerId, job.ResourceId, job.ResourceName,
                         kind = job.Kind.ToString(), job.TargetPath, job.Status, job.DownloadedBytes,
-                        job.TotalBytes, job.Error, running = activeDownloads.ContainsKey(job.Id),
-                        server = store.GetServerDownload(job.Id)?.Server,
-                        serverStored = store.GetServerDownload(job.Id)?.Stored }).ToArray() });
+                        job.TotalBytes, job.Error, job.Library, running = activeDownloads.GetValueOrDefault(job.Id)?.Running == true,
+                        queued = activeDownloads.GetValueOrDefault(job.Id)?.Running == false,
+                        server = job.Library?.BindingId ?? store.GetServerDownload(job.Id)?.Server,
+                        serverStored = job.Library != null || store.GetServerDownload(job.Id)?.Stored == true }).ToArray() });
 
             case "download_resource":
             {
@@ -116,8 +117,7 @@ public partial class MainWindow
                     store.SaveServerDownload(job.Id, row.Binding.Id, ownerName, resource.ServerStored);
                 }
                 else return new(false, "invalid_source");
-                RefreshDownloadsView();
-                QueueDownload(job.Id);
+                QueueDownload(job.Id, animate: false);
                 return new(true, Data: DownloadInfo(job.Id));
             }
 
@@ -141,7 +141,7 @@ public partial class MainWindow
                 var job = store.GetDownload(id);
                 if (job is null) return new(false, "download_not_found");
                 if (job.Status == "已完成") return new(false, "download_completed");
-                QueueDownload(id);
+                QueueDownload(id, animate: false);
                 return new(true, Data: DownloadInfo(id));
             }
 
@@ -495,7 +495,8 @@ public partial class MainWindow
     {
         var job = store.GetDownload(id)!;
         return new { jobId = id, job.Status, job.TargetPath, job.DownloadedBytes, job.TotalBytes,
-            job.Error, running = activeDownloads.ContainsKey(id) };
+            job.Error, job.Library, running = activeDownloads.GetValueOrDefault(id)?.Running == true,
+            queued = activeDownloads.GetValueOrDefault(id)?.Running == false };
     }
 
     private object UploadInfo(string id)

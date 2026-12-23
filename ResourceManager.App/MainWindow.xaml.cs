@@ -52,6 +52,8 @@ public partial class MainWindow : Window
     private readonly HashSet<string> openReminders = [];
     private readonly List<ReminderWindow> reminderWindows = [];
     private readonly Dictionary<string, ActiveDownload> activeDownloads = [];
+    private const int MaxParallelDownloads = 2;
+    private long nextDownloadOrder;
     private readonly Dictionary<ScrollViewer, double> smoothScrollTargets = [];
     private readonly HashSet<string> removingDownloads = [];
     private byte[]? pendingAvatar;
@@ -186,6 +188,9 @@ public partial class MainWindow : Window
         RefreshPeersView();
         RefreshGatewaysView();
         RefreshFavoritesView();
+        // After an unexpected exit the old transfer workers no longer exist.
+        foreach (var stale in store.GetDownloads().Where(job => job.Status is "下载中" or "排队中" or "等待下载"))
+            store.SaveDownload(stale with { Status = "已暂停", Error = null });
         RefreshDownloadsView();
         InitializeFeedback();
         InitializeServers();
@@ -491,13 +496,8 @@ public partial class MainWindow : Window
     {
         var selected = (DownloadsGrid.SelectedItem as DownloadRow)?.Job.Id;
         Downloads.Clear();
-        foreach (var item in store.GetDownloads())
-        {
-            var name = DownloadSourceName(item);
-            var note = peerCatalogs.GetValueOrDefault(item.PeerId)?.FirstOrDefault(r => r.Id == item.ResourceId)?.Note ?? "";
-            Downloads.Add(new DownloadRow(item, item.ResourceName, name, item.Status,
-                $"{SizeText(item.DownloadedBytes)} / {SizeText(item.TotalBytes)}", item.TargetPath, item.Error ?? "", note));
-        }
+        foreach (var item in store.GetDownloads().OrderBy(j => activeDownloads.GetValueOrDefault(j.Id)?.Order ?? long.MaxValue))
+            Downloads.Add(DownloadDisplay(item));
         DownloadsGrid.SelectedItem = Downloads.FirstOrDefault(d => d.Job.Id == selected);
         UpdateActions();
     }
@@ -714,7 +714,8 @@ public partial class MainWindow : Window
         var download = DownloadsGrid.SelectedItem as DownloadRow;
         var removing = download is not null && removingDownloads.Contains(download.Job.Id);
         var active = download is not null && activeDownloads.ContainsKey(download.Job.Id);
-        ResumeDownloadButton.IsEnabled = download is not null && download.Job.Status != "已完成" && !active && !removing;
+        ResumeDownloadButton.Content = active ? "暂停任务" : "继续任务";
+        ResumeDownloadButton.IsEnabled = download is not null && download.Job.Status != "已完成" && !removing;
         OpenDownloadFolderButton.IsEnabled = download is not null && !removing;
         RemoveDownloadButton.IsEnabled = download is not null && !removing;
         RemoveDownloadButton.Content = active ? "暂停并移除" : "移除任务";
@@ -1307,37 +1308,68 @@ public partial class MainWindow : Window
         {
             var job = ChooseDownloadJob(peer, resource, saveAs);
             if (job is null) return;
-            RefreshDownloadsView();
-            Tabs.SelectedIndex = 4;
             QueueDownload(job.Id);
             SetStatus($"下载保存位置：{job.TargetPath}");
         }
         catch (Exception ex) { ShowError("创建下载失败", ex); }
     }
 
-    private void QueueDownload(string id)
+    private DownloadRow DownloadDisplay(DownloadJob job, string? existingSource = null)
     {
-        if (activeDownloads.ContainsKey(id) || removingDownloads.Contains(id)) return;
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(downloadCancellation.Token);
-        var active = new ActiveDownload(cancellation);
-        active.Progress = Downloads.FirstOrDefault(row => row.Job.Id == id)?.Job;
-        activeDownloads.Add(id, active);
-        try { ShowDownloadActivity(); }
-        catch (Exception ex) { AppLog.Write("下载动效不可用", ex); }
-        active.Task = StartDownloadAsync(id, cancellation.Token);
-        UpdateActions();
+        var note = job.Library?.Note ?? peerCatalogs.GetValueOrDefault(job.PeerId)?.FirstOrDefault(r => r.Id == job.ResourceId)?.Note ?? "";
+        return new DownloadRow(job, job.Library?.Name ?? job.ResourceName, existingSource ?? DownloadSourceName(job), job.Status,
+            $"{SizeText(job.DownloadedBytes)} / {SizeText(job.TotalBytes)}", job.TargetPath, job.Error ?? "", note);
     }
 
-    private async Task StartDownloadAsync(string id, CancellationToken cancellationToken)
+    private ActiveDownload? QueueDownload(string id, bool animate = true, CancellationToken token = default)
     {
+        if (exiting || removingDownloads.Contains(id)) return null;
+        if (activeDownloads.TryGetValue(id, out var existing)) return existing;
+        if (store.GetDownload(id) is not { } job || job.Status == "已完成") return null;
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(downloadCancellation.Token, token);
+        job = job with { Status = activeDownloads.Count >= MaxParallelDownloads ? "排队中" : "等待下载", Error = null };
+        store.SaveDownload(job);
+        var active = new ActiveDownload(cancellation, ++nextDownloadOrder) { Progress = job };
+        activeDownloads.Add(id, active);
+        active.Task = StartDownloadAsync(id, active);
+        StartWaitingDownloads();
+        RefreshDownloadsView();
+        try { ShowDownloadActivity(animate); }
+        catch (Exception ex) { AppLog.Write("下载动效不可用", ex); }
+        UpdateActions();
+        return active;
+    }
+
+    private void StartWaitingDownloads()
+    {
+        if (exiting) return;
+        var slots = MaxParallelDownloads - activeDownloads.Values.Count(a => a.Running);
+        foreach (var next in activeDownloads.Values.Where(a => !a.Running && !a.Cancellation.IsCancellationRequested)
+            .OrderBy(a => a.Order).Take(slots))
+        {
+            next.Running = true;
+            next.Start.TrySetResult();
+        }
+    }
+
+    private async Task StartDownloadAsync(string id, ActiveDownload transfer)
+    {
+        var cancellationToken = transfer.Cancellation.Token;
         try
         {
+            await transfer.Start.Task.WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var starting = transfer.Progress! with { Status = "下载中" };
+            store.SaveDownload(starting);
+            UpdateDownloadProgressSafely(starting, cancellationToken);
             var progress = new Progress<DownloadJob>(job => UpdateDownloadProgressSafely(job, cancellationToken));
             await RunResourceDownloadAsync(id, progress, cancellationToken);
             if (!exiting && !removingDownloads.Contains(id)) SetStatus("下载完成。本地文件在发布者离线时仍可使用。");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            if (store.GetDownload(id) is { Status: not ("已完成" or "已暂停") } paused)
+                store.SaveDownload(paused with { Status = "已暂停", Error = null });
             if (!exiting && !removingDownloads.Contains(id)) SetStatus("下载已暂停，可在下载页继续。");
         }
         catch (Exception ex)
@@ -1351,6 +1383,7 @@ public partial class MainWindow : Window
             if (activeDownloads.Remove(id, out var active)) active.Cancellation.Dispose();
             if (!exiting)
             {
+                StartWaitingDownloads();
                 try
                 {
                     RefreshDownloadsView();
@@ -1371,13 +1404,13 @@ public partial class MainWindow : Window
         {
             RefreshDownloadBadge();
             var index = Downloads.ToList().FindIndex(row => row.Job.Id == job.Id);
-            var peerName = index >= 0
-                ? Downloads[index].PeerName
-                : DownloadSourceName(job);
-            var note = peerCatalogs.GetValueOrDefault(job.PeerId)?.FirstOrDefault(r => r.Id == job.ResourceId)?.Note ?? "";
-            var row = new DownloadRow(job, job.ResourceName, peerName, job.Status,
-                $"{SizeText(job.DownloadedBytes)} / {SizeText(job.TotalBytes)}", job.TargetPath, job.Error ?? "", note);
-            if (index >= 0) Downloads[index] = row;
+            var row = DownloadDisplay(job, index >= 0 ? Downloads[index].PeerName : null);
+            if (index >= 0)
+            {
+                var selected = DownloadsGrid.SelectedIndex == index;
+                Downloads[index] = row;
+                if (selected) DownloadsGrid.SelectedItem = row;
+            }
             else Downloads.Insert(0, row);
             UpdateActions();
         }
@@ -1391,7 +1424,8 @@ public partial class MainWindow : Window
     private void ResumeDownload_Click(object sender, RoutedEventArgs e)
     {
         if (DownloadsGrid.SelectedItem is not DownloadRow row || row.Job.Status == "已完成") return;
-        QueueDownload(row.Job.Id);
+        if (activeDownloads.TryGetValue(row.Job.Id, out var active)) active.Cancellation.Cancel();
+        else QueueDownload(row.Job.Id);
     }
 
     private async void RemoveDownload_Click(object sender, RoutedEventArgs e)
@@ -2343,8 +2377,11 @@ internal sealed record LocalUpdateCandidate(PeerInfo Peer, SharedUpdatePackage P
 }
 internal enum UpdateIndicatorState { Checking, Latest, Available, Downloading, Ready, Failed, DevelopmentBuild }
 
-internal sealed class ActiveDownload(CancellationTokenSource cancellation)
+internal sealed class ActiveDownload(CancellationTokenSource cancellation, long order)
 {
+    public long Order { get; } = order;
+    public bool Running { get; set; }
+    public TaskCompletionSource Start { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public CancellationTokenSource Cancellation { get; } = cancellation;
     public DownloadJob? Progress { get; set; }
     public Task Task { get; set; } = Task.CompletedTask;

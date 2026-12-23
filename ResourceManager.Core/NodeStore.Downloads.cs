@@ -31,7 +31,18 @@ public sealed partial class NodeStore
         }
     }
 
-    internal DownloadJob CreateDownload(PeerInfo peer, RemoteResource resource, string destinationDirectory, string? localName = null)
+    public DownloadJob CreateLibraryDownload(ServerBinding binding, LibraryItem item, LibraryVersion version, string destinationDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(binding.ServerId) || string.IsNullOrWhiteSpace(item.Id) ||
+            version.Number < 1 || !item.Versions.Contains(version))
+            throw new ArgumentException("资源与所选版本不一致。");
+        return CreateDownload(new(version.Author, "", 0, binding.Name, null, null),
+            new(version.Storage, version.FileName, version.Kind, PublishMode.Copy, version.Bytes, version.Created, true),
+            destinationDirectory, library: new(binding.Id, binding.ServerId, binding.Name, item.Id, item.Name, version.Number, version.Note));
+    }
+
+    internal DownloadJob CreateDownload(PeerInfo peer, RemoteResource resource, string destinationDirectory,
+        string? localName = null, LibraryDownload? library = null)
     {
         if (!resource.Available) throw new InvalidOperationException("资源当前不可下载。");
         var name = resource.Name;
@@ -48,16 +59,17 @@ public sealed partial class NodeStore
             // managers sharing this store must include queued/paused jobs and sidecars.
             var target = FreeDownloadPaths(destinationDirectory, targetName, resource.Kind).First();
             var job = new DownloadJob(Guid.NewGuid().ToString("N"), peer.DeviceId, resource.Id, name,
-                resource.Kind, target, "等待下载", 0, resource.Size, null);
+                resource.Kind, target, "等待下载", 0, resource.Size, null, library);
             SaveDownload(job);
             return job;
         }
     }
 
     // Called under gate so library downloads also respect paused and queued ordinary transfers.
-    private IEnumerable<string> FreeDownloadPaths(string directory, string name, ResourceKind kind)
+    private IEnumerable<string> FreeDownloadPaths(string directory, string name, ResourceKind kind, string? ownJob = null)
     {
-        var reserved = GetDownloads().SelectMany(j => new[] { j.TargetPath, j.TargetPath + ".rm-part", j.TargetPath + ".rm-etag" })
+        var reserved = GetDownloads().Where(j => j.Id != ownJob)
+            .SelectMany(j => new[] { j.TargetPath, j.TargetPath + ".rm-part", j.TargetPath + ".rm-etag" })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stem = kind == ResourceKind.File ? Path.GetFileNameWithoutExtension(name) : name;
         var extension = kind == ResourceKind.File ? Path.GetExtension(name) : "";
@@ -71,11 +83,15 @@ public sealed partial class NodeStore
         }
     }
 
-    internal string CommitLibraryDownload(string verified, string directory, ResourceKind kind)
+    internal string CommitLibraryDownload(string verified, string directory, ResourceKind kind, DownloadJob? job = null)
     {
         lock (gate)
         {
-            foreach (var path in FreeDownloadPaths(directory, Path.GetFileName(verified), kind))
+            var candidates = FreeDownloadPaths(directory, job?.ResourceName ?? Path.GetFileName(verified), kind, job?.Id);
+            if (job != null && !File.Exists(job.TargetPath) && !Directory.Exists(job.TargetPath) &&
+                !Path.Exists(job.TargetPath + ".rm-part") && !Path.Exists(job.TargetPath + ".rm-etag"))
+                candidates = candidates.Prepend(job.TargetPath);
+            foreach (var path in candidates)
             {
                 try
                 {

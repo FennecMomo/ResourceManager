@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--download-queue-only"))
+                {
+                    await CheckDownloadQueue(window, one, row, store, rootDir, client);
+                    Console.WriteLine($"PASS {checks} isolated queue checks");
+                    return;
+                }
                 if (args.Contains("--library-mcp-only"))
                 {
                     await CheckLibraryMcp(window, row, store, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);
@@ -512,6 +518,7 @@ internal static partial class Program
     {
         public string Address => app.Urls.Single();
         public volatile bool LegacyLibrary;
+        public Func<WorkspaceResourceRequest, CancellationToken, Task>? BeforeRead;
         public static async Task<Host> Start(string path, string address = "http://127.0.0.1:0", bool simulateUpgrade = false)
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls(address);
@@ -519,6 +526,17 @@ internal static partial class Program
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
             var app = builder.Build();
             var host = new Host(app) { LegacyLibrary = simulateUpgrade };
+            app.Use(async (context, next) =>
+            {
+                if (host.BeforeRead is { } intercept && context.Request.Path == "/api/v1/workspace/storage/read")
+                {
+                    context.Request.EnableBuffering();
+                    var request = await context.Request.ReadFromJsonAsync<WorkspaceResourceRequest>(context.RequestAborted);
+                    context.Request.Body.Position = 0;
+                    await intercept(request!, context.RequestAborted);
+                }
+                await next(context);
+            });
             if (simulateUpgrade)
             {
                 app.Use(async (context, next) =>

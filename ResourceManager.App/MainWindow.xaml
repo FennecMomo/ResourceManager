@@ -292,6 +292,7 @@
                 <DataTrigger Binding="{Binding Status}" Value="原文件不可用"><Setter Property="Foreground" Value="#B74650"/></DataTrigger>
                 <DataTrigger Binding="{Binding Status}" Value="设备已移除"><Setter Property="Foreground" Value="#B74650"/></DataTrigger>
                 <DataTrigger Binding="{Binding Status}" Value="等待下载"><Setter Property="Foreground" Value="#708099"/></DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="排队中"><Setter Property="Foreground" Value="#546A89"/></DataTrigger>
                 <DataTrigger Binding="{Binding Status}" Value="下载中"><Setter Property="Foreground" Value="#2867D9"/></DataTrigger>
                 <DataTrigger Binding="{Binding Status}" Value="已暂停"><Setter Property="Foreground" Value="#B67442"/></DataTrigger>
                 <DataTrigger Binding="{Binding Status}" Value="已中断"><Setter Property="Foreground" Value="#B74650"/></DataTrigger>
@@ -826,7 +827,7 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
-                                <TextBlock Text="还没有下载任务。&#10;从设备或收藏中选择资源，点击“下载资源”。" TextAlignment="Center" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Downloads.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                <TextBlock Text="还没有下载任务。&#10;从设备、收藏或资源库选择资源并下载。" TextAlignment="Center" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Downloads.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                             </Grid>
                             <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,16,0,0">
                                 <DockPanel>
@@ -1350,7 +1351,38 @@
                 <TextBlock x:Name="StatusText" Text="正在启动…" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="24,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
             </Border>
         </Grid>
-        <Canvas x:Name="MotionLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
+        <Button x:Name="DownloadFloat" Grid.Column="1" Panel.ZIndex="5" Visibility="Collapsed"
+                Style="{x:Null}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,8" Height="66" Padding="0"
+                Focusable="False" Cursor="Hand" Click="DownloadFloat_Click" AutomationProperties.Name="查看下载任务">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Shell" CornerRadius="33" Background="White" BorderThickness="1" BorderBrush="#CADCFB" Padding="4,4,18,4">
+                        <Border.Effect><DropShadowEffect Color="#1E396B" BlurRadius="18" ShadowDepth="3" Opacity="0.18"/></Border.Effect>
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Shell" Property="Background" Value="#F0F6FF"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+            <StackPanel Orientation="Horizontal">
+                <Grid Width="56" Height="56">
+                    <Ellipse Fill="#F4F8FF" Stroke="#E1EBFC" StrokeThickness="4"/>
+                    <Ellipse x:Name="DownloadFloatRing" Stroke="{StaticResource Accent}" StrokeThickness="4"
+                             StrokeDashCap="Round" RenderTransformOrigin="0.5,0.5">
+                        <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
+                    </Ellipse>
+                    <TextBlock x:Name="DownloadFloatPercent" VerticalAlignment="Center" HorizontalAlignment="Center"
+                               Foreground="{StaticResource Accent}" FontSize="14" FontWeight="SemiBold"/>
+                </Grid>
+                <StackPanel VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="170">
+                    <TextBlock x:Name="DownloadFloatName" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                    <TextBlock x:Name="DownloadFloatQueue" Margin="0,3,0,0" FontSize="13" Foreground="#546A89"/>
+                </StackPanel>
+            </StackPanel>
+        </Button>
+        <Canvas x:Name="MotionLayer" Grid.ColumnSpan="2" Panel.ZIndex="6" IsHitTestVisible="False" ClipToBounds="True"/>
         </Grid>
     </DockPanel>
     </Border>

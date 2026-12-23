@@ -48,9 +48,10 @@ public static partial class ResourceManagerMcpTools
         LibraryCall("library_search", new { serverId, query, offset, tag, folder });
 
     [McpServerTool(Name = "resource_manager_library_fetch", Destructive = false),
-     Description("下载资源库指定版本并校验，返回实际本机路径。version 为 0 时取最新。同名自动编号，不会覆盖、执行或导入文件。")]
-    public static Task<string> LibraryFetch(string serverId, string itemId, int version = 0, CancellationToken cancellationToken = default) =>
-        LibraryCall("library_fetch", new { serverId, itemId, version }, cancellationToken);
+     Description("将指定版本加入下载页，校验完成后返回 jobId 和实际本机路径。version 为 0 时取最新。targetDirectory 可指定已有绝对目录。同名自动编号，不覆盖、执行或导入文件。")]
+    public static Task<string> LibraryFetch(string serverId, string itemId, int version = 0, string? targetDirectory = null,
+        CancellationToken cancellationToken = default) =>
+        LibraryCall("library_fetch", new { serverId, itemId, version, targetDirectory }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_status", ReadOnly = true, OpenWorld = false),
      Description("读取正在运行的 ResourceManager 客户端状态、版本和资料目录；不唤起窗口。")]
