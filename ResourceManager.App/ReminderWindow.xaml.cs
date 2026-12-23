@@ -10,6 +10,15 @@ public partial class ReminderWindow : Window
     private readonly Func<CancellationToken, Task<bool>>? snooze;
     private bool closed;
     internal bool Snoozed { get; private set; }
+    internal bool Confirmed { get; private set; }
+    internal bool Snoozing => snooze != null && !SnoozeButton.IsEnabled && !closed;
+    internal void CloseAfterNoticeResponse(bool snoozed)
+    {
+        if (closed) return;
+        Snoozed = snoozed;
+        Confirmed = !snoozed;
+        Close();
+    }
 
     internal ReminderWindow(LibraryUpdate update)
     {

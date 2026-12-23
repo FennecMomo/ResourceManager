@@ -268,25 +268,47 @@ public partial class MainWindow
                 await AddDiscoveredServerAsync(candidate, name, address, false, deadline.Token);
                 return;
             }
-            ServerBinding binding;
-            if (row is not null && address == row.Binding.Address) binding = row.Binding with { Name = name };
-            else
-            {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                var info = await workspaceClient!.InspectAsync(address, timeout.Token);
-                if (row is not null && (row.Binding.ServerId != info.ServerId || row.Binding.PublicKey != info.PublicKey)) throw new InvalidOperationException("新地址不是原服务器，不能覆盖原绑定；请另行添加。");
-                binding = new(row?.Binding.Id ?? Guid.NewGuid().ToString("N"), name, address, info.ServerId, info.PublicKey, "待连接", null, row?.Binding.Cached);
-            }
-            // Validate duplicate binding before stopping a working connection.
-            if (Servers.Any(other => other != row && (other.Binding.Address == binding.Address || other.Binding.ServerId == binding.ServerId))) throw new ArgumentException("这台服务器已经添加。");
-            if (row is not null) await StopServerAsync(row);
-            store.SaveServerBinding(binding);
-            if (row is not null) Servers.Remove(row);
-            var replacement = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId); Servers.Add(replacement); ServerList.SelectedItem = replacement; StartServer(replacement);
+            await SaveAndConnectServerAsync(row, name, address, select: true, default);
         }, candidate, ShowDiagnosis) { Owner = this, Icon = Icon };
         editingServer = true;
         try { dialog.ShowDialog(); } finally { editingServer = false; }
     }
+    private async Task<ServerTabRow> SaveAndConnectServerAsync(ServerTabRow? row, string name, string address,
+        bool select, CancellationToken token)
+    {
+        ServerBinding binding;
+        if (row is not null && address == row.Binding.Address) binding = row.Binding with { Name = name };
+        else
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            var info = await workspaceClient!.InspectAsync(address, timeout.Token);
+            if (row is not null && (row.Binding.ServerId != info.ServerId || row.Binding.PublicKey != info.PublicKey)) throw new InvalidOperationException("新地址不是原服务器，不能覆盖原绑定；请另行添加。");
+            binding = new(row?.Binding.Id ?? Guid.NewGuid().ToString("N"), name, address, info.ServerId, info.PublicKey, "待连接", null, row?.Binding.Cached);
+        }
+        // Validate duplicate binding before stopping a working connection.
+        if (Servers.Any(other => other != row && (other.Binding.Address == binding.Address || other.Binding.ServerId == binding.ServerId))) throw new ArgumentException("这台服务器已经添加。");
+        token.ThrowIfCancellationRequested();
+        if (row is not null) await StopServerAsync(row);
+        try { store.SaveServerBinding(binding); }
+        catch { if (row is not null && !exiting) StartServer(row); throw; }
+        if (row is not null) Servers.Remove(row);
+        var replacement = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId);
+        Servers.Add(replacement);
+        if (select) ServerList.SelectedItem = replacement;
+        StartServer(replacement);
+        return replacement;
+    }
+
+    private async Task RemoveServerConnectionAsync(ServerTabRow row)
+    {
+        await StopServerAsync(row);
+        try { store.RemoveServerBinding(row.Binding.Id); }
+        catch { if (!exiting) StartServer(row); throw; }
+        deferAutomaticJoin = true;
+        Servers.Remove(row);
+    }
+
     private async void ReconnectServer_Click(object sender, RoutedEventArgs e)
     {
         if (changingServer || editingServer || exiting || ServerList.SelectedItem is not ServerTabRow row) return;
@@ -299,14 +321,8 @@ public partial class MainWindow
         if (changingServer || editingServer || exiting || ServerList.SelectedItem is not ServerTabRow { Discovered: false } row) return;
         if (System.Windows.MessageBox.Show(this, $"移除服务器“{row.Binding.Name}”？本机发布资源和局域网设备记录会保留。", "移除服务器", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         changingServer = true;
-        try
-        {
-            await StopServerAsync(row);
-            store.RemoveServerBinding(row.Binding.Id);
-            deferAutomaticJoin = true;
-            Servers.Remove(row);
-        }
-        catch (Exception ex) { SetStatus("移除服务器失败：" + ex.Message); if (!exiting) StartServer(row); }
+        try { await RemoveServerConnectionAsync(row); }
+        catch (Exception ex) { SetStatus("移除服务器失败：" + ex.Message); }
         finally { changingServer = false; }
     }
 
@@ -385,6 +401,7 @@ public partial class MainWindow
         internal bool SupportsNotices;
         internal Task? NoticeWorker;
         internal readonly SemaphoreSlim NoticeWake = new(0, 1);
+        internal readonly SemaphoreSlim NoticeAccess = new(1, 1);
         internal string? ServerVersion;
         internal string? SyncError;
         internal CancellationTokenSource? PublicationCancellation;

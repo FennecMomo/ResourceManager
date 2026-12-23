@@ -91,6 +91,12 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated personal MCP checks");
                     return;
                 }
+                if (args.Contains("--connections-mcp-only"))
+                {
+                    await CheckConnectionsMcp(window, row, store, client, otherStore.GetSettings().Profile.DeviceId);
+                    Console.WriteLine($"PASS {checks} isolated connections-mcp checks");
+                    return;
+                }
                 if (args.Contains("--library-trash-only"))
                 {
                     await CheckLibraryTrash(rootDir, client, row, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);

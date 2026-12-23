@@ -33,6 +33,13 @@ public partial class MainWindow
 
     internal async Task ReceiveNoticesAsync(ServerTabRow row, WorkspaceSession session, Action<ReminderWindow> display, CancellationToken token)
     {
+        await row.NoticeAccess.WaitAsync(token);
+        try { await RefreshNoticeWindowsAsync(row, session, display, token); }
+        finally { row.NoticeAccess.Release(); }
+    }
+
+    private async Task RefreshNoticeWindowsAsync(ServerTabRow row, WorkspaceSession session, Action<ReminderWindow> display, CancellationToken token)
+    {
         var binding = row.Binding;
         foreach (var pair in pendingConfirmations.Where(p => p.Key.Server == binding.ServerId).ToArray())
         {
@@ -64,7 +71,7 @@ public partial class MainWindow
             {
                 activeNotices.Remove(key);
                 reminderWindows.Remove(window);
-                if (!exiting && !window.Snoozed)
+                if (!exiting && !window.Snoozed && !window.Confirmed)
                 {
                     pendingConfirmations[key] = notice;
                     if (row.NoticeWake.CurrentCount == 0) row.NoticeWake.Release();

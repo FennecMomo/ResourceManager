@@ -37,6 +37,17 @@ public partial class MainWindow
             {
                 case string library when library.StartsWith("library_", StringComparison.Ordinal):
                     return await LibraryBridge(request.Command, args, token);
+                case "list_server_directory":
+                case "discover_servers":
+                case "add_server":
+                case "edit_server":
+                case "connect_server":
+                case "remove_server":
+                case "diagnose_server":
+                case "list_notices":
+                case "acknowledge_notice":
+                case "snooze_notice":
+                    return await ConnectionsActionAsync(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {
