@@ -40,7 +40,7 @@ public static partial class ResourceManagerMcpTools
     }
 
     private static async Task<string> Call(string command, object? arguments = null) =>
-        (await Client().CallAsync(command, arguments)).GetRawText();
+        (await BridgeResult(command, arguments, default)).GetRawText();
 
     [McpServerTool(Name = "resource_manager_library_search", ReadOnly = true),
      Description("搜索服务器资源库。serverId 来自 list_servers。category 精确筛选分类，查 SkillsHub 用 Skill。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
@@ -71,8 +71,8 @@ public static partial class ResourceManagerMcpTools
         [Description("设备 ID，先由 list_devices 获取。") ] string deviceId,
         [Description("可选：按资源名或备注包含的文字筛选。") ] string? query = null,
         [Description("可选：File 或 Folder。") ] string? kind = null,
-        [Description("最多返回 1–100 条，默认 100。") ] int limit = 100) =>
-        Call("list_device_resources", new { deviceId, query, kind, limit });
+        [Description("最多返回 1–100 条，默认 100。") ] int limit = 100, int offset = 0) =>
+        Call("list_device_resources", new { deviceId, query, kind, limit, offset });
 
     [McpServerTool(Name = "resource_manager_search_resources", ReadOnly = true, OpenWorld = true),
      Description("在已加载且当前在线的设备和服务器目录中搜索资源。支持名称/备注、类型、大小及来源过滤，返回资源 ID；搜索结果只代表当次快照。")]
@@ -84,8 +84,8 @@ public static partial class ResourceManagerMcpTools
         [Description("最多返回 1–100 条，默认 100。") ] int limit = 100,
         [Description("可选：device 或 server。") ] string? source = null,
         [Description("可选：服务器绑定 ID，先由 list_servers 获取。") ] string? serverId = null,
-        [Description("可选：设备 ID。") ] string? deviceId = null) =>
-        Call("search_resources", new { query, kind, minSizeBytes, maxSizeBytes, limit, source, serverId, deviceId });
+        [Description("可选：设备 ID。") ] string? deviceId = null, int offset = 0) =>
+        Call("search_resources", new { query, kind, minSizeBytes, maxSizeBytes, limit, source, serverId, deviceId, offset });
 
     [McpServerTool(Name = "resource_manager_list_publications", ReadOnly = true, OpenWorld = false),
      Description("列出本机已发布资源与分组，包含资源 ID、源路径、发布方式和可用状态。")]
@@ -113,8 +113,9 @@ public static partial class ResourceManagerMcpTools
      Description("读取指定设备最近的聊天消息及发送状态；不修改已读状态。")]
     public static Task<string> ListMessages(
         [Description("设备 ID。") ] string deviceId,
-        [Description("返回最近 1–100 条，默认 50。") ] int limit = 50) =>
-        Call("list_messages", new { deviceId, limit });
+        [Description("返回最近 1–100 条，默认 50。") ] int limit = 50,
+        [Description("从最新消息向前跳过的条数。") ] int offset = 0) =>
+        Call("list_messages", new { deviceId, limit, offset });
 
     [McpServerTool(Name = "resource_manager_send_message", Destructive = false, OpenWorld = true),
      Description("向已登记且支持聊天的设备发送文字。先写入本机可靠队列，离线时以后重试；返回排队消息 ID，不表示对方已收到。")]
@@ -137,18 +138,18 @@ public static partial class ResourceManagerMcpTools
     [McpServerTool(Name = "resource_manager_list_server_resources", ReadOnly = true, OpenWorld = true),
      Description("浏览指定服务器中某台设备当前可见的资源目录。先用 list_servers 取得服务器 ID 和目录所有者 ID。")]
     public static Task<string> ListServerResources(string serverId, string deviceId,
-        string? query = null, string? kind = null, int limit = 100) =>
-        Call("list_server_resources", new { serverId, deviceId, query, kind, limit });
+        string? query = null, string? kind = null, int limit = 100, int offset = 0) =>
+        Call("list_server_resources", new { serverId, deviceId, query, kind, limit, offset });
 
     [McpServerTool(Name = "resource_manager_list_downloads", ReadOnly = true, OpenWorld = false),
      Description("列出下载任务、保存路径、进度和错误；可用 jobId 继续或暂停。")]
-    public static Task<string> ListDownloads(int limit = 100) => Call("list_downloads", new { limit });
+    public static Task<string> ListDownloads(int limit = 100, int offset = 0) => Call("list_downloads", new { limit, offset });
 
     [McpServerTool(Name = "resource_manager_download_resource", Destructive = false, OpenWorld = true),
      Description("把可见资源下载到已存在的本机绝对目录，返回下载任务 ID；source 为 device 或 server，server 来源须提供 serverId。可能在该目录写入文件。")]
     public static Task<string> DownloadResource(string source, string deviceId, string resourceId,
-        string targetDirectory, string? serverId = null) =>
-        Call("download_resource", new { source, deviceId, resourceId, targetDirectory, serverId });
+        string targetDirectory, string? serverId = null, string? fileName = null) =>
+        Call("download_resource", new { source, deviceId, resourceId, targetDirectory, serverId, fileName });
 
     [McpServerTool(Name = "resource_manager_pause_download", Destructive = false, OpenWorld = false),
      Description("暂停指定下载任务并返回当前进度。")]
@@ -160,7 +161,7 @@ public static partial class ResourceManagerMcpTools
 
     [McpServerTool(Name = "resource_manager_list_favorites", ReadOnly = true, OpenWorld = false),
      Description("列出收藏资源、来源和当前可用状态。")]
-    public static Task<string> ListFavorites(int limit = 100) => Call("list_favorites", new { limit });
+    public static Task<string> ListFavorites(int limit = 100, int offset = 0) => Call("list_favorites", new { limit, offset });
 
     [McpServerTool(Name = "resource_manager_add_favorite", Destructive = false, OpenWorld = false),
      Description("收藏已加载目录中的资源；source 为 device 或 server，后者需 serverId。")]
@@ -232,7 +233,7 @@ public static partial class ResourceManagerMcpTools
 
     [McpServerTool(Name = "resource_manager_list_uploads", ReadOnly = true, OpenWorld = false),
      Description("列出服务器副本上传任务、路径、权限和进度。")]
-    public static Task<string> ListUploads(int limit = 100) => Call("list_uploads", new { limit });
+    public static Task<string> ListUploads(int limit = 100, int offset = 0) => Call("list_uploads", new { limit, offset });
 
     [McpServerTool(Name = "resource_manager_upload_to_server", Destructive = false, OpenWorld = true),
      Description("将本机绝对路径的文件或文件夹上传为服务器副本，返回任务 ID；access 为 Public、Private 或 AllowList。")]

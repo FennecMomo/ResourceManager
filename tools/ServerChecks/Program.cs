@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--personal-mcp-only"))
+                {
+                    await CheckPersonalMcp(window, row, store, sharedPath);
+                    Console.WriteLine($"PASS {checks} isolated personal MCP checks");
+                    return;
+                }
                 if (args.Contains("--library-trash-only"))
                 {
                     await CheckLibraryTrash(rootDir, client, row, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);

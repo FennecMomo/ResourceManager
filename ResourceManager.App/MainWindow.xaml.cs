@@ -1093,12 +1093,18 @@ public partial class MainWindow : Window
         var choice = System.Windows.MessageBox.Show($"移除 {row.Nickname}？\n\n是：保留聊天记录（取消未送达消息）\n否：一并删除聊天记录\n取消：不移除设备\n\n收藏和本机备注都会删除，并从 {store.CountAllowedGroups(row.Peer.DeviceId)} 个分组的白名单中移除。",
             "移除设备", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (choice == MessageBoxResult.Cancel) return;
-        aiRequests.RevokeDevice(row.Peer.DeviceId);
-        store.RemovePeer(row.Peer.DeviceId, deleteChatHistory: choice == MessageBoxResult.No);
-        peerStatus.Remove(row.Peer.DeviceId);
-        peerCatalogs.Remove(row.Peer.DeviceId);
-        RefreshPeersView(); RefreshFavoritesView(); RefreshChatConversations(); RefreshChatTimeline();
+        RemoveRegisteredPeer(row.Peer.DeviceId, choice == MessageBoxResult.No);
         SetStatus("设备已移除，本机备注一并删除。");
+    }
+
+    private void RemoveRegisteredPeer(string peerId, bool deleteChatHistory)
+    {
+        aiRequests.RevokeDevice(peerId);
+        store.RemovePeer(peerId, deleteChatHistory);
+        peerStatus.Remove(peerId);
+        peerCatalogs.Remove(peerId);
+        if (deleteChatHistory) ClearChatImageCache(peerId);
+        RefreshPeersView(); RefreshFavoritesView(); RefreshChatConversations(); RefreshChatTimeline();
     }
 
     private void EditPeerNote_Click(object sender, RoutedEventArgs e)
@@ -1446,24 +1452,29 @@ public partial class MainWindow : Window
         if (System.Windows.MessageBox.Show(message, "确认移除下载任务", MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
-        removingDownloads.Add(row.Job.Id);
+        try { await RemoveDownloadTaskAsync(row.Job); }
+        catch (Exception ex) { ShowError("移除下载任务失败", ex); }
+    }
+
+    private async Task RemoveDownloadTaskAsync(DownloadJob job)
+    {
+        if (!removingDownloads.Add(job.Id)) throw new InvalidOperationException("任务正在移除。");
         UpdateActions();
         try
         {
-            if (active is not null)
+            if (activeDownloads.TryGetValue(job.Id, out var active))
             {
                 active.Cancellation.Cancel();
                 await active.Task;
             }
-            var latest = store.GetDownload(row.Job.Id) ?? row.Job;
-            await Task.Run(() => downloader.RemoveJob(row.Job.Id, latest.Status != "已完成"));
+            var latest = store.GetDownload(job.Id) ?? job;
+            await Task.Run(() => downloader.RemoveJob(job.Id, latest.Status != "已完成"));
             if (latest.Library != null) LibraryDownloadChanged(latest.Library);
             SetStatus(latest.Status == "已完成" ? "下载记录已移除，本地文件已保留。" : "下载记录已移除，已保存文件和无法确认归属的内容已保留。");
         }
-        catch (Exception ex) { ShowError("移除下载任务失败", ex); }
         finally
         {
-            removingDownloads.Remove(row.Job.Id);
+            removingDownloads.Remove(job.Id);
             RefreshDownloadsView();
         }
     }

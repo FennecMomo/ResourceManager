@@ -59,9 +59,32 @@ public partial class MainWindow
         catch (Exception ex) { ShowError("创建上传失败", ex); }
         finally { editingServer = false; }
     }
+    private readonly HashSet<string> removingUploads = [];
+
+    private async Task RemoveUploadTaskAsync(ServerTabRow row, string id, CancellationToken token)
+    {
+        if (row.Session is not { } session) throw new InvalidOperationException("服务器未连接。");
+        if (!removingUploads.Add(id)) throw new InvalidOperationException("任务正在移除。");
+        try
+        {
+            if (activeUploads.TryGetValue(id, out var active)) { active.Cancellation.Cancel(); await active.Task; }
+            if (!await workspaceClient!.DeleteStoredAsync(row.Binding, session, id, token))
+                throw new InvalidOperationException("服务器未确认删除，已保留上传任务。");
+            store.RemoveUpload(id);
+            RefreshUploads();
+            try
+            {
+                if (row.Session == session) row.SetCatalogs(await workspaceClient.CatalogsAsync(row.Binding, session, token));
+                RefreshFavoritesView();
+            }
+            catch (Exception ex) { SetStatus("删除已完成，刷新服务器目录失败：" + ex.Message); }
+        }
+        finally { removingUploads.Remove(id); }
+    }
+
     private void StartUpload(string id)
     {
-        if (activeUploads.ContainsKey(id) || exiting) return;
+        if (activeUploads.ContainsKey(id) || removingUploads.Contains(id) || exiting) return;
         var job = store.GetUploads().FirstOrDefault(j => j.Id == id); if (job is null || job.Status == "已完成") return;
         var row = Servers.FirstOrDefault(s => s.Binding.Id == job.Server);
         if (row?.Session is null || !row.SupportsStorage) { SetStatus("请先连接此任务的服务器（需要服务端 0.3.0）。"); return; }
@@ -104,12 +127,7 @@ public partial class MainWindow
             var row = Servers.FirstOrDefault(s => s.Binding.Id == job.Server);
             if (row?.Session is null) { SetStatus("服务器未连接，无法删除服务器副本；任务已保留。"); return; }
             if (System.Windows.MessageBox.Show(window, "删除此任务以及服务器上的临时文件或已上传副本？本地源文件会保留。", "删除上传", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            try
-            {
-                if (activeUploads.TryGetValue(id, out var active)) { active.Cancellation.Cancel(); await active.Task; }
-                await workspaceClient!.DeleteStoredAsync(row.Binding, row.Session, id, default); store.RemoveUpload(id); RefreshUploads();
-                row.SetCatalogs(await workspaceClient.CatalogsAsync(row.Binding, row.Session, default)); RefreshFavoritesView();
-            }
+            try { await RemoveUploadTaskAsync(row, id, default); }
             catch (Exception ex) { ShowError("删除上传失败", ex); }
         });
         Grid.SetRow(buttons, 1); grid.Children.Add(buttons); window.Content = grid;

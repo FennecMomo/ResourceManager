@@ -70,7 +70,7 @@ public partial class MainWindow
                         deviceId = peerId, peer.Status, catalogLoaded = true,
                         total = resources.Count(resource => Matches(resource, query, kind, null, null)),
                         resources = resources.Where(resource => Matches(resource, query, kind, null, null))
-                            .Take(limit).Select(ResourceInfo).ToArray()
+                            .Skip(Offset(args)).Take(limit).Select(ResourceInfo).ToArray()
                     });
                 }
                 case "search_resources":
@@ -110,7 +110,7 @@ public partial class MainWindow
                                     serverName = server.Name, deviceId = catalog.Owner,
                                     deviceName = owner?.Nickname ?? catalog.Owner, resource = ResourceInfo(item) }));
                         }
-                    return new(true, Data: new { total = found.Count, results = found.Take(limit).ToArray(),
+                    return new(true, Data: new { total = found.Count, results = found.Skip(Offset(args)).Take(limit).ToArray(),
                         note = "只检索已加载且当前在线的设备与服务器目录；结果是当次快照。" });
                 }
                 case "list_publications":
@@ -156,7 +156,7 @@ public partial class MainWindow
                     return new(true, Data: new { conversations = store.GetChatConversations().Select(conversation => new
                     {
                         conversation.PeerId, conversation.Nickname, conversation.Unread,
-                        conversation.LastMessageUtc, conversation.Removed,
+                        conversation.LastMessageUtc, conversation.Removed, conversation.MutedUntilUtc,
                         status = peerStatus.GetValueOrDefault(conversation.PeerId, "未检查")
                     }).ToArray() });
                 case "list_messages":
@@ -167,7 +167,7 @@ public partial class MainWindow
                     var limit = Limit(args, 50);
                     var messages = store.GetChatMessages(peerId);
                     return new(true, Data: new { deviceId = peerId, total = messages.Count,
-                        messages = messages.TakeLast(limit).Select(message => new
+                        messages = messages.Take(Math.Max(0, messages.Count - Offset(args))).TakeLast(limit).Select(message => new
                         {
                             message.MessageId, message.Outgoing, message.Kind, message.Text,
                             message.ResourceId, message.ResourceName, message.SentUtc,
@@ -245,6 +245,12 @@ public partial class MainWindow
         var value = property.GetString()?.Trim();
         if (value?.Length > maxLength) throw new ArgumentException($"{name} 太长。");
         return value;
+    }
+
+    private static int Offset(JsonElement args)
+    {
+        var offset = OptionalLong(args, "offset") ?? 0;
+        return offset is >= 0 and <= int.MaxValue ? (int)offset : throw new ArgumentException("offset 必须是非负整数。");
     }
 
     private static int Limit(JsonElement args, int fallback)

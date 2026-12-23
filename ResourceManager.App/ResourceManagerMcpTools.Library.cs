@@ -8,14 +8,14 @@ namespace ResourceManager.App;
 
 public static partial class ResourceManagerMcpTools
 {
-    private static async Task<JsonElement> LibraryResult(string command, object arguments, CancellationToken token)
+    private static async Task<JsonElement> BridgeResult(string command, object? arguments, CancellationToken token)
     {
         try { return await Client().CallAsync(command, arguments, token); }
         catch (InvalidOperationException ex) { throw new McpException(ex.Message); }
     }
 
     private static async Task<string> LibraryCall(string command, object arguments, CancellationToken token = default) =>
-        (await LibraryResult(command, arguments, token)).GetRawText();
+        (await BridgeResult(command, arguments, token)).GetRawText();
 
     [McpServerTool(Name = "resource_manager_library_get", ReadOnly = true),
      Description("读取资源、全部版本、资料修订号、目录、引用和当前设备权限。仅发布者可见 eligibleEditors 在线候选。serverId 用 list_servers 返回的 id。")]
@@ -31,7 +31,7 @@ public static partial class ResourceManagerMcpTools
      Description("读取资源的示例图，返回 PNG/JPEG 图像。无封面时返回 hasCover=false。")]
     public static async Task<CallToolResult> LibraryGetCover(string serverId, string itemId, CancellationToken cancellationToken = default)
     {
-        var result = await LibraryResult("library_get_cover", new { serverId, itemId }, cancellationToken);
+        var result = await BridgeResult("library_get_cover", new { serverId, itemId }, cancellationToken);
         if (!result.GetProperty("hasCover").GetBoolean())
             return new() { Content = [new TextContentBlock { Text = result.GetRawText() }] };
         return new() { Content = [ImageContentBlock.FromBytes(result.GetProperty("bytes").GetBytesFromBase64(),

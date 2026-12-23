@@ -74,11 +74,12 @@ public partial class MainWindow
                 return new(true, Data: new { serverId = row.Binding.Id, deviceId = ownerId,
                     online = row.Status == "在线", publisherOnline = catalog.Online,
                     groups = catalog.Catalog.Groups.Select(group => new { group.Id, group.Name, group.ParentId }).ToArray(),
-                    total = matches.Length, resources = matches.Take(Limit(args, 100)).Select(ResourceInfo).ToArray() });
+                    total = matches.Length, resources = matches.Skip(Offset(args)).Take(Limit(args, 100)).Select(ResourceInfo).ToArray() });
             }
 
             case "list_downloads":
-                return new(true, Data: new { downloads = store.GetDownloads().Take(Limit(args, 100))
+                var downloads = store.GetDownloads();
+                return new(true, Data: new { total = downloads.Count, downloads = downloads.Skip(Offset(args)).Take(Limit(args, 100))
                     .Select(job => new { job.Id, job.PeerId, job.ResourceId, job.ResourceName,
                         kind = job.Kind.ToString(), job.TargetPath, job.Status, job.DownloadedBytes,
                         job.TotalBytes, job.Error, job.Library, running = activeDownloads.GetValueOrDefault(job.Id)?.Running == true,
@@ -92,6 +93,7 @@ public partial class MainWindow
                 var peerId = Required(args, "deviceId", 100);
                 var resourceId = Required(args, "resourceId", 100);
                 var destination = Required(args, "targetDirectory", 2048);
+                var localName = Optional(args, "fileName", 255);
                 if (!Path.IsPathFullyQualified(destination) || !Directory.Exists(destination))
                     return new(false, "existing_absolute_target_directory_required");
                 DownloadJob job;
@@ -102,7 +104,7 @@ public partial class MainWindow
                         return new(false, "device_or_catalog_unavailable");
                     var resource = resources.FirstOrDefault(item => item.Id == resourceId && item.Available);
                     if (resource is null) return new(false, "resource_unavailable");
-                    job = downloader.CreateJob(peer.Peer, resource, destination);
+                    job = downloader.CreateJob(peer.Peer, resource, destination, localName);
                 }
                 else if (source.Equals("server", StringComparison.OrdinalIgnoreCase))
                 {
@@ -114,7 +116,7 @@ public partial class MainWindow
                         return new(false, "resource_unavailable");
                     var owner = row.Members.FirstOrDefault(item => item.DeviceId == peerId);
                     var ownerName = owner?.Nickname ?? peerId;
-                    job = downloader.CreateJob(new(peerId, "", 0, ownerName, null, null), resource, destination);
+                    job = downloader.CreateJob(new(peerId, "", 0, ownerName, null, null), resource, destination, localName);
                     store.SaveServerDownload(job.Id, row.Binding.Id, ownerName, resource.ServerStored);
                 }
                 else return new(false, "invalid_source");
@@ -150,7 +152,7 @@ public partial class MainWindow
             {
                 var favorites = store.GetFavorites().Concat(store.GetServerFavorites()).ToArray();
                 return new(true, Data: new { total = favorites.Length,
-                    favorites = favorites.Take(Limit(args, 100)).Select(favorite => new
+                    favorites = favorites.Skip(Offset(args)).Take(Limit(args, 100)).Select(favorite => new
                     {
                         favorite.PeerId, favorite.ResourceId, favorite.Name,
                         kind = favorite.Kind.ToString(), favorite.ServerId, favorite.ServerStored,
@@ -290,7 +292,7 @@ public partial class MainWindow
             {
                 var uploads = store.GetUploads();
                 return new(true, Data: new { total = uploads.Count,
-                    uploads = uploads.Take(Limit(args, 100)).Select(job => new { job.Id,
+                    uploads = uploads.Skip(Offset(args)).Take(Limit(args, 100)).Select(job => new { job.Id,
                         serverId = job.Server, job.SourcePath, job.Status, job.Sent, job.Total, job.Error,
                         job.Spec.Name, kind = job.Spec.Kind.ToString(), access = job.Spec.Access.ToString(),
                         job.Spec.Allowed, running = activeUploads.ContainsKey(job.Id) }).ToArray() });
@@ -336,11 +338,17 @@ public partial class MainWindow
                 return new(true, Data: UploadInfo(id));
             }
 
+            case "get_stored_permission":
             case "set_stored_permission":
             {
                 var row = RequiredOnlineServer(args);
                 var resourceId = Required(args, "resourceId", 100);
                 if (!IsOwnStoredResource(row, resourceId)) return new(false, "stored_resource_not_owned_or_unavailable");
+                if (request.Command == "get_stored_permission")
+                {
+                    var spec = (await workspaceClient!.GetStoredStateAsync(row.Binding, row.Session!, resourceId, token)).Spec;
+                    return new(true, Data: new { resourceId, access = spec.Access.ToString(), allowedDeviceIds = spec.Allowed });
+                }
                 var access = ParseAccess(Required(args, "access", 20), allowInherit: false);
                 var ids = StringArray(args, "allowedDeviceIds", 100);
                 if (access == GroupAccess.AllowList && ids.Any(id => row.Members.All(member => member.DeviceId != id)))
@@ -360,12 +368,7 @@ public partial class MainWindow
                 var row = RequiredOnlineServer(args);
                 var resourceId = Required(args, "resourceId", 100);
                 if (!IsOwnStoredResource(row, resourceId)) return new(false, "stored_resource_not_owned_or_unavailable");
-                if (!await workspaceClient!.DeleteStoredAsync(row.Binding, row.Session!, resourceId, token))
-                    return new(false, "server_rejected_delete");
-                store.RemoveUpload(resourceId);
-                RefreshUploads();
-                row.SetCatalogs(await workspaceClient.CatalogsAsync(row.Binding, row.Session!, token));
-                RefreshFavoritesView();
+                await RemoveUploadTaskAsync(row, resourceId, token);
                 return new(true, Data: new { resourceId, deleted = true });
             }
 
@@ -456,7 +459,7 @@ public partial class MainWindow
                     { stagedUpdate.PackagePath, stagedUpdate.Sha256, stagedUpdate.Version } });
 
             default:
-                return new(false, "unsupported_command");
+                return await PersonalActionAsync(request.Command, args, token);
         }
     }
 
