@@ -29,10 +29,17 @@ internal static class ClientUpdate
         return Process.Start(info) ?? throw new IOException("Windows 未能启动程序。");
     }
 
-    internal static async Task StartWorkerAsync(StagedUpdate update, string version, bool restart)
+    internal static async Task ValidatePackageAsync(Stream input, string hash)
+    {
+        var actual = await System.Security.Cryptography.SHA256.HashDataAsync(input);
+        if (!Convert.ToHexString(actual).Equals(hash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("安装包内容已更改，请重新检查更新。");
+    }
+
+    internal static async Task StartWorkerAsync(StagedUpdate update, string version, bool restart, bool background = false)
     {
         var target = Environment.ProcessPath ?? throw new IOException("找不到当前客户端路径。");
-        var progress = restart ? new UpdateWindow(version, update.Version) : null;
+        var progress = restart && !background ? new UpdateWindow(version, update.Version) : null;
         try
         {
             if (progress != null)
@@ -41,9 +48,13 @@ internal static class ClientUpdate
                 await Dispatcher.Yield(DispatcherPriority.Background);
             }
             using var ready = new UpdateHandshake();
+            // Keep the verified file open for reading, denying replacement until the updater takes over.
+            await using var package = new FileStream(update.PackagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
+            await ValidatePackageAsync(package, update.Sha256);
             Log($"交接 v{version} → v{update.Version}，目标 {target}，重启 {restart}");
             using var worker = Start(update.PackagePath, "--apply-update", target, update.Sha256,
-                restart ? "restart" : "no-restart", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), ready.Id);
+                restart ? background ? "restart-background" : "restart" : "no-restart",
+                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), ready.Id);
             await ready.WaitAsync(worker, TimeSpan.FromSeconds(30), "更新程序");
         }
         finally { progress?.Finish(); }
@@ -71,7 +82,7 @@ internal static class ClientUpdate
     // Versions through 1.8 pass three arguments plus an optional parent PID.
     internal static async Task<int> ApplyAsync(string[] args)
     {
-        if (args.Length is < 3 or > 5 || args[2] is not ("restart" or "no-restart")) return 2;
+        if (args.Length is < 3 or > 5 || args[2] is not ("restart" or "restart-background" or "no-restart")) return 2;
         int? parentId = null;
         if (args.Length >= 4)
         {
@@ -85,7 +96,11 @@ internal static class ClientUpdate
         var previous = FileVersionInfo.GetVersionInfo(target);
         if (previous.ProductName != "ResourceManager") throw new InvalidDataException("目标不是资源管理器客户端。");
         var version = typeof(ClientUpdate).Assembly.GetName().Version!.ToString(3);
-        var restart = args[2] == "restart";
+        var restart = args[2] != "no-restart";
+        var background = args[2] == "restart-background";
+        Process Launch(string id) => background
+            ? Start(target, "--update-start", id, "--background")
+            : Start(target, "--update-start", id);
         Log($"开始更新 {target}，v{previous.FileVersion} → v{version}");
         using var gate = new ClientUpdateGuard(target);
         var files = new ClientUpdateFiles(package, target, args[1], TimeSpan.FromSeconds(12));
@@ -101,6 +116,7 @@ internal static class ClientUpdate
         reveal.Tick += (_, _) =>
         {
             if (!gate.Requested) return;
+            background = false;
             restart = true;
             window.Reveal();
         };
@@ -110,7 +126,7 @@ internal static class ClientUpdate
         try
         {
             reveal.Start();
-            if (restart)
+            if (restart && !background)
             {
                 window.Show();
                 await Dispatcher.Yield(DispatcherPriority.Background);
@@ -146,7 +162,7 @@ internal static class ClientUpdate
                             Log("已保留原版本，准备重新打开。");
                             gate.ReleaseForLaunch();
                             using var oldReady = new UpdateHandshake();
-                            using var old = Start(target, "--update-start", oldReady.Id);
+                            using var old = Launch(oldReady.Id);
                             // Older clients don't send an acknowledgement. Detect immediate launch failures too.
                             using var probe = new CancellationTokenSource(TimeSpan.FromMilliseconds(1200));
                             try { await old.WaitForExitAsync(probe.Token); }
@@ -167,7 +183,7 @@ internal static class ClientUpdate
                         child = null;
                         startup?.Dispose();
                         startup = new UpdateHandshake();
-                        child = Start(target, "--update-start", startup.Id);
+                        child = Launch(startup.Id);
                     }
                     Report(3, $"正在确认客户端 v{version} 启动完成。");
                     await startup!.WaitAsync(child, TimeSpan.FromSeconds(35), "新版客户端");
@@ -179,6 +195,12 @@ internal static class ClientUpdate
                     if (!restart) return 4;
                     var running = child is { HasExited: false };
                     var canRestore = !running && (files.HasBackup || !files.Installed);
+                    if (background)
+                    {
+                        if (restoring || !canRestore) return 4;
+                        restoring = true;
+                        continue;
+                    }
                     var choice = await window.AskAsync(step, ex.Message + (running ? " 可点重试继续等待，不会重复启动。" :
                         files.HasBackup ? " 已保留原版本备份。" : " 原程序未被替换。"), files.HasBackup, canRestore);
                     if (choice == UpdateChoice.Close)

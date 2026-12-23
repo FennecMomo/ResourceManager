@@ -37,6 +37,27 @@ internal static partial class Program
             servers.EnumerateArray().Any(s => s.GetProperty("id").GetString() == serverId &&
                 s.GetProperty("address").GetString() == row.Address && new Uri(row.Address).IsLoopback),
             "MCP process bound exclusively to isolated desktop and loopback server");
+        var capabilities = await Call("get_capabilities", new { });
+        var advertised = capabilities.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
+        Require(tools.Select(t => t.Name).Order().SequenceEqual(advertised.Order()) &&
+            !capabilities.GetProperty("serverAdmin").GetBoolean() &&
+            !tools.Any(t => t.Name.StartsWith("resource_manager_admin_")),
+            $"all {tools.Count} actual stdio tools match the client's capability list, no server administration");
+        var group = (await Call("create_group", new { name = "隔离测试组" })).GetProperty("groupId").GetString()!;
+        var permission = await Call("get_publication_permissions", new { kind = "group", id = group });
+        Require(permission.GetProperty("subtree").GetProperty("resources").GetArrayLength() == 0 &&
+            (await Call("delete_group", new { groupId = group, revokePublications = false })).GetProperty("deleted").GetBoolean(),
+            "typed group creation, permission inspection and removal");
+        var settings = await Call("update_settings", new { nickname = "隔离设备" });
+        var draft = await Call("get_feedback_draft", new { });
+        var saved = await Call("save_feedback_draft", new { draftVersion = draft.GetProperty("draftVersion").GetString(), title = "测试草稿" });
+        Require(settings.GetProperty("nickname").GetString() == "隔离设备" && saved.GetProperty("title").GetString() == "测试草稿" &&
+            (await Call("list_feedback", new { })).GetProperty("total").GetInt32() == 0,
+            "partial optional settings and draft changes through stdio with no submission");
+        Require((await Call("list_server_directory", new { })).GetProperty("servers").GetArrayLength() == 2 &&
+            (await Call("get_ai_settings", new { })).GetProperty("scopes").GetArrayLength() == 0 &&
+            (await Call("list_resource_reminders", new { })).GetProperty("reminders").GetArrayLength() == 0,
+            "other client tool groups reachable through the same stdio transport");
         var cover = Path.ChangeExtension(source, ".png");
         var directory = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(source)!, "portable-skill")).FullName;
         File.WriteAllText(Path.Combine(directory, "SKILL.md"), "# Portable");
@@ -69,5 +90,20 @@ internal static partial class Program
         Require(File.Exists(fetch.GetProperty("path").GetString()) && commit.GetProperty("currentVersion").GetInt32() == 2 &&
             updates.GetArrayLength() == 1 && updates[0].GetProperty("latestVersion").GetInt32() == 2 && !window.IsVisible,
             "real Agent transport publishes, edits, downloads, commits and checks for updates without activation");
+        var current = await Call("library_get", new { serverId, itemId });
+        revision = current.GetProperty("item").GetProperty("revision").GetInt32();
+        Require(current.GetProperty("canDelete").GetBoolean(), "publisher can delete an unreferenced original");
+        var trashed = await Call("library_delete", new { serverId, itemId, revision, baseVersion = 2 });
+        var listing = (await Call("library_list_trash", new { serverId })).GetProperty("items")[0];
+        revision = listing.GetProperty("revision").GetInt32();
+        var restored = await Call("library_restore", new { serverId, itemId, revision, baseVersion = 2 });
+        Require(trashed.GetProperty("trashed").GetBoolean() && listing.GetProperty("itemId").GetString() == itemId &&
+            restored.GetProperty("item").GetProperty("versions").GetArrayLength() == 2, "trash and restore both versions");
+        revision = restored.GetProperty("item").GetProperty("revision").GetInt32();
+        trashed = await Call("library_delete", new { serverId, itemId, revision, baseVersion = 2 });
+        revision = trashed.GetProperty("revision").GetInt32();
+        Require((await Call("library_purge", new { serverId, itemId, revision, baseVersion = 2 })).GetProperty("purged").GetBoolean() &&
+            (await Call("library_list_trash", new { serverId })).GetProperty("total").GetInt32() == 0 &&
+            File.Exists(source) && File.Exists(fetch.GetProperty("path").GetString()), "permanent purge preserves independent local originals and downloads");
     }
 }

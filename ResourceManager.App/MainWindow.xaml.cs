@@ -1549,7 +1549,7 @@ public partial class MainWindow : Window
         await CheckForUpdatesAsync(true);
     }
 
-    private async Task CheckForUpdatesAsync(bool manual, bool downloadUpdate = true)
+    private async Task CheckForUpdatesAsync(bool manual, bool downloadUpdate = true, UpdateApproval? approval = null)
     {
         if (checkingUpdate)
         {
@@ -1577,7 +1577,8 @@ public partial class MainWindow : Window
             try { github = await updateClient.GetLatestAsync(updateCancellation.Token); }
             catch (OperationCanceledException) when (exiting) { throw; }
             catch (Exception ex) { githubError = ex; }
-            var localUpdates = (await localTask).Concat(await serverTask).GroupBy(c => (c.Version, Hash: c.Package.Sha256.ToUpperInvariant())).Select(g => g.First()).OrderByDescending(c => c.Version).ToArray();
+            var candidates = (await localTask).Concat(await serverTask).OrderByDescending(c => c.Version).ToArray();
+            var localUpdates = candidates.DistinctBy(c => (c.Version, Hash: c.Package.Sha256.ToUpperInvariant())).ToArray();
             var local = localUpdates.FirstOrDefault();
             if (github is null && local is null)
             {
@@ -1614,8 +1615,13 @@ public partial class MainWindow : Window
                 (github?.Version != latestVersion ||
                  string.Equals(item.Package.Sha256, github.Sha256, StringComparison.OrdinalIgnoreCase)));
             var githubSource = github?.Version == latestVersion ? github : null;
+            if (approval != null)
+            {
+                (localSource, githubSource) = approval.Select(candidates, github, latestVersion);
+                latestVersion = approval.Version;
+            }
             var sourceName = localSource?.SourceName ?? "GitHub";
-            if (localSource is not null && githubSource is null)
+            if (approval == null && localSource is not null && githubSource is null)
             {
                 var acceptUnconfirmedLocal = manual && System.Windows.MessageBox.Show(
                     $"{sourceName}发布了新版 v{latestVersion}，但 GitHub 当前无法确认这个版本的官方 SHA-256。\n\n仅当你信任该设备和它发布的程序时继续。是否下载？",
@@ -1683,6 +1689,7 @@ public partial class MainWindow : Window
                 package = await updateClient.DownloadAsync(githubSource!, progress, updateCancellation.Token);
                 packageHash = githubSource!.Sha256;
             }
+            if (approval != null) ValidateServerUpdateFile(package, approval.Version);
             stagedUpdate = new StagedUpdate(package, packageHash!, latestVersion.ToString());
             UpdateStatusText.Text = $"v{latestVersion} 已从{sourceName}下载并校验，退出后安装。";
             SetSidebarUpdateState(UpdateIndicatorState.Ready, latestVersion);
@@ -2360,11 +2367,11 @@ public partial class MainWindow : Window
         if (stagedUpdate is { } update)
         {
             ShellRoot.IsEnabled = false;
-            try { await ClientUpdate.StartWorkerAsync(update, AppVersion, restartAfterUpdate); }
+            try { await ClientUpdate.StartWorkerAsync(update, AppVersion, restartAfterUpdate, backgroundUpdate); }
             catch (Exception ex)
             {
                 ClientUpdate.Log("无法交接给更新器", ex);
-                if (restartAfterUpdate)
+                if (restartAfterUpdate || backgroundUpdate)
                 {
                     ShellRoot.IsEnabled = true;
                     exiting = false;
@@ -2372,7 +2379,8 @@ public partial class MainWindow : Window
                     stagedUpdate = null;
                     SetSidebarUpdateState(UpdateIndicatorState.Failed);
                     UpdateStatusText.Text = "无法启动安装程序，请重新检查更新。";
-                    ShowError("无法启动安装程序，当前版本继续运行", ex);
+                    if (!backgroundUpdate) ShowError("无法启动安装程序，当前版本继续运行", ex);
+                    backgroundUpdate = false;
                     return;
                 }
             }

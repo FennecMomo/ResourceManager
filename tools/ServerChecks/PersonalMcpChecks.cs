@@ -26,7 +26,7 @@ internal static partial class Program
 
     private static JsonElement ReadMcp(string value) => JsonSerializer.Deserialize<JsonElement>(value);
     private static string McpId(string value, string name) => ReadMcp(value).GetProperty(name).GetString()!;
-    private static async Task RejectMcp(Task<string> action, string expected)
+    private static async Task RejectMcp(Task action, string expected)
     {
         try { await action; throw new Exception("expected error " + expected); }
         catch (McpException ex) { Require(ex.Message.Contains(expected), $"MCP error {expected}: {ex.Message}"); }

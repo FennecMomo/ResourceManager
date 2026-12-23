@@ -78,7 +78,8 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        using var launch = arguments is ["--update-start", var key] ? UpdateHandshake.Open(key) : null;
+        using var launch = arguments is ["--update-start", _] or ["--update-start", _, "--background"]
+            ? UpdateHandshake.Open(arguments[1]) : null;
         if (launch == null && ClientUpdateGuard.Redirect(!background && !arguments.Contains("--startup", StringComparer.OrdinalIgnoreCase)))
         {
             Shutdown();

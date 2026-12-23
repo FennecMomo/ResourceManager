@@ -85,7 +85,7 @@ public partial class HelpWindow : Window
         preview.Show();
     }
 
-    private static IReadOnlyList<HelpChapter> CreateChapters()
+    internal static IReadOnlyList<HelpChapter> CreateChapters()
     {
         var chapters = new List<HelpChapter>
         {
@@ -249,6 +249,13 @@ public partial class HelpWindow : Window
              new("resource_manager_dismiss_resource_reminder", "关闭当前对应的旧版资源提醒"),
              new("resource_manager_mute_resource_reminders", "将这个设备的旧版即时资源提醒静音一小时或解除静音"),
              new("resource_manager_download_reminder_resource", "按当前收到的旧版即时提醒下载资源，校验原资源后创建本机下载任务"),
+             new("resource_manager_get_capabilities", "列出当前桌面版本支持的 MCP 客户端工具和简要用途，支持中英文关键词查找"),
+             new("resource_manager_get_help", "查看本版本客户端的帮助目录，指定章节编号或标题读取对应说明"),
+             new("resource_manager_get_help_image", "读取内置帮助章节的操作示意图，chapter 和 step 使用 get_help 返回的编号"),
+             new("resource_manager_get_release_history", "查看客户端更新历程，支持精确版本及关键词搜索"),
+             new("resource_manager_prepare_update", "按 check_updates 返回的完整版本和 SHA-256 下载、校验客户端更新，后台进度用 get_update_status"),
+             new("resource_manager_install_update", "安装 get_update_status 中已校验的同版本同摘要客户端更新"),
+             new("resource_manager_exit_client", "按用户明确的退出要求停止当前客户端的共享并正常退出"),
              new("resource_manager_list_servers", "查看服务器、成员和目录状态"),
              new("resource_manager_list_server_resources", "浏览服务器上的可见资源"),
              new("resource_manager_list_downloads", "查看下载任务和进度"),

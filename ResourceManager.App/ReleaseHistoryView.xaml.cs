@@ -36,15 +36,20 @@ public partial class ReleaseHistoryView : UserControl
         if (initialized) ApplySearch();
     }
 
-    private void ApplySearch()
+    internal ReleaseHistoryEntry[] SearchEntries(string query)
     {
-        var query = HistorySearch.Text.Trim();
         var versionQuery = query.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? query[1..] : query;
         var exactVersion = Version.TryParse(versionQuery, out var parsedVersion) && parsedVersion.Build >= 0;
-        var matches = Entries.Where(entry => exactVersion ? Version.Parse(entry.Version) == parsedVersion :
+        return Entries.Where(entry => exactVersion ? Version.Parse(entry.Version) == parsedVersion :
             query.Length == 0 || entry.Version.Contains(versionQuery, StringComparison.OrdinalIgnoreCase) ||
             entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             entry.Changes.Any(change => change.Text.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    private void ApplySearch()
+    {
+        var query = HistorySearch.Text.Trim();
+        var matches = SearchEntries(query);
         VisibleEntries.Clear();
         for (var i = 0; i < matches.Length; i++)
             VisibleEntries.Add(new ReleaseTimelineEntry(matches[i], matches[i].Version == CurrentVersion,

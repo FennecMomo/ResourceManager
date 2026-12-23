@@ -458,7 +458,7 @@ public partial class MainWindow
             }
 
             case "get_update_status":
-                return new(true, Data: new { currentVersion = AppVersion, checkingUpdate,
+                return new(true, Data: new { currentVersion = AppVersion, checkingUpdate, packaged = IsPackaged,
                     status = UpdateStatusText.Text, staged = stagedUpdate is null ? null : new
                     { stagedUpdate.PackagePath, stagedUpdate.Sha256, stagedUpdate.Version } });
 

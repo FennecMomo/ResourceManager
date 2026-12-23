@@ -89,6 +89,14 @@ public partial class MainWindow
                 case "mute_resource_reminders":
                 case "download_reminder_resource":
                     return await SharingActionAsync(request.Command, args, token);
+                case "get_capabilities":
+                case "get_help":
+                case "get_help_image":
+                case "get_release_history":
+                case "prepare_update":
+                case "install_update":
+                case "exit_client":
+                    return await ClientActionAsync(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {
