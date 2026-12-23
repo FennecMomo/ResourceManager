@@ -1,0 +1,50 @@
+<Window x:Class="ResourceManager.App.UpdateWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="资源管理器更新" Width="486" SizeToContent="Height" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" Background="#F6F8FB" FontFamily="Segoe UI" FontSize="14"
+        ShowActivated="False" Closing="OnClosing">
+    <Window.Resources>
+        <ResourceDictionary Source="OperationStyles.xaml"/>
+    </Window.Resources>
+    <StackPanel Margin="24,22" TextElement.Foreground="{StaticResource Ink}">
+        <DockPanel Margin="0,0,0,18">
+            <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="12" Background="#E4EDFF" Margin="0,0,14,0">
+                <TextBlock x:Name="UpdateIcon" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+                           Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="Heading" Text="正在更新资源管理器" FontSize="21" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Versions" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+            </StackPanel>
+        </DockPanel>
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <ItemsControl x:Name="Steps">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,6">
+                                <Border Width="24" Height="24" CornerRadius="12" Background="{Binding Fill}" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Mark}" Foreground="{Binding Color}" FontFamily="Segoe MDL2 Assets"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
+                                </Border>
+                                <TextBlock Text="{Binding Status}" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{Binding Color}"/>
+                                <TextBlock Text="{Binding Name}" Foreground="{Binding Label}" VerticalAlignment="Center" FontWeight="{Binding Weight}"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ProgressBar x:Name="Meter" Height="5" Margin="0,12,0,6" Minimum="0" Maximum="4"
+                             BorderThickness="0" Background="#E5ECF6" Foreground="{StaticResource Accent}"/>
+            </StackPanel>
+        </Border>
+        <TextBlock x:Name="Details" TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{StaticResource Muted}" LineHeight="22"/>
+        <DockPanel x:Name="Actions" Visibility="Collapsed" Margin="0,18,0,0">
+            <Button Content="复制日志路径" Click="CopyLog_Click" Padding="10,0" Background="Transparent" Foreground="{StaticResource Accent}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="Restore" Content="恢复原版本" Click="Restore_Click" Margin="0,0,8,0"/>
+                <Button Content="重试" Style="{StaticResource Primary}" Click="Retry_Click" IsDefault="True"/>
+            </StackPanel>
+        </DockPanel>
+    </StackPanel>
+</Window>

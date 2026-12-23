@@ -10,7 +10,7 @@ namespace ResourceManager.App;
 /// </summary>
 internal sealed class SingleInstanceCoordinator : IDisposable
 {
-    private const string InstanceName = @"Local\FennecMomo.ResourceManager.SingleInstance.v1";
+    internal const string InstanceName = @"Local\FennecMomo.ResourceManager.SingleInstance.v1";
     private const string PipeName = "FennecMomo.ResourceManager.SingleInstance.v1";
     private const string ExplorerPrefix = "explorer ";
     private readonly Mutex mutex;
@@ -26,7 +26,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
 
     public bool IsPrimary => ownsMutex;
 
-    public static async Task<bool> WaitForPrimaryExitAsync(TimeSpan timeout)
+    public static async Task<bool> WaitForPrimaryExitAsync(TimeSpan timeout, string name = InstanceName)
     {
         return await Task.Run(() =>
         {
@@ -34,7 +34,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
             var acquired = false;
             try
             {
-                existing = Mutex.OpenExisting(InstanceName);
+                existing = Mutex.OpenExisting(name);
                 try { acquired = existing.WaitOne(timeout); }
                 catch (AbandonedMutexException) { acquired = true; }
                 return acquired;
@@ -50,6 +50,10 @@ internal sealed class SingleInstanceCoordinator : IDisposable
             }
         }).ConfigureAwait(false);
     }
+
+    // A pre-1.9 client only knows the normal single-instance pipe. It can also surface the updater.
+    internal static Task ListenDuringUpdateAsync(Action activate, CancellationToken token) =>
+        ListenAsync(activate, null, token);
 
     public void StartListening(Action activate, Action<ExplorerFileAction> openExplorerAction)
     {
@@ -104,7 +108,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
         }
     }
 
-    private static async Task ListenAsync(Action activate, Action<ExplorerFileAction> openExplorerAction,
+    private static async Task ListenAsync(Action activate, Action<ExplorerFileAction>? openExplorerAction,
         CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -123,7 +127,7 @@ internal sealed class SingleInstanceCoordinator : IDisposable
                 using var reader = new StreamReader(pipe, leaveOpen: true);
                 var command = await reader.ReadLineAsync(requestTimeout.Token).ConfigureAwait(false);
                 if (string.Equals(command, "activate", StringComparison.Ordinal)) activate();
-                else if (command is not null && command.StartsWith(ExplorerPrefix, StringComparison.Ordinal) &&
+                else if (openExplorerAction != null && command is not null && command.StartsWith(ExplorerPrefix, StringComparison.Ordinal) &&
                     JsonSerializer.Deserialize<ExplorerFileAction>(command.AsSpan(ExplorerPrefix.Length)) is { } action &&
                     ExplorerFileAction.IsValid(action.Command, action.Path))
                 {

@@ -24,6 +24,11 @@ internal static partial class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--update-signal-fixture", var handoff])
+        {
+            using var signal = UpdateHandshake.Open(handoff);
+            return signal?.Set() == true ? 0 : 1;
+        }
         var libraryOnly = args.Contains("--library-only");
         var rootDir = Path.Combine(Output, (libraryOnly ? "library-" : "data-") + Guid.NewGuid().ToString("N"));
         NodeDefaults.UseDataDirectory(Path.Combine(rootDir, "client"));
@@ -35,6 +40,12 @@ internal static partial class Program
             MainWindow? window = null; Host? one = null; Host? two = null;
             try
             {
+                if (args.Contains("--client-update-only"))
+                {
+                    await CheckClientUpdate(rootDir);
+                    Console.WriteLine($"PASS {checks} isolated client update checks");
+                    return;
+                }
                 one = await Host.Start(Path.Combine(rootDir, "one"), simulateUpgrade: libraryOnly);
                 two = await Host.Start(Path.Combine(rootDir, "two"));
                 var store = new NodeStore(); using var client = new WorkspaceClient(store, "0.6.1");

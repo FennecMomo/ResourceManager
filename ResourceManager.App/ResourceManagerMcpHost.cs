@@ -11,11 +11,20 @@ internal static class ResourceManagerMcpHost
 {
     internal static async Task RunAsync()
     {
+        using var update = ClientUpdateGuard.BridgeSignal(Environment.ProcessPath!);
+        if (update.WaitOne(0)) return;
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
         builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
         builder.Services.AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly();
-        await builder.Build().RunAsync();
+        using var stop = new CancellationTokenSource();
+        var watcher = ThreadPool.RegisterWaitForSingleObject(update, (_, _) =>
+        {
+            try { stop.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }, null, Timeout.Infinite, true);
+        try { await builder.Build().RunAsync(stop.Token); }
+        finally { watcher.Unregister(null); }
     }
 }
 

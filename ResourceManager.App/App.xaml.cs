@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Threading;
 using ResourceManager.Core;
@@ -65,11 +64,25 @@ public partial class App : System.Windows.Application
         }
         if (arguments.Length > 0 && arguments[0] == "--apply-update")
         {
-            var code = await ApplyUpdateAsync(arguments.Skip(1).ToArray());
+            int code;
+            try { code = await ClientUpdate.ApplyAsync(arguments.Skip(1).ToArray()); }
+            catch (Exception ex)
+            {
+                ClientUpdate.Log("更新器启动失败", ex);
+                if (arguments.Length == 5 && arguments[3] == "restart" && ex is not InvalidOperationException)
+                    System.Windows.MessageBox.Show(ex.Message, "无法开始更新", MessageBoxButton.OK, MessageBoxImage.Warning);
+                code = 4;
+            }
             Shutdown(code);
             return;
         }
 
+        using var launch = arguments is ["--update-start", var key] ? UpdateHandshake.Open(key) : null;
+        if (launch == null && ClientUpdateGuard.Redirect(!background && !arguments.Contains("--startup", StringComparer.OrdinalIgnoreCase)))
+        {
+            Shutdown();
+            return;
+        }
         var explorerAction = ExplorerFileAction.Parse(arguments);
 
         singleInstance = new SingleInstanceCoordinator();
@@ -116,6 +129,11 @@ public partial class App : System.Windows.Application
             AppLog.Write("无法注册 Windows 文件右键菜单", ex);
         }
         window.Show();
+        if (launch != null)
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            if (window.IsLoaded && !Dispatcher.HasShutdownStarted) launch.Set();
+        }
         if (explorerAction is not null) await window.HandleExplorerFileActionAsync(explorerAction);
     }
 
@@ -125,61 +143,5 @@ public partial class App : System.Windows.Application
         localAiBridge?.Dispose();
         singleInstance?.Dispose();
         base.OnExit(e);
-    }
-
-    private static async Task<int> ApplyUpdateAsync(string[] args)
-    {
-        if (args.Length is not (3 or 4) || args[2] is not ("restart" or "no-restart")) return 2;
-        int? parentProcessId = null;
-        if (args.Length == 4)
-        {
-            if (!int.TryParse(args[3], out var parsedProcessId) || parsedProcessId <= 0) return 2;
-            parentProcessId = parsedProcessId;
-        }
-        var target = Path.GetFullPath(args[0]);
-        var expectedHash = args[1].ToLowerInvariant();
-        var staged = Environment.ProcessPath is null ? "" : Path.GetFullPath(Environment.ProcessPath);
-        if (target == staged || Path.GetExtension(target).ToLowerInvariant() != ".exe" || expectedHash.Length != 64) return 3;
-        await using (var stream = File.OpenRead(staged))
-        {
-            var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream)).ToLowerInvariant();
-            if (actual != expectedHash) return 3;
-        }
-        if (parentProcessId is int processId)
-        {
-            try
-            {
-                using var parent = Process.GetProcessById(processId);
-                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-                await parent.WaitForExitAsync(timeout.Token);
-            }
-            catch (ArgumentException)
-            {
-                // The original process completed before the updater began waiting.
-            }
-            catch (OperationCanceledException)
-            {
-                return 5;
-            }
-        }
-        if (!await SingleInstanceCoordinator.WaitForPrimaryExitAsync(TimeSpan.FromMinutes(2))) return 5;
-        var temporary = Path.Combine(Path.GetDirectoryName(target)!, ".ResourceManager-update.tmp");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(staged, temporary, true);
-            var deadline = DateTime.UtcNow.AddMinutes(2);
-            while (true)
-            {
-                try { File.Move(temporary, target, true); break; }
-                catch (IOException) when (DateTime.UtcNow < deadline) { await Task.Delay(250); }
-                catch (UnauthorizedAccessException) when (DateTime.UtcNow < deadline) { await Task.Delay(250); }
-            }
-            if (AutoStartManager.IsEnabled()) AutoStartManager.SetEnabled(true, target);
-            if (args[2] == "restart") Process.Start(new ProcessStartInfo(target) { WorkingDirectory = Path.GetDirectoryName(target)!, UseShellExecute = true });
-            return 0;
-        }
-        catch { return 4; }
-        finally { try { File.Delete(temporary); } catch { } }
     }
 }

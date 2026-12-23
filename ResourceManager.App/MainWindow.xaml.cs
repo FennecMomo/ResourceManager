@@ -2201,6 +2201,7 @@ public partial class MainWindow : Window
 
     internal void ShowWindow()
     {
+        if (exiting) return;
         CancelWindowClose();
         ShowInTaskbar = true;
         ShowActivated = true;
@@ -2234,6 +2235,26 @@ public partial class MainWindow : Window
     {
         if (exiting) return;
         exiting = true;
+        if (stagedUpdate is { } update)
+        {
+            ShellRoot.IsEnabled = false;
+            try { await ClientUpdate.StartWorkerAsync(update, AppVersion, restartAfterUpdate); }
+            catch (Exception ex)
+            {
+                ClientUpdate.Log("无法交接给更新器", ex);
+                if (restartAfterUpdate)
+                {
+                    ShellRoot.IsEnabled = true;
+                    exiting = false;
+                    restartAfterUpdate = false;
+                    stagedUpdate = null;
+                    SetSidebarUpdateState(UpdateIndicatorState.Failed);
+                    UpdateStatusText.Text = "无法启动安装程序，请重新检查更新。";
+                    ShowError("无法启动安装程序，当前版本继续运行", ex);
+                    return;
+                }
+            }
+        }
         badgeTimeout.Stop();
         StopChatImages();
         aiRequestWindow?.Close();
@@ -2298,20 +2319,6 @@ public partial class MainWindow : Window
             chatUnreadIcon?.Dispose();
             appIcon.Dispose();
             iconStream.Dispose();
-            if (stagedUpdate is not null && Environment.ProcessPath is not null)
-            {
-                Process.Start(new ProcessStartInfo(stagedUpdate.PackagePath)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(stagedUpdate.PackagePath)!,
-                    ArgumentList =
-                    {
-                        "--apply-update", Environment.ProcessPath, stagedUpdate.Sha256,
-                        restartAfterUpdate ? "restart" : "no-restart",
-                        Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    }
-                });
-            }
             if (restartForStorage && Environment.ProcessPath is not null)
             {
                 var restart = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = false, CreateNoWindow = true };
