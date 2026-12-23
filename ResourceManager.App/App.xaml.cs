@@ -52,7 +52,8 @@ public partial class App : System.Windows.Application
             return;
         }
         var arguments = e.Args.Where(argument => argument != WindowsDesktopContext.RelaunchArgument).ToArray();
-        if (arguments.Length == 2 && arguments[0] == "--storage-restart" && int.TryParse(arguments[1], out var parentId))
+        var storageRestart = arguments is ["--storage-restart", _] or ["--storage-restart", _, "--background"];
+        if (storageRestart && int.TryParse(arguments[1], out var parentId))
         {
             try
             {
@@ -106,7 +107,10 @@ public partial class App : System.Windows.Application
                 var existing = StorageBootstrap.Locations.ReadForStartup(ex => AppLog.Write("后台启动引导配置不可用", ex))
                     ?? new StorageConfiguration(NodeDefaults.LegacyDataDirectory);
                 if (existing.Pending is not null)
-                    throw new IOException("存在待处理迁移；请正常打开程序完成迁移或选择新建资料。");
+                {
+                    if (!storageRestart) throw new IOException("存在待处理迁移；请正常打开程序完成迁移或选择新建资料。");
+                    existing = await StorageBootstrap.CompleteBackgroundMigrationAsync(StorageBootstrap.Locations, existing);
+                }
                 existing = StorageBootstrap.Locations.PrepareForStartup(existing, StorageBootstrap.RecoveryRoot,
                     ex => AppLog.Write("后台启动原资料无法使用，已切换新资料目录", ex));
                 NodeDefaults.UseDataDirectory(existing.Directory);

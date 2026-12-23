@@ -46,6 +46,12 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated client update checks");
                     return;
                 }
+                if (args.Contains("--preferences-mcp-only"))
+                {
+                    await CheckPreferencesMcp(rootDir);
+                    Console.WriteLine($"PASS {checks} isolated preferences MCP checks");
+                    return;
+                }
                 one = await Host.Start(Path.Combine(rootDir, "one"), simulateUpgrade: libraryOnly);
                 two = await Host.Start(Path.Combine(rootDir, "two"));
                 var store = new NodeStore(); using var client = new WorkspaceClient(store, "0.6.1");

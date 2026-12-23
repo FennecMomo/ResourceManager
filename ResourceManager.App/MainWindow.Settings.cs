@@ -170,7 +170,9 @@ public partial class MainWindow
 
     private async void SaveSettings_Click(object sender, RoutedEventArgs e) => await SaveSettingsAsync();
 
-    private async Task<bool> SaveSettingsAsync()
+    private Task<bool> SaveSettingsAsync() => PersistSettingsAsync(false);
+
+    private async Task<bool> PersistSettingsAsync(bool fromAgent)
     {
         if (savingSettings || exiting) return false;
         var previousAutoStart = ReadAutoStart();
@@ -184,7 +186,8 @@ public partial class MainWindow
             if (NicknameBox.Text.Trim().Length is < 1 or > 80)
                 throw new ArgumentException("昵称须为 1 至 80 个字符。");
             var previousPort = store.GetSettings().ListenPort;
-            WriteAutoStart(AutoStartBox.IsChecked == true);
+            if (!fromAgent || previousAutoStart != (AutoStartBox.IsChecked == true))
+                WriteAutoStart(AutoStartBox.IsChecked == true);
             var previousAutoConnect = savedSettings?.AutoConnectServer;
             var autoConnect = AutoConnectServerBox.IsChecked == true;
             store.SaveSettings(NicknameBox.Text, pendingAvatar, port, CloseToTrayBox.IsChecked == true, autoUpdate: true, autoConnectServer: autoConnect);
@@ -210,7 +213,13 @@ public partial class MainWindow
             {
                 try { WriteAutoStart(previousAutoStart); } catch { }
             }
-            SettingsError(persisted ? "设置已保存，但连接服务未能应用；请检查端口后重试" : "保存设置失败", ex);
+            var message = persisted ? "设置已保存，但连接服务未能应用；请检查端口后重试" : "保存设置失败";
+            if (fromAgent)
+            {
+                if (!persisted) DiscardSettingsEdits();
+                throw new InvalidOperationException(message + "。" + ex.Message, ex);
+            }
+            SettingsError(message, ex);
             return false;
         }
         finally { savingSettings = false; UpdateSettingsSaveHint(); }
@@ -232,6 +241,6 @@ public partial class MainWindow
 
 internal sealed record SettingsEditorServices(Func<bool> ReadAutoStart, Action<bool> WriteAutoStart,
     Func<int, int, Task<bool>> ApplyNetwork, Func<string, SettingsLeaveChoice> ConfirmLeave,
-    Action<string, Exception> ShowError);
+    Action<string, Exception> ShowError, StorageLocation? Locations = null, Action? RestartStorage = null);
 
 internal enum SettingsLeaveChoice { KeepEditing, Save, Discard }

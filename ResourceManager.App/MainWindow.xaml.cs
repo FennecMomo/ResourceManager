@@ -944,12 +944,13 @@ public partial class MainWindow : Window
         await RefreshGatewayAsync(row.Gateway);
     }
 
-    private async Task RefreshGatewayAsync(GatewayInfo gateway)
+    private async Task RefreshGatewayAsync(GatewayInfo gateway, bool fromAgent = false)
     {
         gatewayRefreshCancellation?.Cancel();
         gatewayRefreshCancellation?.Dispose();
         var refreshCancellation = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
         gatewayRefreshCancellation = refreshCancellation;
+        gatewayRefreshId = gateway.Id;
         GatewayRefreshButton.Content = "取消扫描";
         GatewayRefreshButton.IsEnabled = true;
         GatewayAddButton.IsEnabled = false;
@@ -973,13 +974,18 @@ public partial class MainWindow : Window
             SetStatus("路由器入口扫描已取消。");
             GatewayProgressText.Text = "扫描已取消";
         }
-        catch (Exception ex) { ShowError("刷新路由器入口失败", ex); }
+        catch (Exception ex)
+        {
+            if (!fromAgent) ShowError("刷新路由器入口失败", ex);
+            else { GatewayProgressText.Text = "入口刷新失败。" + ex.Message; SetStatus(GatewayProgressText.Text); }
+        }
         finally
         {
             refreshCancellation.Dispose();
             if (ReferenceEquals(gatewayRefreshCancellation, refreshCancellation))
             {
                 gatewayRefreshCancellation = null;
+                gatewayRefreshId = null;
                 GatewayRefreshButton.Content = "刷新";
                 GatewayAddButton.IsEnabled = true;
                 GatewaySaveButton.IsEnabled = true;
@@ -1008,10 +1014,15 @@ public partial class MainWindow : Window
     private void RemoveGateway_Click(object sender, RoutedEventArgs e)
     {
         if (GatewayList.SelectedItem is not GatewayRow row) return;
-        var affected = store.GetPeerEndpoints(gatewayId: row.Gateway.Id)
+        RemoveGatewayEntry(row.Gateway.Id);
+    }
+
+    private void RemoveGatewayEntry(string gatewayId)
+    {
+        var affected = store.GetPeerEndpoints(gatewayId: gatewayId)
             .Select(item => item.DeviceId).Distinct(StringComparer.Ordinal).ToArray();
-        store.RemoveGateway(row.Gateway.Id);
-        LoadGatewayEditor(null);
+        store.RemoveGateway(gatewayId);
+        if (savedGatewayId == gatewayId) LoadGatewayEditor(null);
         foreach (var deviceId in affected)
         {
             peerStatus[deviceId] = "离线";
@@ -1493,20 +1504,25 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            using var stream = File.OpenRead(dialog.FileName);
-            var source = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            var scale = Math.Min(1.0, 128.0 / Math.Max(source.PixelWidth, source.PixelHeight));
-            var resized = new TransformedBitmap(source, new ScaleTransform(scale, scale));
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(resized));
-            using var output = new MemoryStream();
-            encoder.Save(output);
-            pendingAvatar = output.ToArray();
-            if (pendingAvatar.Length > 512 * 1024) throw new InvalidDataException("头像压缩后仍超过 512 KB，请换一张图片。");
+            pendingAvatar = ReadAvatarFile(dialog.FileName);
             AvatarPreview.Source = AvatarImage(pendingAvatar);
             UpdateSettingsSaveHint();
         }
         catch (Exception ex) { ShowError("读取头像失败", ex); }
+    }
+
+    private static byte[] ReadAvatarFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var source = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var scale = Math.Min(1.0, 128.0 / Math.Max(source.PixelWidth, source.PixelHeight));
+        var resized = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(resized));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        if (output.Length > 512 * 1024) throw new InvalidDataException("头像压缩后仍超过 512 KB，请换一张图片。");
+        return output.ToArray();
     }
 
     private void ClearAvatar_Click(object sender, RoutedEventArgs e) { pendingAvatar = null; AvatarPreview.Source = null; UpdateSettingsSaveHint(); }
@@ -2379,6 +2395,7 @@ public partial class MainWindow : Window
 #endif
                 restart.ArgumentList.Add("--storage-restart");
                 restart.ArgumentList.Add(Environment.ProcessId.ToString());
+                if (backgroundStorageRestart) restart.ArgumentList.Add("--background");
                 Process.Start(restart);
             }
             Close();

@@ -109,6 +109,20 @@ internal static class StorageBootstrap
     public static readonly StorageLocation Locations = new(StorageLocation.DefaultConfigurationPath);
     public static string RecoveryRoot => NodeDefaults.LegacyDataDirectory + ".recovery";
 
+    internal static async Task<StorageConfiguration> CompleteBackgroundMigrationAsync(StorageLocation locations, StorageConfiguration original)
+    {
+        try { return await locations.CompleteMigrationAsync(original); }
+        catch (Exception ex)
+        {
+            // Keep a usable source profile. Never silently switch to empty data after a failed move.
+            var restored = original with { Pending = null };
+            StorageLocation.ValidateCurrent(restored);
+            locations.Save(restored);
+            AppLog.Write("后台迁移失败，保留原存储位置", ex);
+            return restored;
+        }
+    }
+
     public static async Task<bool> PrepareAsync()
     {
         while (true)

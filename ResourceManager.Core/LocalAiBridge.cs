@@ -6,7 +6,10 @@ using System.Text.Json;
 namespace ResourceManager.Core;
 
 public sealed record AiBridgeRequest(int Protocol, string Command, int ProcessId, JsonElement Arguments);
-public sealed record AiBridgeResponse(bool Success, string? Error = null, object? Data = null);
+public sealed record AiBridgeResponse(bool Success, string? Error = null, object? Data = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public Action? AfterResponse { get; init; }
+}
 
 /// <summary>Current-user-only endpoint for the separately launched MCP stdio process.</summary>
 public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
@@ -31,6 +34,9 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "list_server_directory", "discover_servers", "add_server", "edit_server",
         "connect_server", "remove_server", "diagnose_server", "list_notices",
         "acknowledge_notice", "snooze_notice",
+        "get_settings", "update_settings", "get_storage", "migrate_storage",
+        "list_gateways", "save_gateway", "remove_gateway", "refresh_gateway",
+        "cancel_gateway_refresh", "get_router", "remove_router_mapping",
         "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",
         "list_publications", "publish", "get_publication_operation", "list_conversations", "list_messages", "send_message", "send_resource_card",
         "list_servers", "list_server_resources", "list_downloads", "download_resource", "pause_download", "resume_download",
@@ -100,8 +106,16 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
                 {
                     response = new(false, "handler_failed");
                 }
-                await writer.WriteLineAsync(JsonSerializer.Serialize(response, Json).AsMemory(), deadline.Token).ConfigureAwait(false);
-                await writer.FlushAsync(deadline.Token).ConfigureAwait(false);
+                try
+                {
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(response, Json).AsMemory(), deadline.Token).ConfigureAwait(false);
+                    await writer.FlushAsync(deadline.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Once the client has accepted a restart it must not be stranded with a pending migration.
+                    response.AfterResponse?.Invoke();
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (OperationCanceledException) { }

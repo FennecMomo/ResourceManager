@@ -29,7 +29,7 @@ public partial class MainWindow
             var status = HandleLocalControl(new LocalControlRequest(1, "status", Environment.ProcessId));
             return new(status.Success, status.Error, status.Data);
         }
-        if (exiting) return new(false, "client_exiting");
+        if (exiting || agentExitPending) return new(false, "client_exiting");
         try
         {
             var args = request.Arguments;
@@ -48,6 +48,18 @@ public partial class MainWindow
                 case "acknowledge_notice":
                 case "snooze_notice":
                     return await ConnectionsActionAsync(request.Command, args, token);
+                case "get_settings":
+                case "update_settings":
+                case "get_storage":
+                case "migrate_storage":
+                case "list_gateways":
+                case "save_gateway":
+                case "remove_gateway":
+                case "refresh_gateway":
+                case "cancel_gateway_refresh":
+                case "get_router":
+                case "remove_router_mapping":
+                    return await PreferencesActionAsync(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {
