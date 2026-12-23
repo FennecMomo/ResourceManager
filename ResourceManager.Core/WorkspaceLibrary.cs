@@ -80,10 +80,14 @@ public sealed partial class WorkspaceClient
         if (!StoredPaths.Valid(version.FileName) || version.FileName.Contains('/') ||
             !folder && (tree.Count != 1 || tree[0].RelativePath != "" || tree[0].IsDirectory) ||
             tree.Sum(e => e.Size) != version.Bytes) throw new InvalidDataException("资源清单无效。");
-        var root = Path.Combine(destination, "v" + version.Number + "-" + Guid.NewGuid().ToString("N"));
+        // Stage on the destination volume. Only expose the verified file or folder, never a version wrapper.
+        destination = Path.GetFullPath(destination);
+        var root = Path.Combine(destination, ".rm-library-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        var committed = false;
         try
         {
+            if (OperatingSystem.IsWindows()) File.SetAttributes(root, File.GetAttributes(root) | FileAttributes.Hidden);
             var target = StoredPaths.Resolve(root, version.FileName);
             if (folder) Directory.CreateDirectory(target);
             foreach (var entry in tree)
@@ -103,12 +107,15 @@ public sealed partial class WorkspaceClient
                 if (output.Length != entry.Size || !digest.Equals(meta.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("文件校验失败。");
             }
-            return target;
+            ct.ThrowIfCancellationRequested();
+            var saved = store.CommitLibraryDownload(target, destination, version.Kind);
+            committed = true;
+            return saved;
         }
-        catch
+        finally
         {
-            Directory.Delete(root, true);
-            throw;
+            // After the move the staging directory must be empty. Never descend into the final path.
+            Directory.Delete(root, recursive: !committed);
         }
     }
 }

@@ -46,19 +46,46 @@ public sealed partial class NodeStore
         {
             // Persist the reservation before any network request starts. All download
             // managers sharing this store must include queued/paused jobs and sidecars.
-            var reserved = GetDownloads().SelectMany(j => new[] { j.TargetPath, j.TargetPath + ".rm-part", j.TargetPath + ".rm-etag" })
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            bool Occupied(string path) => new[] { path, path + ".rm-part", path + ".rm-etag" }
-                .Any(p => reserved.Contains(p) || File.Exists(p) || Directory.Exists(p));
-            var target = Path.Combine(destinationDirectory, targetName);
-            var stem = resource.Kind == ResourceKind.File ? Path.GetFileNameWithoutExtension(targetName) : targetName;
-            var extension = resource.Kind == ResourceKind.File ? Path.GetExtension(targetName) : "";
-            for (var index = 2; Occupied(target); index++)
-                target = Path.Combine(destinationDirectory, $"{stem} ({index}){extension}");
+            var target = FreeDownloadPaths(destinationDirectory, targetName, resource.Kind).First();
             var job = new DownloadJob(Guid.NewGuid().ToString("N"), peer.DeviceId, resource.Id, name,
                 resource.Kind, target, "等待下载", 0, resource.Size, null);
             SaveDownload(job);
             return job;
+        }
+    }
+
+    // Called under gate so library downloads also respect paused and queued ordinary transfers.
+    private IEnumerable<string> FreeDownloadPaths(string directory, string name, ResourceKind kind)
+    {
+        var reserved = GetDownloads().SelectMany(j => new[] { j.TargetPath, j.TargetPath + ".rm-part", j.TargetPath + ".rm-etag" })
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var stem = kind == ResourceKind.File ? Path.GetFileNameWithoutExtension(name) : name;
+        var extension = kind == ResourceKind.File ? Path.GetExtension(name) : "";
+        for (var index = 1; ; index++)
+        {
+            var leaf = index == 1 ? name : $"{stem} ({index}){extension}";
+            if (leaf.Length > 255) throw new PathTooLongException("同名资源的文件名过长，请选择其他保存位置。");
+            var path = Path.Combine(directory, leaf);
+            if (!new[] { path, path + ".rm-part", path + ".rm-etag" }
+                .Any(p => reserved.Contains(p) || File.Exists(p) || Directory.Exists(p))) yield return path;
+        }
+    }
+
+    internal string CommitLibraryDownload(string verified, string directory, ResourceKind kind)
+    {
+        lock (gate)
+        {
+            foreach (var path in FreeDownloadPaths(directory, Path.GetFileName(verified), kind))
+            {
+                try
+                {
+                    if (kind == ResourceKind.Folder) Directory.Move(verified, path);
+                    else File.Move(verified, path, overwrite: false);
+                    return path;
+                }
+                catch (IOException) when (File.Exists(path) || Directory.Exists(path)) { /* another writer won */ }
+            }
+            throw new IOException("无法为资源选择空闲的保存位置。");
         }
     }
 }

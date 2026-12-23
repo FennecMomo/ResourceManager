@@ -69,6 +69,59 @@ internal static partial class Program
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
                 var first = await client.PublishLibraryAsync(row.Binding, () => row.Session, null, "示例", "代码模块", "初版", sharedPath, null, default);
+                if (args.Contains("--library-download-only"))
+                {
+                    var downloads = Directory.CreateDirectory(Path.Combine(rootDir, "指定目录")).FullName;
+                    Task<string> Fetch(LibraryVersion version, CancellationToken token = default) =>
+                        other.FetchLibraryAsync(otherBinding, () => session, version, downloads, token);
+                    var revision = first.Versions[0];
+                    var file = await Fetch(revision);
+                    Require(file == Path.Combine(downloads, "server-example.txt") && File.ReadAllText(file) == "Shared through server" &&
+                        Directory.GetFileSystemEntries(downloads).SequenceEqual([file]), "verified file saved directly, no version wrapper");
+                    File.WriteAllText(file, "user edit");
+                    var pair = await Task.WhenAll(Fetch(revision), Fetch(revision));
+                    Require(pair.Order().Select(Path.GetFileName).SequenceEqual(["server-example (2).txt", "server-example (3).txt"]) &&
+                        pair.All(p => File.ReadAllText(p) == "Shared through server") && File.ReadAllText(file) == "user edit",
+                        "parallel downloads preserve user edits and extensions");
+                    var sourceFolder = Path.Combine(rootDir, "演示.v2");
+                    Directory.CreateDirectory(Path.Combine(sourceFolder, "empty"));
+                    File.WriteAllText(Path.Combine(sourceFolder, "part.cs"), "class Part {}");
+                    var snapshot = await client.PublishLibraryAsync(row.Binding, () => row.Session, first, "示例", "代码模块", "文件夹", sourceFolder, null, default);
+                    var localFolder = await Fetch(snapshot.Versions[0]);
+                    var localCopy = await Fetch(snapshot.Versions[0]);
+                    Require(localFolder == Path.Combine(downloads, "演示.v2") && localCopy == localFolder + " (2)" &&
+                        Directory.Exists(Path.Combine(localCopy, "empty")) && File.ReadAllText(Path.Combine(localCopy, "part.cs")) == "class Part {}",
+                        "folders retain name, extensions and empty subdirectories without merging");
+                    var baseline = Directory.GetFileSystemEntries(downloads).Order().ToArray();
+                    try { await Fetch(snapshot.Versions[0] with { FileName = "../outside" }); throw new Exception("invalid name accepted"); }
+                    catch (InvalidDataException) { Require(!File.Exists(Path.Combine(rootDir, "outside")), "path validation applied before staging"); }
+                    using var cancelled = new CancellationTokenSource();
+                    cancelled.Cancel();
+                    try { await Fetch(revision, cancelled.Token); throw new Exception("cancellation ignored"); }
+                    catch (OperationCanceledException) { Require(true, "cancellation observed"); }
+                    var calls = 0;
+                    try
+                    {
+                        await other.FetchLibraryAsync(otherBinding, () => ++calls == 1 ? session : null, revision, downloads, default);
+                        throw new Exception("lost session ignored");
+                    }
+                    catch (IOException) { Require(calls > 1, "lost session after manifest"); }
+                    Require(baseline.Length == 5 && Directory.GetFileSystemEntries(downloads).Order().SequenceEqual(baseline),
+                        "no staging files or directories left on success, failure or cancellation");
+                    using var reservedSource = new WorkspaceResourceClient(otherStore, other, otherBinding, () => session, revision.Author);
+                    var pending = new DownloadManager(otherStore, reservedSource).CreateJob(new(revision.Author, "", 0, "", null, null),
+                        new(revision.Storage, revision.FileName, ResourceKind.File, PublishMode.Reference, revision.Bytes, revision.Created, true), downloads);
+                    Require(Path.GetFileName(pending.TargetPath) == "server-example (4).txt" &&
+                        Path.GetFileName(await Fetch(revision)) == "server-example (5).txt" && !File.Exists(pending.TargetPath),
+                        "library respects an ordinary download reservation");
+                    var viaAi = await window.HandleAiBridgeAsync(new(1, "library_fetch", Environment.ProcessId,
+                        System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, itemId = first.Id, version = 1 })), default);
+                    var aiPath = System.Text.Json.JsonSerializer.SerializeToElement(viaAi.Data).GetProperty("path").GetString();
+                    Require(viaAi.Success && aiPath == Path.Combine(store.DataDirectory, "library-downloads", revision.FileName) &&
+                        File.ReadAllText(aiPath) == "Shared through server", "MCP returns the actual unwrapped path");
+                    Console.WriteLine($"PASS {checks} isolated download checks");
+                    return;
+                }
                 var editor = otherStore.GetSettings().Profile.DeviceId;
                 async Task ExpectDenied(Func<Task> operation, System.Net.HttpStatusCode code, string label)
                 {
