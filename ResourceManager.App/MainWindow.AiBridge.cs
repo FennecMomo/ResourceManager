@@ -74,6 +74,13 @@ public partial class MainWindow
                 case "start_feedback_github_login":
                 case "logout_feedback_github":
                     return await FeedbackActionAsync(request.Command, args, token);
+                case "get_ai_settings":
+                case "set_ai_cli":
+                case "save_ai_scope":
+                case "remove_ai_scope":
+                case "approve_incoming_ai_request":
+                case "cancel_incoming_ai_request":
+                    return await DelegationActionAsync(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {
@@ -81,7 +88,8 @@ public partial class MainWindow
                         {
                             id = row.Peer.DeviceId, name = row.Peer.Nickname, row.Note, row.Status,
                             row.Source, address = row.Peer.Ip, port = row.Peer.Port,
-                            catalogLoaded = peerCatalogs.ContainsKey(row.Peer.DeviceId)
+                            catalogLoaded = peerCatalogs.ContainsKey(row.Peer.DeviceId),
+                            capabilities = store.GetPeerCapabilities(row.Peer.DeviceId)
                         }).ToArray(),
                         refreshRunning = aiDeviceRefresh is { IsCompleted: false }
                     });
@@ -105,6 +113,7 @@ public partial class MainWindow
                     return new(true, Data: new
                     {
                         deviceId = peerId, peer.Status, catalogLoaded = true,
+                        groups = peerResourceGroups.GetValueOrDefault(peerId) ?? [],
                         total = resources.Count(resource => Matches(resource, query, kind, null, null)),
                         resources = resources.Where(resource => Matches(resource, query, kind, null, null))
                             .Skip(Offset(args)).Take(limit).Select(ResourceInfo).ToArray()

@@ -41,6 +41,8 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "save_feedback_draft", "submit_feedback", "list_feedback", "get_feedback",
         "refresh_feedback", "close_feedback", "delete_feedback_history", "start_feedback_github_login",
         "logout_feedback_github",
+        "get_ai_settings", "set_ai_cli", "save_ai_scope", "remove_ai_scope",
+        "approve_incoming_ai_request", "cancel_incoming_ai_request",
         "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",
         "list_publications", "publish", "get_publication_operation", "list_conversations", "list_messages", "send_message", "send_resource_card",
         "list_servers", "list_server_resources", "list_downloads", "download_resource", "pause_download", "resume_download",

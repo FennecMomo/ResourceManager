@@ -104,7 +104,7 @@ public partial class MainWindow : Window
     public MainWindow(bool startedWithWindows = false) : this(startedWithWindows, null, true) { }
 
     internal MainWindow(bool startedWithWindows, SettingsEditorServices? services, bool desktopIntegration, Func<Task>? chatPump = null,
-        ChatNotificationServices? notifications = null)
+        ChatNotificationServices? notifications = null, IAiFileFinder? aiFinder = null)
     {
         settingsServices = services;
         chatPumpOverride = chatPump;
@@ -128,7 +128,7 @@ public partial class MainWindow : Window
         client = new PeerClient(store, supportsReminders: true, supportsChat: true);
         reminders = new ReminderService(store, client);
         chat = new ChatService(store, client);
-        aiRequests = new AiRequestService(store, chat, new CodexFileFinder());
+        aiRequests = new AiRequestService(store, chat, aiFinder ?? new CodexFileFinder());
         node = new PeerNode(store, discovery, mappingManager, reminders, chat, aiRequests);
         aiRequests.Changed += () => Dispatcher.BeginInvoke(OnAiRequestsChanged);
         gatewayDiscovery = new GatewayDiscoveryService(store, client);
@@ -1114,6 +1114,7 @@ public partial class MainWindow : Window
         store.RemovePeer(peerId, deleteChatHistory);
         peerStatus.Remove(peerId);
         peerCatalogs.Remove(peerId);
+        peerResourceGroups.Remove(peerId);
         if (deleteChatHistory) ClearChatImageCache(peerId);
         RefreshPeersView(); RefreshFavoritesView(); RefreshChatConversations(); RefreshChatTimeline();
     }

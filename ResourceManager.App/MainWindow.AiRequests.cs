@@ -24,6 +24,6 @@ public partial class MainWindow
         AiRequestsButton.Content = pending.Length == 0 ? "AI 请求" : $"AI 请求 ({pending.Length})";
         aiRequestWindow?.Refresh();
         // Display authorization without activating or stealing focus from another application.
-        if (pending.Any(s => notifiedAiRequests.Add(s.Id))) ShowAiRequests(false);
+        if (chatDesktopIntegration && pending.Any(s => notifiedAiRequests.Add(s.Id))) ShowAiRequests(false);
     }
 }

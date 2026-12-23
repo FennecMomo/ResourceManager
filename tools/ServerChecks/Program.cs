@@ -64,7 +64,8 @@ internal static partial class Program
                     _ => throw new InvalidOperationException("unexpected registry write"),
                     (_, _) => Task.FromResult(true), _ => SettingsLeaveChoice.KeepEditing,
                     (message, error) => throw new Exception(message, error));
-                window = new MainWindow(false, services, desktopIntegration: false);
+                window = new MainWindow(false, services, desktopIntegration: false,
+                    aiFinder: args.Contains("--delegation-mcp-only") ? new StubFinder() : null);
                 T Control<T>(string name) => (T)window.FindName(name);
                 Task CallAsync(string name, params object[] args) => (Task)typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, args)!;
                 typeof(MainWindow).GetMethod("StartServers", Private)!.Invoke(window, null);
@@ -107,6 +108,12 @@ internal static partial class Program
                 {
                     await CheckFeedbackMcp(window, row, store, sharedPath);
                     Console.WriteLine($"PASS {checks} isolated feedback-mcp checks");
+                    return;
+                }
+                if (args.Contains("--delegation-mcp-only"))
+                {
+                    await CheckDelegationMcp(window, row, store, sharedPath);
+                    Console.WriteLine($"PASS {checks} isolated delegation-mcp checks");
                     return;
                 }
                 if (args.Contains("--library-trash-only"))

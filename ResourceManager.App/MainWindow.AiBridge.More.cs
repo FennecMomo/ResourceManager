@@ -23,7 +23,7 @@ public partial class MainWindow
         switch (request.Command)
         {
             case "list_ai_requests":
-                return new(true, Data: new { requests = aiRequests.ListLocal().Select(AiRequestService.View).ToArray() });
+                return new(true, Data: new { requests = aiRequests.ListLocal().Select(LocalAiRequestInfo).ToArray() });
             case "request_ai_search":
             case "get_ai_request":
             case "continue_ai_request":
