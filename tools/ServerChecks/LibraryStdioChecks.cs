@@ -38,6 +38,13 @@ internal static partial class Program
                 s.GetProperty("address").GetString() == row.Address && new Uri(row.Address).IsLoopback),
             "MCP process bound exclusively to isolated desktop and loopback server");
         var cover = Path.ChangeExtension(source, ".png");
+        var directory = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(source)!, "portable-skill")).FullName;
+        File.WriteAllText(Path.Combine(directory, "SKILL.md"), "# Portable");
+        await Call("library_publish", new { serverId, name = "独立示例", category = "Skill", path = directory });
+        var filtered = await Call("library_search", new { serverId, category = "代码模块" });
+        Require(filtered.GetProperty("total").GetInt32() == 0 &&
+            (await Call("library_search", new { serverId, category = "Skill" })).GetProperty("total").GetInt32() == 1,
+            "packaged MCP exposes the exact category filter and accepts native Skill folders");
         File.WriteAllBytes(cover, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
         var publish = await Call("library_publish", new { serverId, name = "示例模块", category = "代码模块", path = source,
             tags = new[] { "代码", "SDK" }, coverPath = cover });

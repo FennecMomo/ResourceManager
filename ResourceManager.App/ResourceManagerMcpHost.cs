@@ -43,9 +43,9 @@ public static partial class ResourceManagerMcpTools
         (await Client().CallAsync(command, arguments)).GetRawText();
 
     [McpServerTool(Name = "resource_manager_library_search", ReadOnly = true),
-     Description("搜索服务器资源库。serverId 来自 list_servers。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
-    public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0, string tag = "", string folder = "") =>
-        LibraryCall("library_search", new { serverId, query, offset, tag, folder });
+     Description("搜索服务器资源库。serverId 来自 list_servers。category 精确筛选分类，查 SkillsHub 用 Skill。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
+    public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0, string tag = "", string folder = "", string category = "") =>
+        LibraryCall("library_search", new { serverId, query, offset, tag, folder, category });
 
     [McpServerTool(Name = "resource_manager_library_fetch", Destructive = false),
      Description("将指定版本加入下载页，校验完成后返回 jobId 和实际本机路径。version 为 0 时取最新。targetDirectory 可指定已有绝对目录。同名自动编号，不覆盖、执行或导入文件。")]

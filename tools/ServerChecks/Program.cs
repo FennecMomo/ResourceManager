@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--skills-hub-only"))
+                {
+                    await CheckSkillsHub(window, row, rootDir, sharedPath);
+                    Console.WriteLine($"PASS {checks} isolated SkillsHub checks");
+                    return;
+                }
                 if (args.Contains("--skill-storage-only"))
                 {
                     await CheckSkillStorage(rootDir, store, client, row, other, otherBinding, session);
@@ -225,6 +231,10 @@ internal static partial class Program
                     var unsupported = await window.HandleAiBridgeAsync(new(1, "library_search", Environment.ProcessId,
                         System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, tag = "Unity" })), default);
                     Require(!unsupported.Success, "legacy server never silently broadens AI filters");
+                    var legacySkill = await window.HandleAiBridgeAsync(new(1, "library_search", Environment.ProcessId,
+                        System.Text.Json.JsonSerializer.SerializeToElement(new { serverId = row.Binding.Id, category = "Skill" })), default);
+                    Require(!legacySkill.Success && !Control<ComboBox>("LibraryFilter").Items.Contains("Skill"),
+                        "older servers cannot silently accept an unsupported Skill category");
                     var originalSession = row.Session;
                     one.LegacyLibrary = false;
                     await client.EditLibraryAsync(row.Binding, row.Session!, first.Id, edit with { Revision = changedItem.Revision, Cover = null }, default);
@@ -566,7 +576,7 @@ internal static partial class Program
                     await context.Response.WriteAsJsonAsync(info with
                     {
                         Version = old ? "0.7.2" : "0.8.1",
-                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature).ToArray() : info.Features
+                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature && f != LibrarySkill.Feature).ToArray() : info.Features
                     });
                 });
             }

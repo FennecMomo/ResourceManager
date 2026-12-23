@@ -82,8 +82,9 @@ public sealed class LibraryIndex
         scope != "" && paths.TryGetValue(scope, out var path) &&
         PathOf(folderId).StartsWith(path + "/", StringComparison.Ordinal);
 
-    public bool Matches(LibraryItem item, string? scope, string query, string? tag)
+    public bool Matches(LibraryItem item, string? scope, string query, string? tag, string? category = null)
     {
+        if (!string.IsNullOrEmpty(category) && !item.Category.Equals(category, StringComparison.OrdinalIgnoreCase)) return false;
         if (!string.IsNullOrWhiteSpace(tag) && !(item.Tags ?? []).Contains(tag.Trim().TrimStart('#', '＃'), StringComparer.OrdinalIgnoreCase))
             return false;
         var links = References(item.Id);

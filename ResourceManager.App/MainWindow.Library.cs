@@ -84,12 +84,13 @@ public partial class MainWindow
             if (start is < 0 or > int.MaxValue) return new(false, "invalid_offset");
             var offset = (int)start;
             var tag = Optional(args, "tag", 34);
+            var category = ReadLibraryCategory(row, Optional(args, "category", 16));
             var folder = Optional(args, "folder", 800);
             if (!row.SupportsLibraryFolders && (!string.IsNullOrEmpty(tag) || !string.IsNullOrEmpty(folder)))
                 return new(false, "library_folders_require_server_0.8.0");
             var index = new LibraryIndex(await ReadLibraryCatalog(row, token));
             var scope = index.ResolveScope(folder);
-            var matches = index.Catalog.Items.Where(i => index.Matches(i, scope, query, tag)).ToArray();
+            var matches = index.Catalog.Items.Where(i => index.Matches(i, scope, query, tag, category)).ToArray();
             var page = matches.Skip(offset).Take(20).ToArray();
             return new(true, Data: new
             {
@@ -123,14 +124,7 @@ public partial class MainWindow
     private void OpenLibrary()
     {
         if (libraryBusy || libraryEditing || libraryNaming) return;
-        if (LibraryFilter.ItemsSource == null)
-        {
-            LibraryFilter.ItemsSource = new[] { "全部分类" }.Concat(LibraryItem.Categories);
-            LibraryFilter.SelectedIndex = 0;
-        }
         if (Servers.Count == 0) DisplayLibrary();
-        LibraryCategory.ItemsSource = LibraryItem.Categories;
-        if (LibraryCategory.SelectedIndex < 0) LibraryCategory.SelectedIndex = 0;
         if (libraryUpdateTarget is { } target)
         {
             if (LibraryServer.SelectedItem != target.Server) LibraryServer.SelectedItem = target.Server;
@@ -232,9 +226,9 @@ public partial class MainWindow
     {
         var scope = choosingReference ? "" : libraryScope;
         var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
-        var list = cards.Where(c => libraryIndex.Matches(c.Item, scope, LibraryQuery.Text, tag) &&
-            (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope)) &&
-            (LibraryFilter.SelectedIndex <= 0 || c.Item.Category == LibraryFilter.SelectedItem as string)).ToArray();
+        var category = LibraryFilter.SelectedIndex > 0 ? LibraryFilter.SelectedItem as string : null;
+        var list = cards.Where(c => libraryIndex.Matches(c.Item, scope, LibraryQuery.Text, tag, category) &&
+            (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope))).ToArray();
         foreach (var card in list)
             card.ReferenceBadge = !string.IsNullOrEmpty(scope) && card.Item.FolderId == "" ? Visibility.Visible : Visibility.Collapsed;
         UpdateLibraryScopeBar();
@@ -292,7 +286,9 @@ public partial class MainWindow
         LibraryName.Text = item?.Name ?? "";
         LibraryIntro.Text = item?.Description ?? "";
         FillLibraryLocationEditor(row, item);
-        LibraryCategory.SelectedItem = item?.Category ?? LibraryItem.Categories[0];
+        LibraryCategory.ItemsSource = AvailableLibraryCategories(row);
+        LibraryCategory.SelectedItem = item?.Category ?? (LibraryFilter.SelectedItem is LibrarySkill.Category && row.SupportsLibrarySkills
+            ? LibrarySkill.Category : LibraryItem.Categories[0]);
         LibraryNote.Clear();
         pendingCover = null;
         pendingSource = null;
@@ -322,6 +318,7 @@ public partial class MainWindow
 
     private void LibraryCategoryChanged(object sender, RoutedEventArgs e)
     {
+        if (libraryEditing) UpdateSource();
         if (LibraryCategory.SelectedItem is string category && (pendingCover is { Length: 0 } ||
             pendingCover == null && editingItem?.HasCover != true)) LibraryEditPicture.Source = LibraryArtwork.Default(category);
     }
@@ -348,7 +345,9 @@ public partial class MainWindow
 
     private void UpdateSource()
     {
-        LibrarySource.Text = pendingSource ?? (editingItem == null ? "选择要发布的文件或文件夹" :
+        var prompt = LibraryCategory.SelectedItem is LibrarySkill.Category
+            ? "选择独立 Skill 文件夹（含 SKILL.md）或单文件 SKILL.md" : "选择要发布的文件或文件夹";
+        LibrarySource.Text = pendingSource ?? (editingItem == null ? prompt :
             $"当前 v{editingItem.Versions.Length} · {editingItem.Versions[0].FileName}\n不选新文件将保留当前版本。");
         LibraryClearSource.Visibility = pendingSource == null ? Visibility.Collapsed : Visibility.Visible;
         LibraryVersionFields.Visibility = pendingSource != null || editingItem == null ? Visibility.Visible : Visibility.Collapsed;
@@ -372,14 +371,15 @@ public partial class MainWindow
             var picker = new Microsoft.Win32.OpenFileDialog();
             if (picker.ShowDialog(this) != true) return;
             pendingSource = picker.FileName;
-            if (LibraryCoverButtons.IsEnabled && pendingCover == null && editingItem?.HasCover != true &&
+            if (LibraryCategory.SelectedItem is not LibrarySkill.Category && LibraryCoverButtons.IsEnabled && pendingCover == null && editingItem?.HasCover != true &&
                 Path.GetExtension(pendingSource).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".bmp")
             {
                 if (editingItem == null) LibraryCategory.SelectedItem = "图像";
                 SetCover(pendingSource);
             }
         }
-        if (string.IsNullOrWhiteSpace(LibraryName.Text)) LibraryName.Text = Path.GetFileNameWithoutExtension(pendingSource);
+        if (string.IsNullOrWhiteSpace(LibraryName.Text))
+            LibraryName.Text = Directory.Exists(pendingSource) ? Path.GetFileName(pendingSource) : Path.GetFileNameWithoutExtension(pendingSource);
         UpdateSource();
     }
 
@@ -391,6 +391,8 @@ public partial class MainWindow
         RunLibrary(async row =>
         {
             var category = (string)LibraryCategory.SelectedItem;
+            if (category == LibrarySkill.Category && !row.SupportsLibrarySkills)
+                throw new IOException("Skill 分类需要服务端 0.9.2 或更高版本。");
             var organized = row.SupportsLibraryFolders && LibraryOrganizationFields.Visibility == Visibility.Visible;
             var tags = organized ? LibraryCatalog.NormalizeTags([LibraryTags.Text]) : null;
             var folder = organized ? (LibraryTargetFolder.SelectedItem as LibraryFolderChoice)?.Id
@@ -417,7 +419,7 @@ public partial class MainWindow
             libraryIndex = new(libraryIndex.Catalog with { Items = cards.Select(c => c.Item).ToArray() });
             EndEditing();
             if (!libraryIndex.Matches(saved, libraryScope, "", null)) libraryScope = saved.FolderId;
-            RefreshLibraryNavigation(row, clearFilters: true);
+            RefreshLibraryNavigation(row, clearFilters: true, keepSkillsHub: InSkillsHub && saved.Category == LibrarySkill.Category);
             ShowLibrary(saved.Id);
             if (saved.HasCover && !card.PictureLoaded) LoadPictures(row);
             LibraryList.ScrollIntoView(card);

@@ -10,6 +10,24 @@ using ResourceManager.Core;
 
 internal static partial class Program
 {
+    private static void RenderLibrary(MainWindow window, string name, int width = 1260, int height = 820)
+    {
+        var root = (FrameworkElement)window.Content;
+        root.Measure(new Size(width, height));
+        root.Arrange(new Rect(0, 0, width, height));
+        root.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        var background = new DrawingVisual();
+        using (var drawing = background.RenderOpen())
+            drawing.DrawRectangle(new SolidColorBrush(Color.FromRgb(246, 248, 251)), null, new Rect(0, 0, width, height));
+        bitmap.Render(background);
+        bitmap.Render(root);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = File.Create(Path.Combine(Output, $"library-{name}.png"));
+        encoder.Save(output);
+    }
+
     private static async Task CheckLibraryFolders(MainWindow window, MainWindow.ServerTabRow row,
         WorkspaceClient client, WorkspaceClient other, ServerBinding binding, WorkspaceSession session, string id, string file)
     {
@@ -19,23 +37,6 @@ internal static partial class Program
         {
             await Until(() => Control<TabItem>("LibraryTab").IsEnabled);
             ((FrameworkElement)window.Content).UpdateLayout();
-        }
-        void Layout(string name, int width = 1260, int height = 820)
-        {
-            var root = (FrameworkElement)window.Content;
-            root.Measure(new Size(width, height));
-            root.Arrange(new Rect(0, 0, width, height));
-            root.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-            var background = new DrawingVisual();
-            using (var drawing = background.RenderOpen())
-                drawing.DrawRectangle(new SolidColorBrush(Color.FromRgb(246, 248, 251)), null, new Rect(0, 0, width, height));
-            bitmap.Render(background);
-            bitmap.Render(root);
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using var output = File.Create(Path.Combine(Output, $"library-{name}.png"));
-            encoder.Save(output);
         }
         async Task Rejected(Func<Task> operation, HttpStatusCode code, string label)
         {
@@ -70,7 +71,7 @@ internal static partial class Program
         var legacy = JsonSerializer.Deserialize<LibraryItem>(
             """{"id":"original","name":"旧数据","category":"其他","owner":"owner","editors":[],"versions":[]}""", WorkspaceProtocol.Json)!;
         Require(legacy.FolderId == "" && (legacy.Tags?.Length ?? 0) == 0, "pre-0.8 records default to global with no tags");
-        Require(tree.Items.Count == 2 && Control<Border>("LibraryNavigation").Visibility == Visibility.Visible,
+        Require(tree.Items.Count == 3 && Control<Border>("LibraryNavigation").Visibility == Visibility.Visible,
             "new server enables the full library navigation");
         Control<TextBox>("LibraryQuery").Clear();
         Click("LibraryModify");
@@ -164,14 +165,14 @@ internal static partial class Program
         Require(list.Items.Count == 2, "project recursively includes child resources, deduplicating references");
         Select(child);
         list.SelectedIndex = 1;
-        Layout("wide");
-        Layout("compact", 1010, 670);
+        RenderLibrary(window, "wide");
+        RenderLibrary(window, "compact", 1010, 670);
         Require(Control<Border>("LibraryDetails").ActualWidth >= 280 && list.ActualWidth >= 200 &&
             Control<TextBox>("LibraryQuery").ActualWidth >= 115, "tree, cards, inspector and search fit minimum width");
         Click("LibraryModify");
         Require(!Control<ComboBox>("LibraryTargetFolder").IsEnabled && Control<TextBox>("LibraryTags").Text == "Unity 组件 工具",
             "editing through a link preserves original location and shows tags");
-        Layout("edit");
+        RenderLibrary(window, "edit");
         Require(Control<TextBox>("LibraryTags").TranslatePoint(new Point(), (FrameworkElement)window.Content).Y < 500,
             "directory and tags are visible without scrolling at the default window size");
         typeof(MainWindow).GetMethod("CloseLibraryEditor", Private)!.Invoke(window, [window, new RoutedEventArgs()]);

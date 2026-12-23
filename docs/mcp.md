@@ -94,6 +94,8 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 
 Windows 1.10.0 增加资料编辑、提交版本和组织资源的接口。连接的桌面客户端与 MCP 命令都应使用新版。旧会话工具清单可能仍停留在搜索和下载，重连后先检查 `tools/list`。只读验证可使用 `library_get`，无需用上传试权限。下文省略统一前缀 `resource_manager_`。
 
+- Windows 1.11.0 的 `library_search` 可传 `category` 精确过滤分类。`list_servers` 返回 `supportsLibrarySkills=true` 时，可用 `category="Skill"` 检索 [SkillsHub](library.md#skillshub)，支持与关键词、目录和标签组合，先筛选再分页。旧版工具如缺少参数，请更新客户端并重连。仅凭关键词匹配不能确定资源分类。
+- 发布独立 Skill 时使用 `category="Skill"`，`path` 指向含非空 `SKILL.md` 的根目录或单独的 `SKILL.md` 文件。不要发布绑定业务应用的配套 Skill、本机配置和凭据。下载不自动安装或执行。
 - `library_get(serverId, itemId)` 返回 `item`、`currentVersion`、`canEdit`、`canManageEditors`、`eligibleEditors` 和引用路径。`library_get_cover` 返回图像块，无图返回 `hasCover=false`。
 - `library_check_updates(serverId)` 只读比较此服务器已下载的资源。返回 checkedCount、unavailableItemIds 和 updates，含本机版本、路径、最新版本、说明和忽略状态。不会触发提醒或下载。`check_updates` 仍用于检查客户端程序更新。
 - `library_publish(serverId, path, name, category)` 创建 v1，支持可选的 note、description、tags、folder、coverPath。path 与 coverPath 均使用本机绝对路径。`supportsLibraryEditing` 对应服务端 0.6.0 起，标签和目录需 `supportsLibraryFolders`。
@@ -101,6 +103,6 @@ Windows 1.10.0 增加资料编辑、提交版本和组织资源的接口。连�
 - `library_commit(serverId, itemId, baseVersion, path, note)` 追加文件版本。`baseVersion` 取 `currentVersion`。两个版本号各自检查，过期时重新读取并核对，不自动覆盖。`library_set_editor` 仅发布者可用，授权选 `eligibleEditors` 的 deviceId，撤销选 `item.editors` 已有 ID。
 - `library_list_folders` 查看完整目录。`library_create_folder` 省略 parent 时新建项目。`library_reference` 与 `library_unreference` 使用 serverId、itemId 和目标 folder，关联或解除全局资源引用，原文件和历史保留。
 
-先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version, targetDirectory) 加入本机下载队列，完成校验后返回 path 和 jobId。version 为 0 表示最新。targetDirectory 可指定已存在的本机绝对目录，省略时使用客户端资料目录下的 library-downloads。resource_manager_list_downloads 返回 library、running 和 queued，可按任务 ID 暂停或继续。详见 [资源库](library.md)。
+先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder, category) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version, targetDirectory) 加入本机下载队列，完成校验后返回 path 和 jobId。version 为 0 表示最新。targetDirectory 可指定已存在的本机绝对目录，省略时使用客户端资料目录下的 library-downloads。resource_manager_list_downloads 返回 library、running 和 queued，可按任务 ID 暂停或继续。详见 [资源库](library.md)。
 
 Windows 1.7.0 连接服务端 0.8.0 起，supportsLibraryFolders 为 true。可传入 `tag="Unity"` 精确匹配单个标签，`folder="训练平台/通用模块"` 搜索指定目录及其子目录。folder 也可使用目录 ID 或“全局资源”，省略表示全部。引用按原资源 ID 去重，locations 按 itemId 返回原始 path 和 references 中的引用目录。旧服务端收到目录或标签筛选时返回 `library_folders_require_server_0.8.0`。

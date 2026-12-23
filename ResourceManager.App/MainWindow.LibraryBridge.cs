@@ -146,11 +146,21 @@ public partial class MainWindow
         }
     }
 
+    private static string? ReadLibraryCategory(ServerTabRow row, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var category = LibraryItem.Categories.FirstOrDefault(c => c.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException("资源分类须为" + string.Join("、", LibraryItem.Categories) + "。");
+        if (category == LibrarySkill.Category && !row.SupportsLibrarySkills)
+            throw new InvalidOperationException("library_skills_require_server_0.9.2");
+        return category;
+    }
+
     private static LibraryEdit ReadLibraryEdit(JsonElement args, ServerTabRow row, LibraryItem? item, string? folder)
     {
         if (!row.SupportsLibraryEditing) throw new InvalidOperationException("library_edit_requires_server_0.6.0");
         var name = Optional(args, "name", 100);
-        var category = Optional(args, "category", 16);
+        var category = ReadLibraryCategory(row, Optional(args, "category", 16));
         var description = Optional(args, "description", 1000);
         var cover = Optional(args, "coverPath", 32700);
         var clear = OptionalBool(args, "clearCover") == true;
@@ -168,8 +178,8 @@ public partial class MainWindow
             throw new ArgumentException("请指定要修改的资料。");
         name ??= item?.Name;
         category ??= item?.Category;
-        if (string.IsNullOrEmpty(name) || category == null || !LibraryItem.Categories.Contains(category))
-            throw new ArgumentException("请填写名称，分类须为模型、音频、图像、代码模块或其他。");
+        if (string.IsNullOrEmpty(name) || category == null)
+            throw new ArgumentException("请填写名称和资源分类。");
         if (clear && cover != null) throw new ArgumentException("请勿同时指定 coverPath 和 clearCover。");
         byte[]? picture = clear ? [] : cover == null ? null : LibraryArtwork.Encode(LocalLibrarySource(cover));
         return new(name, category, description ?? item?.Description ?? "", item?.Revision ?? 0, picture, tags, folder);

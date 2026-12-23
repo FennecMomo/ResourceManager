@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using ResourceManager.Core;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
 using Pen = System.Windows.Media.Pen;
@@ -83,6 +84,19 @@ internal static class LibraryArtwork
                     Label("{",24,78,"FFFFFF",20);
                     Label("return value;",54,109,"7BE3BF",20);
                     Label("}",24,140,"FFFFFF",20);
+                    break;
+                case LibrarySkill.Category:
+                    Box(0,0,320,200,"E9EEFF",10);
+                    Box(72,45,151,133,"ADBDF4",14);
+                    Box(84,34,151,133,"637ADD",14);
+                    Box(96,23,151,133,"FFFFFF",14);
+                    Box(116,47,49,8,"4E60BD",4);
+                    Box(116,68,91,6,"C4CEF4",3);
+                    Box(116,83,68,6,"C4CEF4",3);
+                    Box(115,105,111,31,"303F86",6);
+                    Label("SKILL.md",127,109,"FFFFFF",19);
+                    Shape("M232,13 Q235,43 265,46 Q235,50 232,80 Q228,50 198,46 Q228,43 232,13Z","7956DA");
+                    Shape("M265,65 Q266,76 278,78 Q266,79 265,91 Q263,79 252,78 Q263,76 265,65Z","377DBD");
                     break;
                 case "图像":
                     Box(0,0,320,200,"D7EFFB",10);

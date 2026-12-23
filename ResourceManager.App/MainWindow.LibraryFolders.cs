@@ -10,6 +10,12 @@ public partial class MainWindow
     private bool choosingReference, changingLibraryFilters, libraryNaming;
     private sealed record LibraryFolderChoice(string Id, string Label);
     private readonly Dictionary<string, Wpf.TreeViewItem> libraryNodes = [];
+    // This shortcut is a category filter across the catalog, never a stored folder id.
+    private const string SkillsHubKey = ":skills";
+    private bool InSkillsHub => libraryScope == null && LibraryFilter.SelectedItem is LibrarySkill.Category;
+    private string? NavigationKey => InSkillsHub ? SkillsHubKey : libraryScope;
+    private static string[] AvailableLibraryCategories(ServerTabRow row) =>
+        row.SupportsLibrarySkills ? LibraryItem.Categories : LibraryItem.Categories.Where(c => c != LibrarySkill.Category).ToArray();
 
     private async Task<LibraryCatalog> ReadLibraryCatalog(ServerTabRow row, CancellationToken token) =>
         row.SupportsLibraryFolders
@@ -36,19 +42,24 @@ public partial class MainWindow
         LoadPictures(row);
     }
 
-    private void ResetLibraryFilters()
+    private void ResetLibraryFilters(bool skillsHub = false)
     {
         LibraryQuery.Clear();
-        LibraryFilter.SelectedIndex = 0;
+        if (skillsHub) LibraryFilter.SelectedItem = LibrarySkill.Category;
+        else LibraryFilter.SelectedIndex = 0;
         LibraryTagFilter.SelectedIndex = 0;
     }
 
-    private void RefreshLibraryNavigation(ServerTabRow row, bool clearFilters)
+    private void RefreshLibraryNavigation(ServerTabRow row, bool clearFilters, bool keepSkillsHub = false)
     {
         changingLibraryFilters = true;
         try
         {
             var supported = row.SupportsLibraryFolders;
+            var category = LibraryFilter.SelectedItem as string;
+            LibraryFilter.ItemsSource = AvailableLibraryCategories(row).Prepend("全部分类").ToArray();
+            LibraryFilter.SelectedItem = category;
+            if (LibraryFilter.SelectedIndex < 0) LibraryFilter.SelectedIndex = 0;
             LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility =
                 supported ? Visibility.Visible : Visibility.Collapsed;
             var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
@@ -56,7 +67,7 @@ public partial class MainWindow
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
             LibraryTagFilter.ItemsSource = new[] { "全部标签" }.Concat(tags).ToArray();
             LibraryTagFilter.SelectedIndex = 1 + tags.FindIndex(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase));
-            if (clearFilters) ResetLibraryFilters();
+            if (clearFilters) ResetLibraryFilters(keepSkillsHub);
 
             var collapsed = libraryNodes.Where(n => n.Value.HasItems && !n.Value.IsExpanded).Select(n => n.Key).ToHashSet();
             libraryNodes.Clear();
@@ -73,15 +84,17 @@ public partial class MainWindow
                     VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0)
                 });
                 header.Children.Add(new Wpf.TextBlock { Text = name });
-                var node = new Wpf.TreeViewItem { Header = header, Tag = id, ToolTip = id == null ? name : libraryIndex.PathOf(id) };
+                var node = new Wpf.TreeViewItem { Header = header, Tag = id,
+                    ToolTip = id == SkillsHubKey ? "查看所有独立 Skill" : id == null ? name : libraryIndex.PathOf(id) };
                 items.Add(node);
-                if (libraryScope == id) selected = node;
-                if (string.IsNullOrEmpty(id)) return;
+                if (NavigationKey == id) selected = node;
+                if (string.IsNullOrEmpty(id) || id == SkillsHubKey) return;
                 libraryNodes[id] = node;
                 node.IsExpanded = !collapsed.Contains(id) || libraryScope != null && libraryIndex.Includes(id, libraryScope);
                 foreach (var child in children[id]) Add(node.Items, child.Id, child.Name, "\uE8B7");
             }
             Add(LibraryTree.Items, null, "全部资源", "\uE80A");
+            if (row.SupportsLibrarySkills) Add(LibraryTree.Items, SkillsHubKey, "SkillsHub", "\uE734");
             Add(LibraryTree.Items, "", LibraryCatalog.GlobalName, "\uE774");
             foreach (var project in children[""]) Add(LibraryTree.Items, project.Id, project.Name, "\uE821");
             if (selected != null)
@@ -95,9 +108,10 @@ public partial class MainWindow
 
     private void LibraryFolderSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
-        if (changingLibraryFilters || e.NewValue is not Wpf.TreeViewItem node || libraryScope == node.Tag as string) return;
-        libraryScope = node.Tag as string;
-        SwitchReferenceMode(false);
+        if (changingLibraryFilters || e.NewValue is not Wpf.TreeViewItem node || NavigationKey == node.Tag as string) return;
+        bool hub = node.Tag is SkillsHubKey;
+        libraryScope = hub ? null : node.Tag as string;
+        SwitchReferenceMode(false, hub);
     }
 
     private void LibraryGridResized(object sender, SizeChangedEventArgs e)
@@ -116,15 +130,20 @@ public partial class MainWindow
         LibraryPickGlobal.Visibility = project ? Visibility.Visible : Visibility.Collapsed;
         LibraryPickGlobal.Content = choosingReference ? "取消选择" : "引用全局资源";
         LibraryAddProject.IsEnabled = LibraryNew.IsEnabled = !choosingReference;
-        var path = libraryScope == null ? "全部资源" : libraryIndex.PathOf(libraryScope).Replace("/", " / ");
+        if (libraryScope == null && LibraryTree.Items.Count > 0)
+        {
+            var shortcut = LibraryTree.Items.OfType<Wpf.TreeViewItem>().FirstOrDefault(n => n.Tag as string == NavigationKey);
+            if (shortcut != null) shortcut.IsSelected = true;
+        }
+        var path = InSkillsHub ? "SkillsHub" : libraryScope == null ? "全部资源" : libraryIndex.PathOf(libraryScope).Replace("/", " / ");
         LibraryPathTitle.ToolTip = LibraryPathTitle.Text = choosingReference ? $"为「{path}」选择全局资源" : path;
     }
 
-    private void SwitchReferenceMode(bool picking)
+    private void SwitchReferenceMode(bool picking, bool skillsHub = false)
     {
         choosingReference = picking;
         changingLibraryFilters = true;
-        try { ResetLibraryFilters(); }
+        try { ResetLibraryFilters(skillsHub); }
         finally { changingLibraryFilters = false; }
         LibraryFeedback.Clear();
         ShowLibrary(null);

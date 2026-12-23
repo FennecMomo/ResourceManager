@@ -163,7 +163,7 @@ public partial class HelpWindow : Window
              new("resource_manager_list_messages", "查看指定会话的消息和状态"),
              new("resource_manager_send_message", "发送文字消息"),
              new("resource_manager_send_resource_card", "发送已发布资源卡片"),
-             new("resource_manager_library_search", "按项目目录、标签和关键词检索资源与历史版本"),
+             new("resource_manager_library_search", "按分类、目录、标签和关键词检索资源与历史版本"),
              new("resource_manager_library_fetch", "下载并校验资源库指定版本"),
              new("resource_manager_library_check_updates", "检查已下载的资源库资源是否有新版本"),
              new("resource_manager_library_get", "查看资料、版本、权限、在线授权候选和引用位置"),
@@ -242,7 +242,7 @@ public partial class HelpWindow : Window
         using var libraryReader = new StreamReader(libraryStream);
         var librarySkill = libraryReader.ReadToEnd().TrimEnd();
         return $"""
-            请帮我把当前 Agent 接入本机资源管理器。我需要它查找、下载和发布团队模型、音频、图像、代码模块，编辑资料、提交版本、检查资源更新、管理项目引用和编辑授权，也会用它跨设备查找和发送文件。
+            请帮我把当前 Agent 接入本机资源管理器。我需要它查找、下载和发布团队模型、音频、图像、代码模块和 SkillsHub 中的独立 Skill，编辑资料、提交版本、检查资源更新、管理项目引用和编辑授权，也会用它跨设备查找和发送文件。
 
             本机 Windows 客户端的程序路径为 {path}
             保持桌面客户端运行。请在同一个 Windows 用户下注册名为 resource-manager 的 stdio MCP。使用上面的程序作为命令，单独传入 --mcp 参数。请按当前宿主支持的用户级配置格式接入，下面的 JSON 供支持 mcpServers 的宿主使用。
@@ -255,7 +255,7 @@ public partial class HelpWindow : Window
 
             请只读验证。先列出工具并确认 resource_manager_library_publish、resource_manager_library_edit、resource_manager_library_commit 和 resource_manager_library_set_editor 等写入工具已注册。若只看到搜索和下载，请检查桌面客户端和 MCP 程序均为 1.10.0 或更高版本，重连 MCP 刷新清单。写入工具是否可见与具体资源是否有编辑权限要分别说明。
 
-            调用 resource_manager_status、resource_manager_list_servers。若已连接支持资源库的服务器，用其绑定 id 作为 serverId 调用 resource_manager_library_search，有结果时用 resource_manager_library_get 核对版本、目录和 canEdit。没有在线服务器时说明资源库暂时无法验证。接入测试不要下载、上传、修改、授权或发消息。以后只在我明确要求时按当前设备权限执行相应写入。
+            调用 resource_manager_status、resource_manager_list_servers。若已连接支持资源库的服务器，用其绑定 id 作为 serverId 调用 resource_manager_library_search，有结果时用 resource_manager_library_get 核对版本、目录和 canEdit。当 supportsLibrarySkills 为 true 时，确认搜索工具包含 category 参数，传 category="Skill" 只读查询 SkillsHub。缺少参数时核对客户端和 MCP 程序是否均为 1.11.0 或更高版本。没有在线服务器时说明资源库暂时无法验证。接入测试不要下载、上传、修改、授权或发消息。不要自动安装或运行库里的 Skill。以后只在我明确要求时按当前设备权限执行相应写入。
 
             最后告诉我配置保存位置、实际验证结果和未完成的步骤。若需重新打开 AI 会话才能使用，请说明，并把等待验证的部分标出来。
 

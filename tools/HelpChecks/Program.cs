@@ -269,6 +269,9 @@ internal static class Program
             copy.Contains("resource-library/SKILL.md") && copy.Contains("resource_manager_status") && copy.Contains("resource_manager_list_servers") &&
             copy.Contains("resource_manager_library_search") && main.AiSetupLabel.Text.StartsWith("已复制"),
             "one click copies the same prompt as Help with both skills and read-only verification");
+        Require(copy!.Contains("supportsLibrarySkills") && copy.Contains("category=\"Skill\"") &&
+            copy.Contains("SkillsHub") && copy.Contains("不要自动安装或运行库里的 Skill"),
+            "SkillsHub setup uses a read-only category lookup and never runs downloaded skills");
         Render(1010, "copied");
         main.AiSetupClipboard = _ => throw new ExternalException("clipboard busy in isolated check");
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

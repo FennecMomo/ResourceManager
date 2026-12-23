@@ -49,7 +49,7 @@ public static partial class ResourceManagerMcpTools
         LibraryCall("library_create_folder", new { serverId, name, parent });
 
     [McpServerTool(Name = "resource_manager_library_publish", Destructive = false),
-     Description("将本机文件或文件夹上传为资源库新资源 v1。path 和封面 coverPath 用绝对路径。category 为模型、音频、图像、代码模块或其他。folder 省略时存入全局资源，也可指定项目/子目录路径或 ID。")]
+     Description("将本机文件或文件夹上传为资源库新资源 v1。path 和封面 coverPath 用绝对路径。category 为模型、音频、图像、代码模块、Skill 或其他。SkillsHub 只收录独立 Skill，选择根目录有 SKILL.md 的完整目录或单文件 SKILL.md。folder 省略时存入全局资源，也可指定项目/子目录路径或 ID。")]
     public static Task<string> LibraryPublish(string serverId, string path, string name, string category, string note = "",
         string description = "", string[]? tags = null, string? folder = null, string? coverPath = null,
         CancellationToken cancellationToken = default) =>
