@@ -217,6 +217,9 @@ internal static class Program
             .Cast<ModelContextProtocol.Server.McpServerToolAttribute>().Select(tool => tool.Name).Order().ToArray();
         var chapter = help.Chapters.Last();
         Require(implemented.SequenceEqual(chapter.Tools!.Select(t => t.Name).Order()), "MCP chapter matches all runtime tool names");
+        Require(implemented.All(t => t!.StartsWith("resource_manager_") &&
+            ResourceManager.Core.LocalAiBridge.SupportsCommand(t["resource_manager_".Length..])),
+            "every advertised MCP command is accepted by the local bridge");
         Require(implemented.Where(t => t!.StartsWith("resource_manager_library_")).All(t => chapter.AiSetupPrompt!.Contains(t!)),
             "embedded skill covers each library tool");
     }

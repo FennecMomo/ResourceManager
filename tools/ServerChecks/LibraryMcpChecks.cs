@@ -60,6 +60,8 @@ internal static partial class Program
             Require(Parse(await LibrarySearch(server, "组件", tag: "Unity", folder: "训练")).GetProperty("total").GetInt32() == 1 &&
                 Parse(await LibraryGet(server, id)).GetProperty("references").GetArrayLength() == 1, "idempotent shared reference and tag search");
             await Denied(LibraryMove(server, id, edited.Revision, folderId), "仍被项目引用");
+            Require(!Parse(await LibraryGet(server, id)).GetProperty("canDelete").GetBoolean(), "links prevent deletion even by owner");
+            await Denied(LibraryDelete(server, id, edited.Revision, 1), "项目引用");
             await LibraryUnreference(server, id, path);
             var moved = Item(await LibraryMove(server, id, edited.Revision, folderId));
             Require(moved.FolderId == folderId && moved.HasCover && moved.Tags!.Single() == "Unity", "unlink and move preserve metadata");
@@ -86,6 +88,49 @@ internal static partial class Program
             await Denied(LibraryCommit(server, theirs.Id, 1, source, "不可写"), "尚未授权");
             Require(!Parse(await LibraryGet(server, theirs.Id)).GetProperty("canEdit").GetBoolean() &&
                 store.GetUploads().Count == 0 && !window.IsVisible, "denials leave no pending uploads and no desktop activation");
+            await Denied(LibraryDelete(server, theirs.Id, theirs.Revision, 1), "只有发布者");
+            await Denied(LibraryDeleteFolder(server, folderId), "空目录");
+            Require(Parse(await LibraryRenameFolder(server, folderId, "模块")).GetProperty("path").GetString() == "训练/模块" &&
+                Parse(await LibraryGet(server, id)).GetProperty("canDelete").GetBoolean(), "MCP renames a project folder by id");
+            await LibraryFetch(server, id, 1);
+            await Denied(LibraryIgnoreUpdate(server, id, 2), "重新检查");
+            await LibraryIgnoreUpdate(server, id, 3);
+            Require(Parse(await LibraryCheckUpdates(server)).GetProperty("updates")[0].GetProperty("ignored").GetBoolean(),
+                "MCP can ignore just the version that was checked");
+            await Denied(LibraryDelete(server, id, cleared.Revision, 2), "版本已更改");
+            await LibraryDelete(server, id, cleared.Revision, 3);
+            await Denied(LibraryGet(server, id), "not_found");
+            var entry = Parse(await LibraryListTrash(server)).GetProperty("items")[0];
+            Require(entry.GetProperty("restorePath").GetString() == "训练/模块" && entry.GetProperty("canRestore").GetBoolean(),
+                "trash identifies the original folder");
+            T Control<T>(string name) => (T)window.FindName(name);
+            Task Ready() => Until(() => Control<System.Windows.Controls.TabItem>("LibraryTab").IsEnabled);
+            Control<System.Windows.Controls.ListBox>("NavList").SelectedIndex = 2;
+            await Ready();
+            Control<System.Windows.Controls.ComboBox>("LibraryServer").SelectedItem = row;
+            await Ready();
+            void Click(string key) => Control<System.Windows.Controls.Button>(key).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Click("LibraryOpenTrash");
+            await Ready();
+            RenderLibrary(window, "trash", 1010, 670);
+            Require(Control<System.Windows.Controls.ListBox>("LibraryTrashList").Items.Count == 1 &&
+                Control<System.Windows.Controls.Button>("LibraryRestore").IsEnabled, "offscreen trash list selects an owned item");
+            Click("LibraryRestore");
+            await Ready();
+            var recovered = Item(await LibraryGet(server, id));
+            Require(recovered.Versions.Length == 3 && Control<System.Windows.Controls.TextBlock>("LibraryTitle").Text == recovered.Name,
+                "desktop restores an item deleted via MCP");
+            RenderLibrary(window, "restored", 1010, 670);
+            var again = Parse(await LibraryDelete(server, id, recovered.Revision, 3));
+            await LibraryDeleteFolder(server, folderId);
+            var restored = Item(await LibraryRestore(server, id, again.GetProperty("revision").GetInt32(), 3));
+            Require(restored.FolderId == "", "MCP restores to global after the empty directory was removed");
+            var last = Parse(await LibraryDelete(server, id, restored.Revision, 3));
+            await LibraryPurge(server, id, last.GetProperty("revision").GetInt32(), 3);
+            Require(Parse(await LibraryListTrash(server)).GetProperty("total").GetInt32() == 0 &&
+                Parse(await LibrarySearch(server)).GetProperty("total").GetInt32() == 1 && !window.IsVisible,
+                "MCP purge leaves other users' resources alone");
+            await Ready();
         }
         finally { Environment.SetEnvironmentVariable("RESOURCEMANAGER_CLIENT_PID", previous); }
     }

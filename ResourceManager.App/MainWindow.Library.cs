@@ -62,6 +62,17 @@ public partial class MainWindow
     {
         var row = RequiredOnlineServer(args);
         if (!row.SupportsLibrary) return new(false, "library_requires_server_0.4.0");
+        if (command == "library_ignore_update")
+        {
+            var key = Required(args, "itemId", 64);
+            var expected = RequiredInt(args, "version", 1, int.MaxValue);
+            var report = await ReadLibraryUpdatesAsync(row, token);
+            var update = report.Updates.FirstOrDefault(u => u.Item.Id == key && u.Latest.Number == expected);
+            if (update == null) return new(false, "请重新检查已下载资源的新版本。");
+            IgnoreLibraryUpdate(update);
+            if (libraryUpdatePopup is { } popup && LibraryUpdateKey(popup.Update) == LibraryUpdateKey(update)) popup.Window.Close();
+            return new(true, Data: new { itemId = key, ignoredVersion = expected });
+        }
         if (command == "library_check_updates")
         {
             var report = await ReadLibraryUpdatesAsync(row, token);
@@ -123,7 +134,7 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
-        if (libraryBusy || libraryEditing || libraryNaming) return;
+        if (libraryBusy || libraryEditing || libraryNaming || LibraryTrashPanel.Visibility == Visibility.Visible) return;
         if (Servers.Count == 0) DisplayLibrary();
         if (libraryUpdateTarget is { } target)
         {
@@ -176,6 +187,11 @@ public partial class MainWindow
     private void RefreshLibrary(object sender, RoutedEventArgs e) => ReloadLibrary();
     private void ReloadLibrary() => RunLibrary(async row =>
     {
+        if (LibraryTrashPanel.Visibility == Visibility.Visible)
+        {
+            await RefreshLibraryTrash(row);
+            return;
+        }
         if (libraryUpdateTarget is { } target && target.Server == row)
         {
             libraryUpdateTarget = null;
@@ -254,6 +270,8 @@ public partial class MainWindow
         LibrarySummary.Text = item.Description;
         LibrarySummary.Visibility = item.Description.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         LibraryModify.Visibility = !choosingReference && item.CanEdit(LibraryDevice) ? Visibility.Visible : Visibility.Collapsed;
+        LibraryDeleteButton.Visibility = row.SupportsLibraryTrash && item.Owner == LibraryDevice && !choosingReference &&
+            (string.IsNullOrEmpty(libraryScope) || item.FolderId != "") ? Visibility.Visible : Visibility.Collapsed;
         DisplayLibraryLocation(item, row);
         LibraryHistory.ItemsSource = item.Versions;
         LibraryHistory.SelectedIndex = 0;

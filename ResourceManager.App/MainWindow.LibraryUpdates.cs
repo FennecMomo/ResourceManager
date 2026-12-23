@@ -141,6 +141,12 @@ public partial class MainWindow
         ShowLibraryUpdate(update);
     }
 
+    private void IgnoreLibraryUpdate(LibraryUpdate update)
+    {
+        store.IgnoreLibraryVersion(update);
+        availableLibraryUpdates[update.Download.Id] = update with { Ignored = true };
+    }
+
     private void ShowLibraryUpdate(LibraryUpdate update)
     {
         var window = new ReminderWindow(update);
@@ -161,15 +167,11 @@ public partial class MainWindow
             try { action(); window.Close(); }
             catch (Exception ex) { window.ShowLibraryError(ex.Message); }
         }
-        window.IgnoreLibraryButton.Click += (_, _) => Apply(() =>
-        {
-            store.IgnoreLibraryVersion(update);
-            availableLibraryUpdates[update.Download.Id] = update with { Ignored = true };
-        });
+        window.IgnoreLibraryButton.Click += (_, _) => Apply(() => IgnoreLibraryUpdate(update));
         window.ViewLibraryButton.Click += (_, _) => Apply(() =>
         {
             var row = OnlineLibrary(update.Local.ServerIdentity) ?? throw new IOException("请先重新连接资源库服务器。");
-            if (libraryBusy || libraryEditing || libraryNaming || choosingReference)
+            if (libraryBusy || libraryEditing || libraryNaming || choosingReference || LibraryTrashPanel.Visibility == Visibility.Visible)
                 throw new InvalidOperationException("请先完成当前资源库操作，再查看更新。");
             if (currentPageIndex == 6 && HasUnsavedSettings || resolvingSettingsNavigation || savingSettings)
                 throw new InvalidOperationException("请先完成设置修改，再查看更新。");

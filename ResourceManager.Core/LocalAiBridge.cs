@@ -21,6 +21,8 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "library_search", "library_fetch", "library_get", "library_get_cover", "library_list_folders", "library_check_updates",
         "library_publish", "library_commit", "library_edit", "library_create_folder", "library_move",
         "library_reference", "library_unreference", "library_set_editor",
+        "library_rename_folder", "library_delete_folder", "library_delete", "library_list_trash",
+        "library_restore", "library_purge", "library_ignore_update",
         "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",
         "list_publications", "publish", "get_publication_operation", "list_conversations", "list_messages", "send_message", "send_resource_card",
         "list_servers", "list_server_resources", "list_downloads", "download_resource", "pause_download", "resume_download",
@@ -31,6 +33,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "check_updates", "get_update_status", "request_ai_search", "get_ai_request", "continue_ai_request",
         "send_ai_result", "cancel_ai_request", "list_ai_requests"
     ];
+    public static bool SupportsCommand(string command) => Commands.Contains(command);
     private const int MaxClients = 4;
     private readonly CancellationTokenSource cancellation = new();
     private readonly Task listener;
@@ -76,7 +79,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
                     if (request != null) deadline.CancelAfter(CommandTimeout(request.Command));
                     response = request is null || request.Protocol != 1 || request.ProcessId != Environment.ProcessId
                         ? new(false, "invalid_protocol_or_process")
-                        : !Commands.Contains(request.Command)
+                        : !SupportsCommand(request.Command)
                             ? new(false, "unsupported_command")
                             : await handler(request, deadline.Token).ConfigureAwait(false);
                 }

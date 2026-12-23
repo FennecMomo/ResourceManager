@@ -19,7 +19,7 @@ internal static partial class Program
         });
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: deadline.Token);
         var tools = await client.ListToolsAsync(cancellationToken: deadline.Token);
-        Require(tools.Count(t => t.Name.StartsWith("resource_manager_library_")) == 14, "stdio exposes 14 resource library tools");
+        Require(tools.Count(t => t.Name.StartsWith("resource_manager_library_")) == 21, "stdio exposes 21 resource library tools");
         async Task<JsonElement> Call(string name, object args)
         {
             var values = JsonSerializer.SerializeToElement(args).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);

@@ -130,6 +130,8 @@ public partial class MainWindow
         LibraryPickGlobal.Visibility = project ? Visibility.Visible : Visibility.Collapsed;
         LibraryPickGlobal.Content = choosingReference ? "取消选择" : "引用全局资源";
         LibraryAddProject.IsEnabled = LibraryNew.IsEnabled = !choosingReference;
+        LibraryOpenTrash.Visibility = !choosingReference && LibraryServer.SelectedItem is ServerTabRow { SupportsLibraryTrash: true }
+            ? Visibility.Visible : Visibility.Collapsed;
         if (libraryScope == null && LibraryTree.Items.Count > 0)
         {
             var shortcut = LibraryTree.Items.OfType<Wpf.TreeViewItem>().FirstOrDefault(n => n.Tag as string == NavigationKey);

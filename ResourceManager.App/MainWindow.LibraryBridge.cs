@@ -39,6 +39,8 @@ public partial class MainWindow
         {
             item, currentVersion = item.Versions[0].Number, path = index.PathOf(item.FolderId),
             canEdit = item.CanEdit(LibraryDevice), canManageEditors = item.Owner == LibraryDevice,
+            canDelete = row.SupportsLibraryTrash && item.Owner == LibraryDevice && !index.References(item.Id).Any(),
+            canMove = row.SupportsLibraryFolders && item.CanEdit(LibraryDevice) && !index.References(item.Id).Any(),
             eligibleEditors = item.Owner == LibraryDevice
                 ? OnlineChoices(row, item).Select(p => new { deviceId = p.Id, p.Label }).ToArray() : [],
             references = index.References(item.Id).Select(r => new
@@ -48,6 +50,45 @@ public partial class MainWindow
             }).ToArray()
         };
 
+        LibraryDelete Basis() => new(RequiredInt(args, "revision", 0, int.MaxValue), RequiredInt(args, "baseVersion", 1, int.MaxValue));
+
+        if (command is "library_delete" or "library_list_trash" or "library_restore" or "library_purge")
+        {
+            if (!row.SupportsLibraryTrash) return new(false, "library_trash_requires_server_0.10.0");
+            if (command == "library_list_trash")
+            {
+                var trash = await client.LibraryTrashAsync(binding, session, token);
+                var offset = OptionalLong(args, "offset") ?? 0;
+                if (offset is < 0 or > int.MaxValue) return new(false, "invalid_offset");
+                return new(true, Data: new
+                {
+                    total = trash.Length,
+                    items = trash.Skip((int)offset).Take(20).Select(entry => new
+                    {
+                        itemId = entry.Item.Id, entry.Item.Name, entry.Item.Category, entry.Item.Revision,
+                        currentVersion = entry.Item.Versions.Length, entry.DeletedUtc, entry.Purging,
+                        canRestore = !entry.Purging, bytes = entry.Item.Versions.Sum(v => v.Bytes),
+                        restorePath = index.PathOf(index.Folders.ContainsKey(entry.Item.FolderId) ? entry.Item.FolderId : "")
+                    }).ToArray()
+                });
+            }
+            var key = Required(args, "itemId", 64);
+            if (command == "library_restore")
+                return Saved(Describe(await client.RestoreLibraryAsync(binding, session, key, Basis(), token)));
+            if (command == "library_purge")
+                return Saved(new { itemId = key, purged = await client.PurgeLibraryAsync(binding, session, key, Basis(), token) });
+            var deleted = await client.DeleteLibraryAsync(binding, session, key, Basis(), token);
+            return Saved(new { itemId = key, trashed = true, deleted.Item.Revision, currentVersion = deleted.Item.Versions.Length, deleted.DeletedUtc });
+        }
+        if (command is "library_rename_folder" or "library_delete_folder")
+        {
+            var key = Folder(Required(args, "folder", 800));
+            if (command == "library_delete_folder")
+                return Saved(new { folderId = key, deleted = await client.DeleteLibraryFolderAsync(binding, session, key, token) });
+            var name = LibraryCatalog.NormalizeFolderName(Required(args, "name", 64));
+            var saved = await client.RenameLibraryFolderAsync(binding, session, key, name, token);
+            return Saved(new { folder = saved, path = saved.ParentId == "" ? name : index.PathOf(saved.ParentId) + "/" + name });
+        }
         if (command == "library_list_folders")
         {
             RequireFolders();
@@ -56,7 +97,9 @@ public partial class MainWindow
                 global = LibraryCatalog.GlobalName,
                 folders = index.Catalog.Folders.Select(f => new
                 {
-                    f.Id, f.ParentId, f.Name, f.Owner, path = index.PathOf(f.Id), canManage = index.CanManage(f.Id, LibraryDevice)
+                    f.Id, f.ParentId, f.Name, f.Owner, path = index.PathOf(f.Id), canManage = index.CanManage(f.Id, LibraryDevice),
+                    canDelete = index.CanManage(f.Id, LibraryDevice) && !index.Catalog.Folders.Any(c => c.ParentId == f.Id)
+                        && !index.Catalog.Items.Any(i => i.FolderId == f.Id) && !index.Catalog.References.Any(r => r.FolderId == f.Id)
                 }).OrderBy(f => f.path).ToArray(),
                 index.Catalog.References
             });

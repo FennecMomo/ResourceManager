@@ -29,6 +29,15 @@ description: 用户要在资源管理器的团队资源库查找、下载、复�
 
 使用 resource_manager_library_check_updates(serverId) 只读比较本机成功下载的最高版本。查看 updates 中的 itemId、localVersion、localPath、latestVersion、note 和 ignored。unavailableItemIds 表示无法核对的历史资源。未记录的旧版下载无法自动识别。只查询时不要下载，用户要求更新时用 resource_manager_library_fetch 明确指定新版和目标目录，保留本地修改，核对差异后再按要求集成。resource_manager_check_updates 用于检查客户端程序版本。
 
+用户要求忽略特定新版时，使用 resource_manager_library_ignore_update(serverId, itemId, version)，version 取检查结果中的 latestVersion。只忽略该版提醒。
+
+## 删除、还原与目录管理
+
+- 先确认用户指的是原件、项目引用、普通服务器副本、个人发布还是下载记录。只移除项目引用用 resource_manager_library_unreference。不要为了删除原件擅自清除项目引用。
+- 确认服务器 supportsLibraryTrash 为 true。要删除原件时先查 resource_manager_library_get，核对名称、发布者、引用、canDelete 和版本。用 resource_manager_library_delete(serverId, itemId, revision, baseVersion) 移入发布者的回收站，取 item.revision 和 currentVersion。授权编辑者不能删除原件。
+- resource_manager_library_list_trash(serverId, offset) 每次读取本人的 20 项。用结果的 revision 和 currentVersion 调用 resource_manager_library_restore(serverId, itemId, revision, baseVersion)。原目录消失会还原到全局。只有用户明确要求永久清除时才能调用 resource_manager_library_purge，参数同还原。彻底删除无法撤销。发生冲突时先重查。
+- 对可管理目录，resource_manager_library_rename_folder(serverId, folder, name) 修改目录名，resource_manager_library_delete_folder(serverId, folder) 仅删除空目录。先从 resource_manager_library_list_folders 核对 canManage、canDelete 和 ID。不要递归移除内容。
+
 ## 发布、编辑和提交版本
 
 - 仅执行用户要求的写入。先核对服务器、目录、文件范围及共享授权。检查文件夹内是否有凭据、缓存或无关私有文件。使用本机绝对路径，发布目录时只选择预期共享的内容。普通设备共享用 resource_manager_publish，团队资源库使用下面的工具。
