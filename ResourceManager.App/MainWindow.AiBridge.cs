@@ -81,6 +81,14 @@ public partial class MainWindow
                 case "approve_incoming_ai_request":
                 case "cancel_incoming_ai_request":
                     return await DelegationActionAsync(request.Command, args, token);
+                case "get_message_image":
+                case "save_sent_image":
+                case "send_resource_reminder":
+                case "list_resource_reminders":
+                case "dismiss_resource_reminder":
+                case "mute_resource_reminders":
+                case "download_reminder_resource":
+                    return await SharingActionAsync(request.Command, args, token);
                 case "list_devices":
                     return new(true, Data: new
                     {
@@ -89,7 +97,8 @@ public partial class MainWindow
                             id = row.Peer.DeviceId, name = row.Peer.Nickname, row.Note, row.Status,
                             row.Source, address = row.Peer.Ip, port = row.Peer.Port,
                             catalogLoaded = peerCatalogs.ContainsKey(row.Peer.DeviceId),
-                            capabilities = store.GetPeerCapabilities(row.Peer.DeviceId)
+                            capabilities = store.GetPeerCapabilities(row.Peer.DeviceId),
+                            resourceRemindersMuted = reminders.IsMuted(row.Peer.DeviceId)
                         }).ToArray(),
                         refreshRunning = aiDeviceRefresh is { IsCompleted: false }
                     });
@@ -216,6 +225,7 @@ public partial class MainWindow
                         messages = messages.Take(Math.Max(0, messages.Count - Offset(args))).TakeLast(limit).Select(message => new
                         {
                             message.MessageId, message.Outgoing, message.Kind, message.Text,
+                            isImage = ChatImageService.IsImageMessage(message),
                             message.ResourceId, message.ResourceName, message.SentUtc,
                             message.ReceivedUtc, message.State, message.Error,
                             progress = message.Outgoing ? store.GetCachedChatProgress(peerId, message.MessageId) : store.GetLocalChatProgress(peerId, message.MessageId)

@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     private Func<CancellationToken, Action<DiscoveredPeer>, Task>? isolatedDeviceDiscovery = null;
     private long NextPeerProbe(string id) => peerProbeEpochs[id] = peerProbeEpochs.GetValueOrDefault(id) + 1;
     private readonly Dictionary<string, IReadOnlyList<RemoteResource>> peerCatalogs = [];
-    private readonly HashSet<string> openReminders = [];
+    private readonly Dictionary<(string Device, string Resource), (ReminderDelivery Delivery, ReminderWindow Window)> openReminders = [];
     private readonly List<ReminderWindow> reminderWindows = [];
     private readonly Dictionary<string, ActiveDownload> activeDownloads = [];
     private const int MaxParallelDownloads = 2;
@@ -1115,6 +1115,8 @@ public partial class MainWindow : Window
         peerStatus.Remove(peerId);
         peerCatalogs.Remove(peerId);
         peerResourceGroups.Remove(peerId);
+        foreach (var active in openReminders.Values.Where(v => v.Delivery.Sender.DeviceId == peerId).ToArray())
+            active.Window.Close();
         if (deleteChatHistory) ClearChatImageCache(peerId);
         RefreshPeersView(); RefreshFavoritesView(); RefreshChatConversations(); RefreshChatTimeline();
     }
@@ -1253,9 +1255,10 @@ public partial class MainWindow : Window
     private void ShowReminder(ReminderDelivery delivery)
     {
         if (exiting) return;
-        var key = delivery.Sender.DeviceId + "\0" + delivery.Resource.Id;
-        if (!openReminders.Add(key)) return;
+        var key = (delivery.Sender.DeviceId, delivery.Resource.Id);
+        if (openReminders.ContainsKey(key)) return;
         var window = new ReminderWindow(delivery.Sender, delivery.Resource, delivery.SentUtc);
+        openReminders.Add(key, (delivery, window));
         reminderWindows.Add(window);
         window.Loaded += (_, _) => PositionReminderWindows();
         window.Closed += (_, _) =>
@@ -1270,7 +1273,7 @@ public partial class MainWindow : Window
             reminders.Mute(delivery.Sender.DeviceId, TimeSpan.FromHours(1));
             SetStatus($"已静音 {delivery.Sender.Nickname} 的提醒 1 小时。");
         };
-        window.Show();
+        if (chatDesktopIntegration) window.Show();
     }
 
     private void PositionReminderWindows()

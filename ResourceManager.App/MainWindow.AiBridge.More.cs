@@ -111,7 +111,11 @@ public partial class MainWindow
                     var row = RequiredServer(args);
                     if (row.Status != "在线" || row.Session is null) return new(false, "server_unavailable");
                     var catalog = row.Catalogs.FirstOrDefault(item => item.Owner == peerId);
-                    var resource = catalog?.Catalog.Resources.FirstOrDefault(item => item.Id == resourceId && item.Available);
+                    var serverStored = OptionalBool(args, "serverStored");
+                    var matches = catalog?.Catalog.Resources.Where(item => item.Id == resourceId && item.Available &&
+                        (serverStored == null || item.ServerStored == serverStored)).ToArray();
+                    if (matches is { Length: > 1 }) return new(false, "同名标识同时指向发布和服务器副本，请指定 serverStored。");
+                    var resource = matches?.FirstOrDefault();
                     if (resource is null || catalog is null || !catalog.Online && !resource.ServerStored)
                         return new(false, "resource_unavailable");
                     var owner = row.Members.FirstOrDefault(item => item.DeviceId == peerId);
@@ -409,11 +413,11 @@ public partial class MainWindow
                 foreach (var old in aiPrivateResourceOperations.Values.Where(item =>
                              item.State != "Running" && DateTimeOffset.UtcNow - item.StartedUtc > TimeSpan.FromDays(1))
                              .Select(item => item.Id).ToArray()) aiPrivateResourceOperations.Remove(old);
-                var operation = new AiPrivateResourceOperation(Guid.NewGuid().ToString("N"));
-                aiPrivateResourceOperations[operation.Id] = operation;
                 var mode = PublishMode.Copy;
                 if (args.TryGetProperty("mode", out var modeValue) &&
                     (!Enum.TryParse(modeValue.GetString(), true, out mode) || !Enum.IsDefined(mode))) return new(false, "invalid_publish_mode");
+                var operation = new AiPrivateResourceOperation(Guid.NewGuid().ToString("N"));
+                aiPrivateResourceOperations[operation.Id] = operation;
                 preparingChatResource = true;
                 chatResourceCancellation = new CancellationTokenSource();
                 ChatPreparationPanel.Visibility = System.Windows.Visibility.Visible;

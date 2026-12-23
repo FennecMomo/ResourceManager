@@ -36,6 +36,33 @@ public partial class MainWindow
         catch (Exception ex) { SetStatus("复制图像失败：" + ex.Message); }
     }
 
+    private static async Task<string> SaveSentChatImageAsync(LocalResource source, DownloadDestination destination, CancellationToken token)
+    {
+        var name = destination.FileName ?? source.Name;
+        if (name != Path.GetFileName(name) || string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains(':'))
+            throw new InvalidDataException("保存文件名无效。");
+        var directory = Path.GetFullPath(destination.Directory);
+        return await Task.Run(async () =>
+        {
+            token.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(directory);
+            await using var input = new FileStream(source.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var stem = Path.GetFileNameWithoutExtension(name); var extension = Path.GetExtension(name);
+            for (var index = 1; ; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                var target = Path.Combine(directory, index == 1 ? name : $"{stem} ({index}){extension}");
+                FileStream output;
+                try { output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous); }
+                catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { continue; }
+                try { await using (output) await input.CopyToAsync(output, token).ConfigureAwait(false); }
+                catch { if (File.Exists(target)) File.Delete(target); throw; }
+                return target;
+            }
+        }, token);
+    }
+
     private async Task SaveChatImageAsAsync(ChatMessage message, CancellationToken token)
     {
         try
@@ -55,29 +82,7 @@ public partial class MainWindow
             if (!metadata.Available) throw new FileNotFoundException("原图片不可用。");
             var destination = ChooseDownloadDestination(metadata, true);
             if (destination is null) return;
-            var name = destination.FileName ?? source.Name;
-            if (name != Path.GetFileName(name) || string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains(':'))
-                throw new InvalidDataException("保存文件名无效。");
-            var directory = Path.GetFullPath(destination.Directory);
-            var saved = await Task.Run(async () =>
-            {
-                token.ThrowIfCancellationRequested();
-                Directory.CreateDirectory(directory);
-                await using var input = new FileStream(source.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                var stem = Path.GetFileNameWithoutExtension(name); var extension = Path.GetExtension(name);
-                for (var index = 1; ; index++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var target = Path.Combine(directory, index == 1 ? name : $"{stem} ({index}){extension}");
-                    FileStream output;
-                    try { output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous); }
-                    catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { continue; }
-                    try { await using (output) await input.CopyToAsync(output, token).ConfigureAwait(false); }
-                    catch { if (File.Exists(target)) File.Delete(target); throw; }
-                    return target;
-                }
-            }, token);
+            var saved = await SaveSentChatImageAsync(source, destination, token);
             if (!exiting) SetStatus("图片已另存为：" + saved);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || exiting) { }

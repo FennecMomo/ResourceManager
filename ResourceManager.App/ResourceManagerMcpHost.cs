@@ -148,8 +148,8 @@ public static partial class ResourceManagerMcpTools
     [McpServerTool(Name = "resource_manager_download_resource", Destructive = false, OpenWorld = true),
      Description("把可见资源下载到已存在的本机绝对目录，返回下载任务 ID；source 为 device 或 server，server 来源须提供 serverId。可能在该目录写入文件。")]
     public static Task<string> DownloadResource(string source, string deviceId, string resourceId,
-        string targetDirectory, string? serverId = null, string? fileName = null) =>
-        Call("download_resource", new { source, deviceId, resourceId, targetDirectory, serverId, fileName });
+        string targetDirectory, string? serverId = null, string? fileName = null, bool? serverStored = null) =>
+        Call("download_resource", new { source, deviceId, resourceId, targetDirectory, serverId, fileName, serverStored });
 
     [McpServerTool(Name = "resource_manager_pause_download", Destructive = false, OpenWorld = false),
      Description("暂停指定下载任务并返回当前进度。")]

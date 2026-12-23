@@ -116,6 +116,12 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated delegation-mcp checks");
                     return;
                 }
+                if (args.Contains("--sharing-mcp-only"))
+                {
+                    await CheckSharingMcp(window, row, store, sharedPath);
+                    Console.WriteLine($"PASS {checks} isolated sharing-mcp checks");
+                    return;
+                }
                 if (args.Contains("--library-trash-only"))
                 {
                     await CheckLibraryTrash(rootDir, client, row, sharedPath, other, otherBinding, session, otherStore.GetSettings().Profile.DeviceId);
