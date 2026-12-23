@@ -790,7 +790,11 @@
                 <TabItem Header="下载">
                     <Grid Margin="24,20">
                         <Border Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <TextBlock Text="下载任务" Style="{StaticResource CardHeading}" Margin="0,0,0,16"/>
+                            <DockPanel Margin="0,0,0,14" LastChildFill="False">
+                                <TextBlock Text="下载任务" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
+                                <Button x:Name="CheckLibraryUpdatesButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                                        Content="检查资源更新" Click="CheckLibraryUpdates_Click"/>
+                            </DockPanel>
                             <Grid Grid.Row="1">
                                 <ListBox x:Name="DownloadsGrid" ItemsSource="{Binding Downloads}" SelectionChanged="DownloadsGrid_SelectionChanged">
                                     <ListBox.ItemTemplate>
@@ -811,6 +815,16 @@
                                                 <StackPanel Grid.Column="2" HorizontalAlignment="Right">
                                                     <TextBlock Text="{Binding Status}" Style="{StaticResource StatusTextStyle}" HorizontalAlignment="Right"/>
                                                     <TextBlock Text="{Binding Progress}" Style="{StaticResource Meta}" Margin="0,5,0,0"/>
+                                                    <Button Content="{Binding UpdateText}" Click="ReviewLibraryUpdate_Click" Height="30" Padding="12,0"
+                                                            HorizontalAlignment="Right" Margin="0,6,0,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding UpdateText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                 </StackPanel>
                                                 <ProgressBar x:Name="TaskBar" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,12,0,0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Height="5" Foreground="{StaticResource Accent}" Background="#E8EDF5" BorderThickness="0"/>
                                                 <TextBlock x:Name="TaskError" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Error}" Foreground="#B74650" TextWrapping="Wrap" Margin="0,8,0,0"/>

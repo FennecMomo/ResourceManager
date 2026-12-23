@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--library-stdio-only"))
+                {
+                    await CheckLibraryStdio(window, row, sharedPath);
+                    Console.WriteLine($"PASS {checks} isolated stdio MCP checks");
+                    return;
+                }
                 if (args.Contains("--download-queue-only"))
                 {
                     await CheckDownloadQueue(window, one, row, store, rootDir, client);
@@ -98,6 +104,13 @@ internal static partial class Program
                     return;
                 }
                 var first = await client.PublishLibraryAsync(row.Binding, () => row.Session, null, "示例", "代码模块", "初版", sharedPath, null, default);
+                if (args.Contains("--library-updates-only"))
+                {
+                    await CheckLibraryUpdates(window, row, store, rootDir, client, other, otherBinding, session, first, sharedPath,
+                        otherStore.GetSettings().Profile.DeviceId);
+                    Console.WriteLine($"PASS {checks} isolated version update checks");
+                    return;
+                }
                 if (args.Contains("--library-download-only"))
                 {
                     var downloads = Directory.CreateDirectory(Path.Combine(rootDir, "指定目录")).FullName;

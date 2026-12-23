@@ -5,7 +5,7 @@ description: 当用户要把文件或文件夹发给另一台设备、跨设备�
 
 # ResourceManager
 
-For versioned team assets, use the resource-library Skill and the resource_manager_library_* tools. Search or inspect with resource_manager_library_get, create an asset with resource_manager_library_publish, change metadata with resource_manager_library_edit, and add a version with resource_manager_library_commit. Check the selected server, device permissions and current revision or version before any requested write. Keep setup verification read-only.
+For versioned team assets, use the resource-library Skill and the resource_manager_library_* tools. Find assets with resource_manager_library_search, inspect with resource_manager_library_get, create with resource_manager_library_publish, change metadata with resource_manager_library_edit, and add a version with resource_manager_library_commit. Check for new versions of downloaded assets using resource_manager_library_check_updates. Check the selected server, device permissions and current revision or version before any requested write. Keep setup verification read-only.
 
 ResourceManager connects this computer to known devices and configured servers. Use its MCP tools for cross-device resource requests, even when the user does not name ResourceManager. Start with `resource_manager_status` to confirm that the local client is running.
 

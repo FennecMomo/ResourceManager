@@ -62,6 +62,21 @@ public partial class MainWindow
     {
         var row = RequiredOnlineServer(args);
         if (!row.SupportsLibrary) return new(false, "library_requires_server_0.4.0");
+        if (command == "library_check_updates")
+        {
+            var report = await ReadLibraryUpdatesAsync(row, token);
+            return new(true, Data: new
+            {
+                serverId = row.Binding.Id, serverIdentity = row.Binding.ServerId,
+                checkedCount = report.Checked, unavailableItemIds = report.Unavailable,
+                updates = report.Updates.Select(update => new
+                {
+                    itemId = update.Item.Id, update.Item.Name, jobId = update.Download.Id, localPath = update.Download.TargetPath,
+                    localVersion = update.Local.Version, latestVersion = update.Latest.Number, update.Latest.FileName,
+                    update.Latest.Bytes, update.Latest.Note, update.Latest.Created, update.Ignored
+                }).ToArray()
+            });
+        }
         if (command == "library_search")
         {
             var query = Optional(args, "query", 200) ?? "";
@@ -116,6 +131,12 @@ public partial class MainWindow
         if (Servers.Count == 0) DisplayLibrary();
         LibraryCategory.ItemsSource = LibraryItem.Categories;
         if (LibraryCategory.SelectedIndex < 0) LibraryCategory.SelectedIndex = 0;
+        if (libraryUpdateTarget is { } target)
+        {
+            if (LibraryServer.SelectedItem != target.Server) LibraryServer.SelectedItem = target.Server;
+            else ReloadLibrary();
+            return;
+        }
         if (LibraryServer.SelectedIndex < 0 && Servers.Count > 0)
             LibraryServer.SelectedItem = Servers.FirstOrDefault(s => s.SupportsLibrary) ?? Servers[0];
         else ReloadLibrary();
@@ -161,6 +182,19 @@ public partial class MainWindow
     private void RefreshLibrary(object sender, RoutedEventArgs e) => ReloadLibrary();
     private void ReloadLibrary() => RunLibrary(async row =>
     {
+        if (libraryUpdateTarget is { } target && target.Server == row)
+        {
+            libraryUpdateTarget = null;
+            await LoadLibraryCatalog(row, null, target.ItemId, clearFilters: true);
+            if (SelectedLibrary?.Id != target.ItemId)
+            {
+                LibraryFeedback.Text = "这项资源已不可用。";
+                return;
+            }
+            LibraryList.ScrollIntoView(LibraryList.SelectedItem);
+            LibraryFeedback.Clear();
+            return;
+        }
         await LoadLibraryCatalog(row, libraryScope, SelectedLibrary?.Id);
         LibraryFeedback.Text = !row.SupportsLibraryFolders ? "标签、项目目录和全局引用需要服务端 0.8.0 或更高版本。" :
             cards.Length == 0 ? "尚无资源，可以新建资源。" : "";

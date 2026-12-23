@@ -22,6 +22,11 @@ public static partial class ResourceManagerMcpTools
     public static Task<string> LibraryGet(string serverId, string itemId) =>
         LibraryCall("library_get", new { serverId, itemId });
 
+    [McpServerTool(Name = "resource_manager_library_check_updates", ReadOnly = true),
+     Description("检查本机已成功下载的资源库版本，返回可更新项、原路径、最新版本说明和忽略状态。serverId 用 list_servers 的 id。不会弹窗、下载或改变提醒。")]
+    public static Task<string> LibraryCheckUpdates(string serverId) =>
+        LibraryCall("library_check_updates", new { serverId });
+
     [McpServerTool(Name = "resource_manager_library_get_cover", ReadOnly = true),
      Description("读取资源的示例图，返回 PNG/JPEG 图像。无封面时返回 hasCover=false。")]
     public static async Task<CallToolResult> LibraryGetCover(string serverId, string itemId, CancellationToken cancellationToken = default)

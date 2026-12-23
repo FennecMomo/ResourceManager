@@ -122,7 +122,7 @@ public partial class HelpWindow : Window
             [T("01", "发起任务", "选择资源和保存位置。一次最多传输两项，进度球显示最早启动且仍在传输的任务和排队数。"),
              T("02", "处理暂停或中断", "选中正在下载或排队的任务可点击“暂停任务”。选中已暂停或中断的任务可点击“继续任务”。"),
              T("03", "查找结果", "下载完成后点击“打开保存位置”；不再需要的任务可从列表移除。")],
-            "资源库文件及文件夹校验后再保存，重名时自动编号。移除任务保留已保存的文件。"),
+            "点击“检查资源更新”对比已下载的资源库版本。点“下载新版”会在原目录另存，重名自动编号。“忽略此版本”保留后续版本提醒。移除最后一条完成记录后停止跟踪，本地文件保留。"),
 
         new("06", "反馈", "提交问题和建议并追踪处理状态",
             "反馈可发送到已配置的反馈服务端，或在登录个人 GitHub 后提交。页面下方可以查看历史记录和状态。",
@@ -165,6 +165,7 @@ public partial class HelpWindow : Window
              new("resource_manager_send_resource_card", "发送已发布资源卡片"),
              new("resource_manager_library_search", "按项目目录、标签和关键词检索资源与历史版本"),
              new("resource_manager_library_fetch", "下载并校验资源库指定版本"),
+             new("resource_manager_library_check_updates", "检查已下载的资源库资源是否有新版本"),
              new("resource_manager_library_get", "查看资料、版本、权限、在线授权候选和引用位置"),
              new("resource_manager_library_get_cover", "读取示例图"),
              new("resource_manager_library_publish", "从本机文件或文件夹发布新资源 v1"),
@@ -241,7 +242,7 @@ public partial class HelpWindow : Window
         using var libraryReader = new StreamReader(libraryStream);
         var librarySkill = libraryReader.ReadToEnd().TrimEnd();
         return $"""
-            请帮我把当前 Agent 接入本机资源管理器。我需要它查找、下载和发布团队模型、音频、图像、代码模块，编辑资料、提交版本、管理项目引用和编辑授权，也会用它跨设备查找和发送文件。
+            请帮我把当前 Agent 接入本机资源管理器。我需要它查找、下载和发布团队模型、音频、图像、代码模块，编辑资料、提交版本、检查资源更新、管理项目引用和编辑授权，也会用它跨设备查找和发送文件。
 
             本机 Windows 客户端的程序路径为 {path}
             保持桌面客户端运行。请在同一个 Windows 用户下注册名为 resource-manager 的 stdio MCP。使用上面的程序作为命令，单独传入 --mcp 参数。请按当前宿主支持的用户级配置格式接入，下面的 JSON 供支持 mcpServers 的宿主使用。

@@ -18,7 +18,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
     public const int MaxRequestCharacters = 32768;
     private static readonly HashSet<string> Commands =
     [
-        "library_search", "library_fetch", "library_get", "library_get_cover", "library_list_folders",
+        "library_search", "library_fetch", "library_get", "library_get_cover", "library_list_folders", "library_check_updates",
         "library_publish", "library_commit", "library_edit", "library_create_folder", "library_move",
         "library_reference", "library_unreference", "library_set_editor",
         "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",

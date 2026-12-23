@@ -320,6 +320,7 @@ public partial class MainWindow : Window
 
     private async Task TimerTickAsync()
     {
+        if (DateTimeOffset.UtcNow >= nextLibraryUpdateCheck) _ = CheckLibraryUpdatesAsync(manual: false);
         if (DateTimeOffset.UtcNow >= nextAutomaticDiscovery)
         {
             if (CanChooseServerAutomatically) ScanServers();
@@ -1318,7 +1319,10 @@ public partial class MainWindow : Window
     {
         var note = job.Library?.Note ?? peerCatalogs.GetValueOrDefault(job.PeerId)?.FirstOrDefault(r => r.Id == job.ResourceId)?.Note ?? "";
         return new DownloadRow(job, job.Library?.Name ?? job.ResourceName, existingSource ?? DownloadSourceName(job), job.Status,
-            $"{SizeText(job.DownloadedBytes)} / {SizeText(job.TotalBytes)}", job.TargetPath, job.Error ?? "", note);
+            $"{SizeText(job.DownloadedBytes)} / {SizeText(job.TotalBytes)}", job.TargetPath, job.Error ?? "", note)
+        {
+            UpdateText = availableLibraryUpdates.TryGetValue(job.Id, out var update) ? $"查看更新 v{update.Latest.Number}" : ""
+        };
     }
 
     private ActiveDownload? QueueDownload(string id, bool animate = true, CancellationToken token = default)
@@ -1364,6 +1368,7 @@ public partial class MainWindow : Window
             UpdateDownloadProgressSafely(starting, cancellationToken);
             var progress = new Progress<DownloadJob>(job => UpdateDownloadProgressSafely(job, cancellationToken));
             await RunResourceDownloadAsync(id, progress, cancellationToken);
+            if (!exiting && transfer.Progress?.Library is { } library) LibraryDownloadChanged(library);
             if (!exiting && !removingDownloads.Contains(id)) SetStatus("下载完成。本地文件在发布者离线时仍可使用。");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1452,6 +1457,7 @@ public partial class MainWindow : Window
             }
             var latest = store.GetDownload(row.Job.Id) ?? row.Job;
             await Task.Run(() => downloader.RemoveJob(row.Job.Id, latest.Status != "已完成"));
+            if (latest.Library != null) LibraryDownloadChanged(latest.Library);
             SetStatus(latest.Status == "已完成" ? "下载记录已移除，本地文件已保留。" : "下载记录已移除，已保存文件和无法确认归属的内容已保留。");
         }
         catch (Exception ex) { ShowError("移除下载任务失败", ex); }
@@ -2413,6 +2419,7 @@ public sealed record FavoriteRow(Favorite Favorite, string Name, string PeerName
 }
 public sealed record DownloadRow(DownloadJob Job, string Name, string PeerName, string Status, string Progress, string Target, string Error, string Note)
 {
+    public string UpdateText { get; init; } = "";
     public string NoteText => string.IsNullOrEmpty(Note) ? "" : $"备注：{Note}";
     public double Percent => Job.TotalBytes > 0 ? Math.Clamp(Job.DownloadedBytes * 100d / Job.TotalBytes, 0, 100) : Job.Status == "已完成" ? 100 : 0;
 }

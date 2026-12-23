@@ -52,6 +52,7 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 | `resource_manager_send_resource_card` | 发送已发布资源卡片 | 对外发送 |
 | `resource_manager_library_search` | 搜索版本化资源 | 只读 |
 | `resource_manager_library_fetch` | 读取指定版本并校验 | 写入本机并返回实际路径 |
+| `resource_manager_library_check_updates` | 比较已下载资源与服务器版本 | 只读 |
 | `resource_manager_library_get` | 查看资料、版本、权限、在线授权候选和引用位置 | 只读 |
 | `resource_manager_library_get_cover` | 读取示例图 | 只读 |
 | `resource_manager_library_publish` | 从本机文件或文件夹发布新资源 v1 | 写入服务器 |
@@ -94,6 +95,7 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 Windows 1.10.0 增加资料编辑、提交版本和组织资源的接口。连接的桌面客户端与 MCP 命令都应使用新版。旧会话工具清单可能仍停留在搜索和下载，重连后先检查 `tools/list`。只读验证可使用 `library_get`，无需用上传试权限。下文省略统一前缀 `resource_manager_`。
 
 - `library_get(serverId, itemId)` 返回 `item`、`currentVersion`、`canEdit`、`canManageEditors`、`eligibleEditors` 和引用路径。`library_get_cover` 返回图像块，无图返回 `hasCover=false`。
+- `library_check_updates(serverId)` 只读比较此服务器已下载的资源。返回 checkedCount、unavailableItemIds 和 updates，含本机版本、路径、最新版本、说明和忽略状态。不会触发提醒或下载。`check_updates` 仍用于检查客户端程序更新。
 - `library_publish(serverId, path, name, category)` 创建 v1，支持可选的 note、description、tags、folder、coverPath。path 与 coverPath 均使用本机绝对路径。`supportsLibraryEditing` 对应服务端 0.6.0 起，标签和目录需 `supportsLibraryFolders`。
 - `library_edit(serverId, itemId, revision)` 修改资料，`revision` 取 `item.revision`。只提交变更字段，tags 整体替换，[] 清空，`clearCover=true` 删除封面。`library_move` 还要指定 folder，移回全局时填“全局资源”。
 - `library_commit(serverId, itemId, baseVersion, path, note)` 追加文件版本。`baseVersion` 取 `currentVersion`。两个版本号各自检查，过期时重新读取并核对，不自动覆盖。`library_set_editor` 仅发布者可用，授权选 `eligibleEditors` 的 deviceId，撤销选 `item.editors` 已有 ID。

@@ -129,6 +129,8 @@ public partial class MainWindow
                     cursor = snapshot.Cursor; retry = 1; failures = 0;
                     row.Update("在线", null, snapshot);
                     SelectConnectedServer(row);
+                    if ((justConnected || libraryChanged) && row.SupportsLibrary && chatDesktopIntegration)
+                        _ = CheckLibraryUpdatesAsync(manual: false);
                     if ((justConnected || libraryChanged) && row.SupportsLibrary && Tabs.SelectedItem == LibraryTab &&
                         (LibraryServer.SelectedItem == null || LibraryServer.SelectedItem == row)) OpenLibrary();
                     if (save) SaveServerState(row);

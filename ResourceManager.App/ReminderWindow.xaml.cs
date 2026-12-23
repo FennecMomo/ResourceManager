@@ -11,6 +11,27 @@ public partial class ReminderWindow : Window
     private bool closed;
     internal bool Snoozed { get; private set; }
 
+    internal ReminderWindow(LibraryUpdate update)
+    {
+        InitializeComponent();
+        Title = ReminderHeading.Text = "资源库有新版本";
+        SenderText.Text = update.Local.ServerName;
+        ResourceNameText.Text = update.Item.Name;
+        ResourceMetaText.Text = $"本地 v{update.Local.Version}   →   最新 v{update.Latest.Number}    ·    {SizeText(update.Latest.Bytes)}";
+        NoteScroll.MaxHeight = Math.Clamp(SystemParameters.WorkArea.Height - 370, 90, 240);
+        NoteText.Text = string.IsNullOrWhiteSpace(update.Latest.Note) ? "此版本未填写更新说明。" : update.Latest.Note;
+        SentText.Text = $"发布于 {update.Latest.Created.LocalDateTime:yyyy-MM-dd HH:mm}。新版另存到原目录，保留本地文件。";
+        DownloadButton.Content = "下载新版";
+        ViewLibraryButton.Visibility = IgnoreLibraryButton.Visibility = Visibility.Visible;
+        MuteButton.Visibility = DismissButton.Visibility = Visibility.Collapsed;
+    }
+
+    internal void ShowLibraryError(string message)
+    {
+        SnoozeError.Text = message;
+        SnoozeError.Visibility = Visibility.Visible;
+    }
+
     public ReminderWindow(string server, ScheduledNotice notice, Func<CancellationToken, Task<bool>>? snooze = null)
     {
         InitializeComponent();

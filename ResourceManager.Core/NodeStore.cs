@@ -57,6 +57,8 @@ public sealed partial class NodeStore
                 job TEXT NOT NULL, relative TEXT NOT NULL, sha256 TEXT, partial_hash TEXT, tag TEXT,
                 PRIMARY KEY(job,relative));
             CREATE TABLE IF NOT EXISTS downloads (id TEXT PRIMARY KEY, peer_id TEXT NOT NULL, resource_id TEXT NOT NULL, resource_name TEXT NOT NULL, kind TEXT NOT NULL, target_path TEXT NOT NULL, status TEXT NOT NULL, downloaded_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL, error TEXT);
+            CREATE TABLE IF NOT EXISTS library_update_ignores (
+                server TEXT NOT NULL, item TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(server,item));
             CREATE TABLE IF NOT EXISTS peer_capabilities (device_id TEXT PRIMARY KEY, capabilities TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS chat_progress_cache(peer_id TEXT NOT NULL,message_id TEXT NOT NULL,json TEXT NOT NULL,PRIMARY KEY(peer_id,message_id));
             CREATE TABLE IF NOT EXISTS chat_download_progress(peer_id TEXT NOT NULL,message_id TEXT NOT NULL,state TEXT NOT NULL,done INTEGER NOT NULL,total INTEGER NOT NULL,PRIMARY KEY(peer_id,message_id));
