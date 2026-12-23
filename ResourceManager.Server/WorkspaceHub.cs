@@ -51,7 +51,7 @@ public sealed partial class WorkspaceHub : BackgroundService
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, "notices-v1"]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, "notices-v1"]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {

@@ -1,5 +1,22 @@
 namespace ResourceManager.Core;
 
+public static class LibrarySkill
+{
+    public const string Category = "Skill";
+    public const string Feature = "library-skills-v1";
+    public const string EntryPoint = "SKILL.md";
+    public const string InvalidSource = "请选择独立 Skill 文件夹（根目录包含非空的 SKILL.md）或单独的 SKILL.md 文件。";
+
+    public static bool IsEntryPoint(string path, long size) =>
+        size > 0 && path.Equals(EntryPoint, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsSource(string path)
+    {
+        var file = new FileInfo(Directory.Exists(path) ? Path.Combine(path, EntryPoint) : path);
+        return file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsEntryPoint(file.Name, file.Length);
+    }
+}
+
 public sealed record LibraryVersion(int Number, string Storage, string FileName, ResourceKind Kind, long Bytes,
     string Author, DateTimeOffset Created, string Note)
 {
@@ -9,7 +26,7 @@ public sealed record LibraryItem(string Id, string Name, string Category, string
     string Description = "", int Revision = 0, bool HasCover = false, Dictionary<string, LibraryContact>? Contacts = null,
     string[]? Tags = null, string FolderId = "")
 {
-    public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", "其他"];
+    public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", LibrarySkill.Category, "其他"];
     public string Label => $"{Name}   ·   v{Versions.Length}";
     public bool CanEdit(string device) => Owner == device || Editors.Contains(device);
     public bool Matches(string query) => string.IsNullOrWhiteSpace(query) ||
@@ -43,6 +60,8 @@ public sealed partial class WorkspaceClient
         string name, string category, string note, string path, IProgress<UploadJob>? progress, CancellationToken ct, LibraryEdit? details = null)
     {
         WorkspaceSession Active() => session() ?? throw new IOException("请先连接服务器。");
+        if ((details?.Category ?? previous?.Category ?? category) == LibrarySkill.Category && !LibrarySkill.IsSource(path))
+            throw new ArgumentException(LibrarySkill.InvalidSource);
         // Probe before sending bytes to older servers.
         await LibraryAsync(binding, Active(), ct).ConfigureAwait(false);
         var manager = new WorkspaceUploadManager(store, this);

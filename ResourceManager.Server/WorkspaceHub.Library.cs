@@ -62,8 +62,10 @@ public sealed partial class WorkspaceHub
                 if (request.BaseVersion != item.Versions.Length)
                     throw new WorkspaceException("已有更新，请刷新并核对最新版本后重新提交。", HttpStatusCode.Conflict);
 
+                var entries = Entries(request.Storage);
+                if ((request.Details?.Category ?? item.Category) == LibrarySkill.Category) RequireSkill(entries);
                 var version = new LibraryVersion(item.Versions.Length + 1, request.Storage, stored.Spec.Name,
-                    stored.Spec.Kind, Entries(request.Storage).Sum(e => e.Size), device, DateTimeOffset.UtcNow, request.Note.Trim());
+                    stored.Spec.Kind, entries.Sum(e => e.Size), device, DateTimeOffset.UtcNow, request.Note.Trim());
                 item = item with { Versions = [version, .. item.Versions] };
                 using var db = Open();
                 using var tx = db.BeginTransaction();
@@ -81,6 +83,12 @@ public sealed partial class WorkspaceHub
                 return Task.FromResult(item);
             }
         }, ct);
+
+    private static void RequireSkill(StoredEntry[] entries)
+    {
+        if (!entries.Any(e => !e.Directory && LibrarySkill.IsEntryPoint(e.Path, e.Size)))
+            throw new WorkspaceException(LibrarySkill.InvalidSource, HttpStatusCode.BadRequest);
+    }
 
     private static LibraryItem ApplyEdit(Microsoft.Data.Sqlite.SqliteTransaction tx, LibraryItem item, LibraryEdit edit)
     {
@@ -130,6 +138,8 @@ public sealed partial class WorkspaceHub
             Authenticate(token, device, false);
             var item = FindLibrary(id) ?? throw new KeyNotFoundException();
             if (!item.CanEdit(device)) throw new WorkspaceException("没有修改权限。", HttpStatusCode.Forbidden);
+            if (edit.Category == LibrarySkill.Category && item.Category != LibrarySkill.Category)
+                RequireSkill(Entries(item.Versions[0].Storage));
             using var db = Open();
             using var tx = db.BeginTransaction();
             item = ApplyEdit(tx, item, edit);

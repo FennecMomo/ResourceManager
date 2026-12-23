@@ -85,6 +85,12 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--skill-storage-only"))
+                {
+                    await CheckSkillStorage(rootDir, store, client, row, other, otherBinding, session);
+                    Console.WriteLine($"PASS {checks} isolated Skill storage checks");
+                    return;
+                }
                 if (args.Contains("--library-stdio-only"))
                 {
                     await CheckLibraryStdio(window, row, sharedPath);
