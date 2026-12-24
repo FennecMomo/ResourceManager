@@ -106,6 +106,17 @@ internal static partial class Program
                 }
                 if (args.Contains("--feedback-mcp-only"))
                 {
+                    one.FeedbackIdentity = Guid.NewGuid().ToString("N");
+                    var expected = window.Servers.Single(s => s.Address == two.Address).Binding.ServerId;
+                    two.FeedbackIdentity = expected;
+                    await CallAsync("RefreshFeedbackServerAsync");
+                    var field = typeof(MainWindow).GetField("feedbackServerBinding", Private)!;
+                    Require(field.GetValue(window) is FeedbackServerBinding chosen && chosen.ServerId == expected
+                        && chosen.BaseUrl.TrimEnd('/') == two.Address, "feedback uses an online binding without UDP and rejects an unrelated server identity");
+                    one.FeedbackIdentity = row.Binding.ServerId;
+                    await CallAsync("RefreshFeedbackServerAsync");
+                    Require((field.GetValue(window) as FeedbackServerBinding)?.ServerId == expected,
+                        "feedback keeps the last verified server when two are online");
                     await CheckFeedbackMcp(window, row, store, sharedPath);
                     Console.WriteLine($"PASS {checks} isolated feedback-mcp checks");
                     return;
@@ -596,6 +607,7 @@ internal static partial class Program
     {
         public string Address => app.Urls.Single();
         public volatile bool LegacyLibrary;
+        public volatile string? FeedbackIdentity;
         public Func<WorkspaceResourceRequest, CancellationToken, Task>? BeforeRead;
         public static async Task<Host> Start(string path, string address = "http://127.0.0.1:0", bool simulateUpgrade = false)
         {
@@ -629,6 +641,8 @@ internal static partial class Program
                     });
                 });
             }
+            app.MapGet("/api/v1/capabilities", () => new FeedbackServerCapabilities(host.FeedbackIdentity ?? "",
+                "隔离服务", "0.10.2", FeedbackRules.Protocol, 10, 26214400, 52428800));
             app.MapWorkspace();
             await app.StartAsync();
             return host;

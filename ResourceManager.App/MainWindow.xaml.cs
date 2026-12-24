@@ -80,6 +80,7 @@ public partial class MainWindow : Window
     private bool routerInfoRefreshing;
     private string? currentRouterWanIp;
     private FeedbackServerBinding? feedbackServerBinding;
+    private FeedbackServerBinding? lastFeedbackServer;
     private GitHubSession? feedbackGitHubSession;
     private string? feedbackGitHubLogin;
     private bool feedbackInitialized;
@@ -1815,7 +1816,7 @@ public partial class MainWindow : Window
         var secrets = feedbackSecrets.Load();
         feedbackGitHubSession = secrets.GitHub;
         feedbackGitHubLogin = secrets.GitHubLogin;
-        feedbackServerBinding = secrets.Server;
+        feedbackServerBinding = lastFeedbackServer = secrets.Server;
         var draft = feedbackStore.GetDraft();
         if (DateTimeOffset.TryParse(feedbackStore.GetSetting("last_submit_utc"), out var previousSubmit))
             lastFeedbackSubmitUtc = previousSubmit;
@@ -1940,12 +1941,11 @@ public partial class MainWindow : Window
             if (found is null)
             {
                 feedbackServerBinding = null;
-                SaveFeedbackSecrets();
                 RefreshFeedbackTargets();
-                FeedbackTargetStatusText.Text = "未找到局域网服务端；请确认服务端已启动并允许专用网络访问。";
+                FeedbackTargetStatusText.Text = "未找到可用的反馈服务端，请检查服务器连接后刷新。";
                 return;
             }
-            feedbackServerBinding = new FeedbackServerBinding(found.Value.Capabilities.ServerId,
+            feedbackServerBinding = lastFeedbackServer = new FeedbackServerBinding(found.Value.Capabilities.ServerId,
                 found.Value.Capabilities.Name, found.Value.BaseUrl, FeedbackClientId());
             SaveFeedbackSecrets();
             RefreshFeedbackTargets(preferServer: true);
@@ -1955,7 +1955,6 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             feedbackServerBinding = null;
-            SaveFeedbackSecrets();
             RefreshFeedbackTargets();
             FeedbackTargetStatusText.Text = $"刷新服务端失败：{ex.Message}";
         }
@@ -1968,31 +1967,40 @@ public partial class MainWindow : Window
 
     private async Task<(FeedbackServerCapabilities Capabilities, string BaseUrl)?> FindFeedbackServerAsync()
     {
-        var candidates = new List<string>();
-        if (feedbackServerBinding is not null) candidates.Add(feedbackServerBinding.BaseUrl);
-        candidates.Add($"http://127.0.0.1:{FeedbackRules.DefaultApiPort}/");
-        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        var token = feedbackCancellation.Token;
+        var checkedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        async Task<(FeedbackServerCapabilities Capabilities, string BaseUrl)?> Probe(string address, string? expected)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(feedbackCancellation.Token);
-            timeout.CancelAfter(TimeSpan.FromMilliseconds(900));
+            token.ThrowIfCancellationRequested();
+            var candidate = address.TrimEnd('/') + "/";
+            if (!checkedEndpoints.Add(candidate)) return null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
             try
             {
                 var capabilities = await feedbackServerClient.GetCapabilitiesAsync(candidate, timeout.Token);
-                if (capabilities.Protocol == FeedbackRules.Protocol) return (capabilities, candidate);
+                if (capabilities.Protocol == FeedbackRules.Protocol && !string.IsNullOrWhiteSpace(capabilities.ServerId)
+                    && (expected == null || capabilities.ServerId == expected)) return (capabilities, candidate);
             }
-            catch (OperationCanceledException) when (!feedbackCancellation.IsCancellationRequested) { }
-            catch (Exception) { }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException or ArgumentException or UriFormatException) { }
+            return null;
         }
+
+        var previous = feedbackServerBinding ?? lastFeedbackServer;
+        var online = Servers.Where(row => !row.Discovered && row.Verified && row.Session != null
+                && Uri.TryCreate(row.Address, UriKind.Absolute, out var uri) && WorkspaceProtocol.CanUseHttp(uri))
+            .Select(row => row.Binding).OrderByDescending(b => b.ServerId == previous?.ServerId).ToArray();
+        if (previous != null && !online.Any(b => b.ServerId == previous.ServerId)
+            && await Probe(previous.BaseUrl, previous.ServerId) is { } saved) return saved;
+        foreach (var binding in online)
+            if (await Probe(binding.Address, binding.ServerId) is { } connected) return connected;
+        if (await Probe($"http://127.0.0.1:{FeedbackRules.DefaultApiPort}/", null) is { } local) return local;
         var discovered = await FeedbackServerDiscovery.DiscoverAsync(duration: TimeSpan.FromSeconds(1.4),
-            cancellationToken: feedbackCancellation.Token);
-        var server = discovered.FirstOrDefault();
-        if (server is null) return null;
-        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(feedbackCancellation.Token))
-        {
-            timeout.CancelAfter(TimeSpan.FromMilliseconds(900));
-            var capabilities = await feedbackServerClient.GetCapabilitiesAsync(server.BaseUrl, timeout.Token);
-            return capabilities.Protocol == FeedbackRules.Protocol ? (capabilities, server.BaseUrl) : null;
-        }
+            cancellationToken: token, allInterfaces: true);
+        foreach (var server in discovered.OrderByDescending(s => s.ServerId == previous?.ServerId))
+            if (await Probe(server.BaseUrl, server.ServerId) is { } found) return found;
+        return null;
     }
 
     private Task RefreshFeedbackTargetHealthAsync() => RefreshFeedbackServerAsync();
@@ -2091,7 +2099,7 @@ public partial class MainWindow : Window
         return session;
     }
 
-    private void SaveFeedbackSecrets() => feedbackSecrets.Save(feedbackGitHubSession, feedbackGitHubLogin, feedbackServerBinding);
+    private void SaveFeedbackSecrets() => feedbackSecrets.Save(feedbackGitHubSession, feedbackGitHubLogin, feedbackServerBinding ?? lastFeedbackServer);
 
     private void FeedbackAddAttachments_Click(object sender, RoutedEventArgs e)
     {

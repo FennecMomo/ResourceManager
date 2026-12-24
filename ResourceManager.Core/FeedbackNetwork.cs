@@ -14,7 +14,8 @@ public sealed class FeedbackServerClient : IDisposable
 
     public FeedbackServerClient(TimeSpan? timeout = null)
     {
-        http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(30) };
+        // Use the same LAN route for discovery probes, submissions and history queries.
+        http = WorkspaceNetwork.CreateClient(timeout ?? TimeSpan.FromSeconds(30), bufferLimit: 1024 * 1024);
     }
 
     public async Task<FeedbackServerCapabilities> GetCapabilitiesAsync(string baseUrl, CancellationToken cancellationToken = default) =>
