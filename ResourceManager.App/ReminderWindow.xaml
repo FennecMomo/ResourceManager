@@ -46,7 +46,7 @@
     <StackPanel Margin="24">
         <TextBlock x:Name="ReminderHeading" Text="收到资源提醒" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
         <TextBlock x:Name="SenderText" Foreground="{StaticResource Muted}" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap"/>
-        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,18,0,0">
+        <Border x:Name="ReminderContent" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,18,0,0">
             <StackPanel>
                 <TextBlock x:Name="ResourceNameText" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="ResourceMetaText" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"/>

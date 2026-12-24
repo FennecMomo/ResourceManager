@@ -1,0 +1,127 @@
+<UserControl x:Class="ResourceManager.App.ToolboxView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Field" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,4,0,3"/>
+            <Setter Property="Foreground" Value="#263B5B"/>
+        </Style>
+        <Style x:Key="Toggle" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="Box" CornerRadius="4" Width="18" Height="18" Background="{DynamicResource InsetSurface}" BorderThickness="1" BorderBrush="#97ABCB">
+                            <Path x:Name="Mark" Data="M3,8 L7,12 13,4" Stroke="White" StrokeThickness="2" Visibility="Collapsed"/>
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center" Margin="7,0,0,0"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource BlueSurface}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#2451BF"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".7"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value></Setter>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,14">
+            <Button x:Name="NewEntry" Content="＋ 新建提醒" DockPanel.Dock="Right" Style="{DynamicResource BlueAction}" Click="CreateEntry"/>
+            <Button x:Name="Reminders" Style="{DynamicResource BlueAction}" Content="定时提醒" Click="ChooseTool" Width="110"/>
+            <Button x:Name="Memos" Style="{DynamicResource SoftAction}" Content="备忘录" Click="ChooseTool" Width="110" Margin="8,0,0,0" HorizontalAlignment="Left"/>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition Width=".82*" MinWidth="248" MaxWidth="385"/><ColumnDefinition Width="14"/><ColumnDefinition MinWidth="415"/></Grid.ColumnDefinitions>
+            <Border Background="{DynamicResource PaperSurface}" Style="{DynamicResource Card}" Padding="10">
+                <Grid>
+                    <ListBox x:Name="Entries" BorderThickness="0" Background="Transparent" SelectionChanged="ChooseEntry" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" AutomationProperties.Name="工具箱记录">
+                        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                            <Setter Property="Template"><Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Entry" Background="{DynamicResource PaperSurface}" Margin="0,0,5,8" CornerRadius="10" BorderThickness="1.5" BorderBrush="#DAE4F1" Padding="11">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Entry" Property="BorderBrush" Value="#90B3EA"/></Trigger>
+                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Entry" Property="BorderBrush" Value="#2964CC"/><Setter TargetName="Entry" Property="Background" Value="{DynamicResource SoftSurface}"/></Trigger>
+                                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Entry" Property="Opacity" Value=".5"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value></Setter>
+                        </Style></ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate><DataTemplate>
+                            <DockPanel>
+                                <Border Width="5" CornerRadius="2.5" Background="{Binding Tint}" Margin="0,0,10,0"/>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Label}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
+                                    <TextBlock Text="{Binding Status}" Margin="0,6,0,0" TextWrapping="Wrap" FontSize="13" Foreground="#425C7D"/>
+                                    <TextBlock Text="{Binding Detail}" Margin="0,5,0,0" FontSize="13" TextTrimming="CharacterEllipsis" Foreground="#536782"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="Empty" Text="还没有定时提醒" FontSize="15" Foreground="#627590" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Background="{DynamicResource PaperSurface}" Style="{DynamicResource Card}" Padding="17,13">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" x:Name="Delete" Style="{DynamicResource SoftAction}" Foreground="#AF3948" Content="删除" Click="AskDelete" Height="30" Visibility="Collapsed"/>
+                        <TextBlock x:Name="Heading" Text="新建提醒" Style="{DynamicResource CardHeading}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel x:Name="Actions" DockPanel.Dock="Bottom" Margin="0,7,0,0">
+                        <Button x:Name="Save" Style="{DynamicResource BlueAction}" Content="保存提醒" Click="SaveEntry" DockPanel.Dock="Right"/>
+                        <Button x:Name="Reset" Style="{DynamicResource SoftAction}" Content="重置" Click="ResetEntry" DockPanel.Dock="Right" Margin="0,0,8,0"/>
+                        <Button x:Name="Pause" Style="{DynamicResource SoftAction}" Content="停用" Click="ToggleReminder" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                    </DockPanel>
+                    <DockPanel x:Name="DeleteConfirm" DockPanel.Dock="Bottom" Margin="0,12,0,0" Visibility="Collapsed">
+                        <Button x:Name="ConfirmDelete" Style="{DynamicResource SoftAction}" Foreground="#AF3948" Content="确认删除" DockPanel.Dock="Right" Click="DeleteEntry"/>
+                        <Button x:Name="Keep" Style="{DynamicResource SoftAction}" Content="取消" DockPanel.Dock="Right" Click="CancelDelete" Margin="0,0,8,0"/>
+                        <TextBlock Text="删除这条记录？" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <ScrollViewer x:Name="Editor" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,10,0">
+                            <StackPanel x:Name="TitleField">
+                                <TextBlock Style="{StaticResource Field}" Text="标题"/>
+                                <TextBox x:Name="TitleText" Background="{DynamicResource InsetSurface}" MaxLength="80" AutomationProperties.Name="提醒标题"/>
+                            </StackPanel>
+                            <TextBlock x:Name="BodyLabel" Style="{StaticResource Field}" Text="提醒内容"/>
+                            <TextBox x:Name="Body" Background="{DynamicResource InsetSurface}" Height="100" VerticalContentAlignment="Top" Padding="10" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="内容"/>
+                            <TextBlock x:Name="TimeLabel" Style="{StaticResource Field}" Text="首次提醒时间"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="110"/><ColumnDefinition Width="97"/></Grid.ColumnDefinitions>
+                                <DatePicker x:Name="Day" Language="zh-CN" FontSize="14" Height="37" Padding="4" VerticalContentAlignment="Center" Background="{DynamicResource InsetSurface}" BorderBrush="#CBDAEB" AutomationProperties.Name="日期"/>
+                                <TextBox Grid.Column="1" x:Name="At" Padding="3,0" Background="{DynamicResource InsetSurface}" MaxLength="8" Margin="8,0" TextAlignment="Center" ToolTip="时:分 或 时:分:秒" AutomationProperties.Name="时间"/>
+                                <Button Grid.Column="2" x:Name="Soon" Content="5 分钟后" Click="SetSoon" Style="{DynamicResource SoftAction}"/>
+                            </Grid>
+                            <Grid x:Name="RepeatFields">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <CheckBox x:Name="Repeat" Style="{StaticResource Toggle}" Content="每天重复" Margin="0,8,0,0" Checked="ChangeRepeat" Unchecked="ChangeRepeat"/>
+                                    <TextBlock Style="{StaticResource Field}" Text="总次数（0 为不限）"/>
+                                    <TextBox x:Name="Limit" IsEnabled="{Binding IsChecked,ElementName=Repeat}" Background="{DynamicResource InsetSurface}" MaxLength="9" Text="1" AutomationProperties.Name="总次数"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <CheckBox x:Name="Delay" Style="{StaticResource Toggle}" Content="允许稍后提醒" Margin="0,8,0,0"/>
+                                    <TextBlock Style="{StaticResource Field}" Text="延时分钟数"/>
+                                    <TextBox x:Name="DelayMinutes" IsEnabled="{Binding IsChecked,ElementName=Delay}" Background="{DynamicResource InsetSurface}" MaxLength="9" Text="10" AutomationProperties.Name="稍后提醒分钟数"/>
+                                </StackPanel>
+                            </Grid>
+                            <WrapPanel x:Name="PinFields" Margin="0,18,0,0" Visibility="Collapsed">
+                                <CheckBox x:Name="Pinned" Style="{StaticResource Toggle}" Content="桌面置顶" Margin="0,0,24,0"/>
+                                <CheckBox x:Name="Locked" Style="{StaticResource Toggle}" IsEnabled="{Binding IsChecked,ElementName=Pinned}" Content="锁定位置"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <TextBlock x:Name="Feedback" Grid.Row="2" FontSize="13" Margin="4,7,0,0" TextWrapping="Wrap" Foreground="#344F76" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>

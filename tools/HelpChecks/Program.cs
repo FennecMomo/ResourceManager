@@ -78,8 +78,8 @@ internal static class Program
 
                 var navigation = (ListBox)main.FindName("NavList");
                 var tabs = (TabControl)main.FindName("Tabs");
-                Require(navigation.Items.Count == 10 && tabs.Items.Count == 10, "ten pages including resource library");
-                var sidebarOrder = new[] { "设备", "我的发布", "资源库", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "更新历程" };
+                Require(navigation.Items.Count == 11 && tabs.Items.Count == 11, "eleven pages including toolbox");
+                var sidebarOrder = new[] { "设备", "我的发布", "资源库", "聊天", "收藏", "下载", "反馈", "设置", "工具箱", "服务器", "更新历程" };
                 for (var index = 0; index < sidebarOrder.Length; index++)
                 {
                     navigation.SelectedIndex = index;
@@ -89,7 +89,7 @@ internal static class Program
                 navigation.SelectedIndex = 2;
                 Require(tabs.SelectedItem == main.LibraryTab && ((TextBlock)main.FindName("PageTitleText")).Text == "资源库",
                     "third sidebar item opens library directly below publications");
-                navigation.SelectedIndex = 9;
+                navigation.SelectedValue = "8";
                 root.UpdateLayout();
                 Require(tabs.SelectedIndex == 8 && ((TextBlock)main.FindName("PageTitleText")).Text == "更新历程",
                     "history navigation selects its page without shifting existing modules");
@@ -125,7 +125,7 @@ internal static class Program
                     root.Measure(size);
                     root.Arrange(new Rect(size));
                     root.UpdateLayout();
-                    navigation.ScrollIntoView(navigation.Items[8]);
+                    navigation.ScrollIntoView(navigation.SelectedItem);
                     Require(history.ActualWidth > 500 && history.ActualHeight > 300 &&
                         !main.IsVisible && ((ListBox)history.FindName("HistoryList")).ActualHeight > 250,
                         "history lays out at minimum and normal sizes without showing a window");

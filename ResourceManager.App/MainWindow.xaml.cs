@@ -266,6 +266,17 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             ShowActivated = true;
         }
+        if (chatDesktopIntegration)
+        {
+            Tools.Start(store, window =>
+            {
+                reminderWindows.Add(window);
+                window.Loaded += (_, _) => PositionReminderWindows();
+                window.SizeChanged += (_, _) => PositionReminderWindows();
+                window.Closed += (_, _) => { reminderWindows.Remove(window); PositionReminderWindows(); };
+                window.Show();
+            }, bar => bar.Show(), TimeProvider.System);
+        }
         try
         {
             await node.StartAsync(store.GetSettings().ListenPort);
@@ -662,6 +673,7 @@ public partial class MainWindow : Window
             ("服务器", "查看已保存的连接和局域网服务器"),
             ("更新历程", "沿着时间轴回看每个版本的功能新增与变化"),
             ("资源库", ""),
+            ("工具箱", ""),
         };
         var page = pages[Math.Clamp(Tabs.SelectedIndex, 0, pages.Length - 1)];
         AnimatePageChange(NavList.SelectedIndex);
@@ -2404,6 +2416,7 @@ public partial class MainWindow : Window
                 }
             }
         }
+        Tools.Stop();
         badgeTimeout.Stop();
         StopChatImages();
         aiRequestWindow?.Close();

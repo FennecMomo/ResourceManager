@@ -150,8 +150,7 @@ public partial class MainWindow
     {
         if (exiting || agentExitPending) return "client_exiting";
         if (checkingUpdate) return "update_in_progress";
-        if (libraryEditing || libraryNaming || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
-            return "unsaved_settings";
+        if (HasPendingClientEdits) return "unsaved_settings";
         if (preparingChatResource || preparingChatClipboardImage || editingServer || changingServer ||
             publishing || libraryTransfers > 0 || feedbackBusy || removingUploads.Count > 0 || removingDownloads.Count > 0)
             return "client_busy";

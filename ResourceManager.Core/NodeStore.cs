@@ -29,6 +29,7 @@ public sealed partial class NodeStore
         using var command = db.CreateCommand();
         command.CommandText = """
             PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS personal_tools(id TEXT PRIMARY KEY,kind TEXT NOT NULL,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS server_uploads(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS server_favorites(server TEXT NOT NULL,owner TEXT NOT NULL,resource TEXT NOT NULL,mode INTEGER NOT NULL,json TEXT NOT NULL,PRIMARY KEY(server,owner,resource,mode));
             CREATE TABLE IF NOT EXISTS server_bindings(id TEXT PRIMARY KEY,json TEXT NOT NULL);

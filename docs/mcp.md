@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.13.0）
+# ResourceManager 本机 MCP 接入（Windows 1.14.0）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 

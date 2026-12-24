@@ -52,6 +52,17 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated preferences MCP checks");
                     return;
                 }
+                if (args.Contains("--toolbox-only"))
+                {
+                    var toolsSettings = new SettingsEditorServices(() => false,
+                        _ => throw new InvalidOperationException("unexpected registry write"),
+                        (_, _) => Task.FromResult(true), _ => SettingsLeaveChoice.KeepEditing,
+                        (message, error) => throw new Exception(message, error));
+                    window = new MainWindow(false, toolsSettings, desktopIntegration: false);
+                    await CheckToolbox(window, new NodeStore());
+                    Console.WriteLine($"PASS {checks} isolated toolbox checks");
+                    return;
+                }
                 one = await Host.Start(Path.Combine(rootDir, "one"), simulateUpgrade: libraryOnly);
                 two = await Host.Start(Path.Combine(rootDir, "two"));
                 var store = new NodeStore(); using var client = new WorkspaceClient(store, "0.6.1");
@@ -438,7 +449,7 @@ internal static partial class Program
                 var ownGroup = store.GetResourceGroups().First();
                 var publishDialog = new ServerPublicationDialog(store, "group", ownGroup.Id, ownGroup.Name);
                 Require(publishDialog.Choices.Count() == 2 && !publishDialog.IsVisible, "publication dialog lists both server targets without showing a window"); publishDialog.Close();
-                Control<ListBox>("NavList").SelectedIndex = 8;
+                Control<ListBox>("NavList").SelectedValue = "7";
                 var directory = Control<ListBox>("ServerList");
                 Require(directory.SelectedItem is MainWindow.ServerTabRow { Status: "在线" }, "server directory initially highlights an active connection");
                 var ad = new FeedbackServerAdvertisement(FeedbackRules.DiscoveryProtocol, "response", row.Binding.ServerId,
@@ -480,7 +491,7 @@ internal static partial class Program
                 Require(directory.SelectedItem == candidate && !Control<Button>("ServerUploadButton").IsEnabled,
                     "refresh retains inspected server without enabling uploads to a discovery result");
                 Control<ListBox>("NavList").SelectedIndex = 0;
-                Control<ListBox>("NavList").SelectedIndex = 8;
+                Control<ListBox>("NavList").SelectedValue = "7";
                 Require(directory.SelectedItem is MainWindow.ServerTabRow { Status: "在线" }, "returning to server page focuses an online connection");
                 directory.SelectedItem = row;
                 var root = (FrameworkElement)window.Content;

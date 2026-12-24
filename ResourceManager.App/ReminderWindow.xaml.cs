@@ -9,6 +9,7 @@ public partial class ReminderWindow : Window
     private readonly DispatcherTimer autoCloseTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly Func<CancellationToken, Task<bool>>? snooze;
     private bool closed;
+    private readonly bool personal;
     internal bool Snoozed { get; private set; }
     internal bool Confirmed { get; private set; }
     internal bool Snoozing => snooze != null && !SnoozeButton.IsEnabled && !closed;
@@ -41,10 +42,11 @@ public partial class ReminderWindow : Window
         SnoozeError.Visibility = Visibility.Visible;
     }
 
-    public ReminderWindow(string server, ScheduledNotice notice, Func<CancellationToken, Task<bool>>? snooze = null)
+    public ReminderWindow(string server, ScheduledNotice notice, Func<CancellationToken, Task<bool>>? snooze = null, bool personal = false)
     {
         InitializeComponent();
         this.snooze = snooze;
+        this.personal = personal;
         Closed += (_, _) => closed = true;
         Title = ReminderHeading.Text = "定时提醒";
         SenderText.Text = server;
@@ -55,6 +57,13 @@ public partial class ReminderWindow : Window
         UpdateSchedule(notice);
         DismissButton.Content = "我知道了";
         DismissButton.Style = (Style)FindResource("BaseButton");
+        if (personal)
+        {
+            Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(228, 238, 253), 90);
+            ReminderContent.Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(238, 245, 255), 90);
+            DismissButton.Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(63, 124, 237), System.Windows.Media.Color.FromRgb(31, 82, 185), 90);
+            SnoozeButton.Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(214, 229, 250), 90);
+        }
         // Only peer resource reminders subscribe to the five-second timer.
     }
 
@@ -62,7 +71,8 @@ public partial class ReminderWindow : Window
     {
         var enabled = snooze != null && notice.SnoozeMinutes > 0;
         SnoozeButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        SentText.Text = $"服务器时间 {notice.ScheduledLocal:yyyy-MM-dd HH:mm}   ·   第 {notice.Number} 次" +
+        var when = notice.ScheduledLocal.ToString(personal ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm");
+        SentText.Text = $"{(personal ? "本机" : "服务器")}时间 {when}   ·   第 {notice.Number} 次" +
             (enabled ? $"   ·   可延时 {notice.SnoozeMinutes} 分钟" : "");
     }
 
@@ -82,7 +92,7 @@ public partial class ReminderWindow : Window
         catch (Exception ex)
         {
             if (closed) return;
-            SnoozeError.Text = ex is WorkspaceException { Code: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Conflict }
+            SnoozeError.Text = personal ? "未能保存延时，请检查本机资料目录。" : ex is WorkspaceException { Code: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Conflict }
                 ? "提醒任务已变更，无法延时。" : "未能确认延时，请检查服务器连接后重试。";
             SnoozeError.Visibility = Visibility.Visible;
             SnoozeButton.IsEnabled = true;

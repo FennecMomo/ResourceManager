@@ -99,7 +99,7 @@ internal static partial class Program
         Require(ServerDiagnosis.Explain(new SocketException((int)SocketError.AccessDenied), address).Contains("防火墙") &&
             ServerDiagnosis.Explain(new TimeoutException(), address).Contains("超时"), "firewall refusal and timeout have different explanations");
 
-        window.NavList.SelectedIndex = 8;
+        window.NavList.SelectedValue = "7";
         typeof(MainWindow).GetField("discoveredServers", Private)!.SetValue(window, new[] { unavailable, unavailable });
         typeof(MainWindow).GetMethod("RefreshServerDirectory", Private)!.Invoke(window, null);
         window.ServerList.SelectedItem = unavailable;

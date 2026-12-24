@@ -4,6 +4,9 @@ namespace ResourceManager.App;
 
 public partial class MainWindow
 {
+    private bool HasLibraryEdits => libraryEditing || libraryNaming || !string.IsNullOrWhiteSpace(LibraryMessage.Text);
+    private bool HasPendingClientEdits => HasLibraryEdits || Tools.HasDrafts || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
+
     internal Task<LocalControlResponse> HandleLocalControlAsync(LocalControlRequest request, CancellationToken token) =>
         Dispatcher.InvokeAsync(() => request.Command switch
         {
@@ -28,7 +31,7 @@ public partial class MainWindow
     private async Task<LocalControlResponse> ConnectLanFromControlAsync(LocalControlRequest request, CancellationToken token)
     {
         if (exiting || !node.IsRunning || workspaceClient == null) return new(false, "client_not_ready");
-        if (editingServer || changingServer || libraryEditing || libraryNaming || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
+        if (editingServer || changingServer || HasLibraryEdits || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
             return new(false, "client_busy");
         if (!Guid.TryParse(request.ServerId, out var expected) ||
             !Uri.TryCreate(request.ServerAddress, UriKind.Absolute, out var endpoint) ||
@@ -57,7 +60,7 @@ public partial class MainWindow
 
     private LocalControlResponse HandleLocalControl(LocalControlRequest request)
     {
-        var unsaved = libraryEditing || libraryNaming || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
+        var unsaved = HasPendingClientEdits;
         var state = new
         {
             protocol = 1,
