@@ -669,6 +669,7 @@ public partial class MainWindow : Window
         PageSubtitleText.Text = page.Subtitle;
     }
 
+    private int pageGeneration;
     private async void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, Tabs) || NavList is null || restoringSettingsPage) return;
@@ -677,15 +678,25 @@ public partial class MainWindow : Window
         currentPageIndex = targetPage;
         NavList.SelectedValue = targetPage.ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdatePageHeader();
+        var navigation = ++pageGeneration;
+        if (Tabs.SelectedItem != LibraryTab) coverLoad?.Cancel();
+        if (IsLoaded)
+        {
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            if (navigation != pageGeneration || targetPage != Tabs.SelectedIndex || exiting) return;
+        }
         if (Tabs.SelectedItem == LibraryTab && LibraryTab != null) OpenLibrary();
-        if (Tabs.SelectedIndex == 7) OpenServerDirectory();
+        if (targetPage == 7) OpenServerDirectory();
         if (!IsLoaded) return;
-        if (Tabs.SelectedIndex is 0 or 3) await RefreshAllAsync();
-        if (Tabs.SelectedIndex == 1) RefreshLocalView();
-        if (Tabs.SelectedIndex == 2) { RefreshChatConversations(); RefreshChatTimeline(); }
-        if (Tabs.SelectedIndex == 4) RefreshDownloadsView();
-        if (Tabs.SelectedIndex == 5) await RefreshFeedbackTargetHealthAsync();
-        if (Tabs.SelectedIndex == 6) await RefreshRouterInfoAsync();
+        switch (targetPage)
+        {
+            case 0 or 3: await RefreshAllAsync(skipIfBusy: true); break;
+            case 1: await RefreshPublicationPageAsync(navigation); break;
+            case 2: RefreshChatConversations(); RefreshChatTimeline(); break;
+            case 4: RefreshDownloadsView(); break;
+            case 5: await RefreshFeedbackTargetHealthAsync(); break;
+            case 6: await RefreshRouterInfoAsync(); break;
+        }
 
     }
 

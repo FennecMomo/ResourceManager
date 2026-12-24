@@ -24,8 +24,14 @@ public partial class MainWindow
 
     private async Task LoadLibraryCatalog(ServerTabRow row, string? scope, string? selected, bool clearFilters = false)
     {
-        var index = new LibraryIndex(await ReadLibraryCatalog(row, default));
+        var catalog = await ReadLibraryCatalog(row, updateCancellation.Token);
+        var index = await Task.Run(() => new LibraryIndex(catalog));
         if (row != LibraryServer.SelectedItem) return;
+        ApplyLibraryCatalog(row, index, scope, selected, clearFilters);
+    }
+
+    internal void ApplyLibraryCatalog(ServerTabRow row, LibraryIndex index, string? scope, string? selected, bool clearFilters)
+    {
         libraryIndex = index;
         libraryScope = row.SupportsLibraryFolders && scope != null && (scope == "" || index.Folders.ContainsKey(scope)) ? scope : null;
         if (string.IsNullOrEmpty(libraryScope)) choosingReference = false;
@@ -39,7 +45,7 @@ public partial class MainWindow
         }).ToArray();
         RefreshLibraryNavigation(row, clearFilters);
         ShowLibrary(selected);
-        LoadPictures(row);
+        lastLibraryLoad = Environment.TickCount64;
     }
 
     private void ResetLibraryFilters(bool skillsHub = false)
@@ -112,13 +118,6 @@ public partial class MainWindow
         bool hub = node.Tag is SkillsHubKey;
         libraryScope = hub ? null : node.Tag as string;
         SwitchReferenceMode(false, hub);
-    }
-
-    private void LibraryGridResized(object sender, SizeChangedEventArgs e)
-    {
-        var width = e.NewSize.Width;
-        if (!e.WidthChanged || width < 1) return;
-        ((Wpf.WrapPanel)sender).ItemWidth = Math.Min(270, Math.Floor(width / Math.Max(1, (int)(width / 178))));
     }
 
     private void UpdateLibraryScopeBar()

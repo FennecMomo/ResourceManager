@@ -176,6 +176,12 @@ internal static partial class Program
                     return;
                 }
                 var first = await client.PublishLibraryAsync(row.Binding, () => row.Session, null, "示例", "代码模块", "初版", sharedPath, null, default);
+                if (args.Contains("--gallery-only"))
+                {
+                    await CheckGallery(window, row, client, first);
+                    Console.WriteLine($"PASS {checks} isolated gallery checks");
+                    return;
+                }
                 if (args.Contains("--library-updates-only"))
                 {
                     await CheckLibraryUpdates(window, row, store, rootDir, client, other, otherBinding, session, first, sharedPath,

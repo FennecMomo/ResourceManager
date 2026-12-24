@@ -35,18 +35,21 @@ public partial class MainWindow
             }
         }
         public string Size => LibrarySize(item.Versions[0].Bytes);
-        public bool PictureLoaded { get; private set; }
-        public ImageSource Picture { get; private set; } = LibraryArtwork.Default(item.Category);
+        private ImageSource? picture;
+        public bool PictureLoaded => picture != null;
+        public ImageSource Picture => picture ?? LibraryArtwork.Default(item.Category);
         public event PropertyChangedEventHandler? PropertyChanged;
-        public void SetPicture(ImageSource image)
+        public void SetPicture(ImageSource? image)
         {
-            Picture = image;
-            PictureLoaded = true;
+            picture = image;
             PropertyChanged?.Invoke(this, new(nameof(Picture)));
         }
     }
     private LibraryCard[] cards = [];
     private CancellationTokenSource? coverLoad;
+    private LibraryTilePanel? libraryPanel;
+    private long? lastLibraryLoad;
+    private bool showingLibrary;
     private static string LibrarySize(long size) => size switch
     {
         >= 1073741824 => $"{size/1073741824d:0.#} GB",
@@ -134,6 +137,7 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
+        QueueLibraryPictures();
         if (libraryBusy || libraryEditing || libraryNaming || LibraryTrashPanel.Visibility == Visibility.Visible) return;
         if (Servers.Count == 0) DisplayLibrary();
         if (libraryUpdateTarget is { } target)
@@ -144,7 +148,7 @@ public partial class MainWindow
         }
         if (LibraryServer.SelectedIndex < 0 && Servers.Count > 0)
             LibraryServer.SelectedItem = Servers.FirstOrDefault(s => s.SupportsLibrary) ?? Servers[0];
-        else ReloadLibrary();
+        else if (lastLibraryLoad == null || Environment.TickCount64 - lastLibraryLoad >= 5000) ReloadLibrary();
     }
 
     private async void RunLibrary(Func<ServerTabRow, Task> work)
@@ -172,6 +176,7 @@ public partial class MainWindow
     {
         if (LibraryList == null) return;
         coverLoad?.Cancel();
+        lastLibraryLoad = null;
         cards = [];
         libraryIndex = new(new([], [], []));
         libraryScope = null;
@@ -210,27 +215,56 @@ public partial class MainWindow
             cards.Length == 0 ? "尚无资源，可以新建资源。" : "";
     });
 
-    private async void LoadPictures(ServerTabRow row)
+    private void LibraryRangeChanged(object sender, EventArgs args)
+    {
+        libraryPanel = (LibraryTilePanel)sender;
+        QueueLibraryPictures();
+    }
+
+    private async void QueueLibraryPictures()
     {
         coverLoad?.Cancel();
         coverLoad?.Dispose();
-        coverLoad = new();
+        coverLoad = null;
+        if (Tabs.SelectedItem != LibraryTab || LibraryServer.SelectedItem is not ServerTabRow row ||
+            row.Session is not { } session || exiting) return;
+        coverLoad = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
         var token = coverLoad.Token;
-        foreach (var card in cards.Where(c => c.Item.HasCover && !c.PictureLoaded))
+        try
         {
-            if (token.IsCancellationRequested || row.Session == null || exiting) return;
-            try
+            // Coalesce selection, resize and wheel events before contacting the server.
+            await Task.Delay(65, token);
+            var wanted = new List<LibraryCard>();
+            if (LibraryList.SelectedItem is LibraryCard selected) wanted.Add(selected);
+            if (libraryPanel is { } panel)
+                for (int i = panel.First; i < Math.Min(panel.End, LibraryList.Items.Count); i++)
+                    if (LibraryList.Items[i] is LibraryCard card && card != LibraryList.SelectedItem) wanted.Add(card);
+            // Retain a small warm cache, not hundreds of decoded 640px bitmaps.
+            foreach (var stale in cards.Where(c => c.PictureLoaded && !wanted.Contains(c)).Skip(24))
+                stale.SetPicture(null);
+            var pending = new Queue<LibraryCard>(wanted.Where(c => c.Item.HasCover && !c.PictureLoaded));
+            await Task.WhenAll(LoadNext(), LoadNext(), LoadNext());
+
+            async Task LoadNext()
             {
-                var result = await workspaceClient!.LibraryCoverAsync(row.Binding, row.Session, card.Item.Id, token);
-                if (token.IsCancellationRequested) return;
-                if (result.Bytes is not { Length: > 0 and <= 524288 }) continue;
-                card.SetPicture(LibraryArtwork.Decode(result.Bytes));
-                if (LibraryList.SelectedItem == card) LibraryPicture.Source = card.Picture;
-                if (editingItem?.Id == card.Item.Id && pendingCover == null) LibraryEditPicture.Source = card.Picture;
+                while (!token.IsCancellationRequested && pending.TryDequeue(out var card))
+                {
+                    try
+                    {
+                        var result = await workspaceClient!.LibraryCoverAsync(row.Binding, session, card.Item.Id, token);
+                        if (result.Bytes is not { Length: > 0 and <= 524288 }) continue;
+                        var image = await Task.Run(() => LibraryArtwork.Decode(result.Bytes), token);
+                        if (token.IsCancellationRequested || row.Session != session || exiting) return;
+                        card.SetPicture(image);
+                        if (LibraryList.SelectedItem == card) LibraryPicture.Source = image;
+                        if (editingItem?.Id == card.Item.Id && pendingCover == null) LibraryEditPicture.Source = image;
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                    catch (Exception ex) { AppLog.Write("资源封面不可用", ex); }
+                }
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-            catch (Exception ex) { AppLog.Write("资源封面不可用", ex); }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private void FilterLibrary(object sender, RoutedEventArgs e)
@@ -243,21 +277,33 @@ public partial class MainWindow
         var scope = choosingReference ? "" : libraryScope;
         var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
         var category = LibraryFilter.SelectedIndex > 0 ? LibraryFilter.SelectedItem as string : null;
-        var list = cards.Where(c => libraryIndex.Matches(c.Item, scope, LibraryQuery.Text, tag, category) &&
+        var query = LibraryQuery.Text;
+        var list = cards.Where(c => libraryIndex.Matches(c.Item, scope, query, tag, category) &&
             (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope))).ToArray();
         foreach (var card in list)
             card.ReferenceBadge = !string.IsNullOrEmpty(scope) && card.Item.FolderId == "" ? Visibility.Visible : Visibility.Collapsed;
         UpdateLibraryScopeBar();
-        LibraryList.ItemsSource = list;
-        LibraryList.SelectedItem = list.FirstOrDefault(c => c.Item.Id == id) ?? list.FirstOrDefault();
+        showingLibrary = true;
+        try
+        {
+            LibraryList.ItemsSource = list;
+            LibraryList.SelectedItem = list.FirstOrDefault(c => c.Item.Id == id) ?? list.FirstOrDefault();
+        }
+        finally { showingLibrary = false; }
         LibraryEmpty.Visibility = list.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         LibraryEmpty.Text = choosingReference ? "没有可引用的全局资源" :
             !string.IsNullOrEmpty(libraryScope) && LibraryQuery.Text.Length == 0 && LibraryFilter.SelectedIndex <= 0 && tag == null
             ? "此目录还没有资源" : "没有匹配的资源";
         DisplayLibrary();
+        QueueLibraryPictures();
     }
 
-    private void LibrarySelectionChanged(object sender, RoutedEventArgs e) => DisplayLibrary();
+    private void LibrarySelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (showingLibrary) return;
+        DisplayLibrary();
+        QueueLibraryPictures();
+    }
     private void DisplayLibrary()
     {
         var item = SelectedLibrary;
@@ -439,7 +485,6 @@ public partial class MainWindow
             if (!libraryIndex.Matches(saved, libraryScope, "", null)) libraryScope = saved.FolderId;
             RefreshLibraryNavigation(row, clearFilters: true, keepSkillsHub: InSkillsHub && saved.Category == LibrarySkill.Category);
             ShowLibrary(saved.Id);
-            if (saved.HasCover && !card.PictureLoaded) LoadPictures(row);
             LibraryList.ScrollIntoView(card);
             LibraryFeedback.Text = $"已保存 {saved.Label}";
         });

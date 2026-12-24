@@ -35,20 +35,49 @@ public partial class MainWindow
         return nodes;
     }
 
+    private int publicationRefresh;
+    private (IReadOnlyList<ResourceGroup> Groups, LocalResourceRow[] Rows) ReadLocalPublications() =>
+        (store.GetResourceGroups(), store.GetResources().OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Id).Select(Describe).ToArray());
+
+    private static LocalResourceRow Describe(LocalResource item)
+    {
+        var available = item.Kind == ResourceKind.Folder ? Directory.Exists(item.SourcePath) : File.Exists(item.SourcePath);
+        var size = item.Kind == ResourceKind.Folder ? "选中后统计" : "—";
+        try { if (item.Kind == ResourceKind.File && available) size = SizeText(new FileInfo(item.SourcePath).Length); }
+        catch (IOException) { available = false; }
+        catch (UnauthorizedAccessException) { available = false; }
+        return new(item, item.Name, KindText(item.Kind), ModeText(item.Mode), size, available ? "可用" : "原文件不可用", item.SourcePath, item.Note);
+    }
+
+    private async Task RefreshPublicationPageAsync(int navigation)
+    {
+        // File.Exists and FileInfo can wait on a disconnected share. A late
+        // result must not undo a publish, a rename or a later navigation.
+        var revision = ++publicationRefresh;
+        try
+        {
+            var snapshot = await Task.Run(ReadLocalPublications);
+            if (revision == publicationRefresh && navigation == pageGeneration && !exiting) ApplyPublications(snapshot);
+        }
+        catch (Exception ex) { AppLog.Write("刷新我的发布失败", ex); }
+    }
+
     private void RefreshLocalView()
+    {
+        publicationRefresh++;
+        ApplyPublications(ReadLocalPublications());
+    }
+
+    private void ApplyPublications((IReadOnlyList<ResourceGroup> Groups, LocalResourceRow[] Rows) snapshot)
     {
         var selectedKey = (LocalGrid.SelectedItem as ResourceTreeNode)?.Key;
         var expanded = FlattenTree(LocalResourceTree).Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
         LocalResources.Clear(); LocalResourceTree.Clear();
-        var groups = BuildGroupTree(store.GetResourceGroups(), LocalResourceTree);
-        foreach (var item in store.GetResources().OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Id))
+        var groups = BuildGroupTree(snapshot.Groups, LocalResourceTree);
+        foreach (var row in snapshot.Rows)
         {
-            var available = item.Kind == ResourceKind.Folder ? Directory.Exists(item.SourcePath) : File.Exists(item.SourcePath);
-            var size = item.Kind == ResourceKind.Folder ? "选中后统计" : "—";
-            try { if (item.Kind == ResourceKind.File && available) size = SizeText(new FileInfo(item.SourcePath).Length); }
-            catch (IOException) { available = false; }
-            catch (UnauthorizedAccessException) { available = false; }
-            var row = new LocalResourceRow(item, item.Name, KindText(item.Kind), ModeText(item.Mode), size, available ? "可用" : "原文件不可用", item.SourcePath, item.Note);
+            var item = row.Resource;
             LocalResources.Add(row);
             var node = new ResourceTreeNode { Key = "resource:" + item.Id, Name = item.Name, GroupId = item.GroupId, LocalRow = row,
                 Path = item.SourcePath, OwnerResourceId = item.Id, IsFolder = item.Kind == ResourceKind.Folder, IsExpanded = expanded.Contains("resource:" + item.Id) };
