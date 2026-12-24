@@ -42,7 +42,7 @@ Windows 客户端默认开启“自动连接服务器”。启动时已有连接
 | `admin-lan` | 按监听地址决定 | `api-address` 为通配地址或私有地址时默认开启。设为 `false` 可改为仅本机访问 |
 | `discovery-enabled` / `discovery-port` | `true` / `37645` | 开关控制服务发现和局域网更新检查。此端口用于接收服务发现请求，公网部署关闭发现 |
 | `max-devices` | `256` | 累计登记设备上限，包括被停用设备 |
-| `upload-dir` | 数据目录下 `uploads` | 已上传文件及未完成上传的持久目录 |
+| `upload-dir` | Windows 全新安装用安装根目录下的 `uploads`，旧安装和 Linux 沿用数据目录下的 `uploads` | 已上传文件及未完成上传的持久目录 |
 | `max-capacity-bytes` | `0` | 兼容旧配置，当前不执行容量限制 |
 | `max-file-bytes` | `0` | 兼容旧配置，当前不执行大小限制 |
 
@@ -101,6 +101,17 @@ docker compose -f deploy/server/compose.yml logs --tail=100 server
 - 如果旧服务使用自定义配置、数据或外置上传路径，先核对原启动参数，备份原数据、外部上传目录与配置。保留原数据目录和上传路径，将原配置放在数据目录下的 `startup\server.json`，其中 `data-dir` 应与安装参数一致。停用旧自启，在旧服务退出后按上面的参数运行安装脚本。旧启动脚本另存后移出此目录，使用旧登录任务时让它指向新启动脚本。安装器不合并数据库。
 - 0.8.1 起首次安装会在原数据目录的 `backups\before-install-…` 备份已有数据库和启动配置。文件上传和附件目录原地保留。启动后核对服务器 ID、版本与在线更新状态。出现身份不符时，请先核对数据目录，不要新建空库替代原库。
 - 0.7.x 遇到 `Move` 访问被拒绝时，旧 `install-…` 目录无需手动改名，直接用 0.10.0 完整包重新安装。新版逐文件写入并校验后才启用。中断安装可用同一签名包和配置重试。已成功安装的服务应通过管理页更新。
+
+### 资源文件位置和迁移
+
+Windows 0.10.1 全新安装写入 `"upload-dir": "./uploads"`。服务端从安装根目录解析该路径，与启动时所在文件夹无关。例如安装在 `D:\Apps\RMServer` 时，程序在 `current`，已完成资源在 `uploads\ready`，续传文件在 `uploads\pending`。升级时只替换程序目录。数据库、资源库封面、密钥和反馈附件仍位于数据目录。备份时应包括两个目录。
+
+**相对路径跟随安装盘。** 若要避免占用 C 盘，新安装应使用非 C 盘的 `-InstallRoot`。现有安装先核对真实位置，不能只移动 `current`，也不能直接将配置指向空目录。
+
+1. 旧安装升级后保留旧路径。访问管理端口的 `GET /admin/api/updates/storage`，核对 `installRoot`、`uploadDirectory`、`destination`、`availableBytes` 和 `declaredBytes`。确认目标盘正确且有足够空间容纳完整副本，并备份旧配置、数据库和上传文件。
+2. 仅适用于 Windows 受管安装的默认上传目录。选低峰期执行 `POST /admin/api/updates/storage/migrate`，请求头 `X-ResourceManager-Update` 设为 `1`，`X-ResourceManager-Server` 设为管理接口 `GET /admin/api/state` 返回的 `server.serverId`。无需传目录。自定义上传目录或已存在的目标不会被覆盖。
+3. 迁移会暂停文件读写。逐文件复制并对比 SHA-256，已发布文件另与数据库清单核对。校验完成后备份并切换配置，清理已核对的原文件，保留未登记文件。检查返回的 `files`、`bytes`、`retained`（未清理数）和 `backup`（原配置备份路径）。响应中断时先回读实际路径，不要直接删除任一目录。
+4. 回读资源数量并抽查下载、历史版本和续传。回退时先停服并核对完整文件与数据库对应关系，切勿仅恢复旧配置。
 
 ### 服务端更新
 

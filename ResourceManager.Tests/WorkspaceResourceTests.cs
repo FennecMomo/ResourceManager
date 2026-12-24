@@ -12,6 +12,68 @@ namespace ResourceManager.Tests;
 public sealed class WorkspaceResourceTests
 {
     [Fact]
+    public async Task InstallRelativeStoragePreservesPublishedFilesAndResumableUploads()
+    {
+        await using var f = await Fixture.Start();
+        var install = Directory.CreateDirectory(Path.Combine(f.Root, "安装位置")).FullName;
+        var data = Path.Combine(f.Root, "server");
+        var config = Path.Combine(data, "server.json");
+        File.WriteAllText(config, """{"server-name":"test"}""");
+        var bytes = RandomNumberGenerator.GetBytes(1024);
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        var entry = new StoredEntry("模型.zip", bytes.Length, hash, false, DateTimeOffset.UtcNow);
+        async Task<string> Upload(int count)
+        {
+            var id = "s-" + Guid.NewGuid().ToString("N");
+            await f.ClientA.BeginUploadAsync(f.BindingA, f.SessionA, new(id, entry.Path, ResourceKind.File, GroupAccess.Public, []), default);
+            await f.ClientA.DeclareEntryAsync(f.BindingA, f.SessionA, id, entry, default);
+            await f.ClientA.UploadChunkAsync(f.BindingA, f.SessionA, id, entry.Path, 0, bytes[..count], default);
+            if (count == bytes.Length)
+            {
+                await f.ClientA.CompleteEntryAsync(f.BindingA, f.SessionA, id, entry.Path, default);
+                await f.ClientA.CompleteUploadAsync(f.BindingA, f.SessionA, id, 1, default);
+            }
+            return id;
+        }
+        var target = Path.Combine(install, "uploads");
+        Assert.Equal(target, ServerConfiguration.ResolveUploads(data, null, install));
+        var ready = await Upload(bytes.Length);
+        var pending = await Upload(7);
+        var status = System.Text.Json.JsonSerializer.SerializeToElement(f.Hub.StorageReport(install));
+        Assert.Equal(2, status.GetProperty("resources").GetInt32());
+        Assert.Equal(1, status.GetProperty("published").GetInt32());
+        Assert.Equal(2048, status.GetProperty("declaredBytes").GetInt64());
+        var old = Path.Combine(data, "uploads");
+        Assert.Equal(old, ServerConfiguration.ResolveUploads(data, null, install));
+        var previous = Path.Combine(old, "ready", ready, entry.Path);
+        var unrelated = Path.Combine(old, "unrelated.txt");
+        File.WriteAllText(unrelated, "keep");
+        File.WriteAllBytes(previous, new byte[bytes.Length]);
+        await Assert.ThrowsAsync<IOException>(() => f.Hub.MigrateUploadsAsync(install, config, default));
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(old, f.Hub.UploadRoot);
+        Assert.Equal("""{"server-name":"test"}""", File.ReadAllText(config));
+        File.WriteAllBytes(previous, bytes);
+        var report = await f.Hub.MigrateUploadsAsync(install, config, default);
+        Assert.Equal(2, report.Files);
+        Assert.Equal(bytes.Length + 7, report.Bytes);
+        Assert.Equal(0, report.Retained);
+        Assert.Equal("keep", File.ReadAllText(unrelated));
+        Assert.False(File.Exists(previous));
+        Assert.Equal("""{"server-name":"test"}""", File.ReadAllText(report.Backup));
+        var relative = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(config))!["upload-dir"]!.GetValue<string>();
+        Assert.Equal("./uploads", relative);
+        Assert.Equal(target, ServerConfiguration.ResolveUploads(data, relative, install));
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(target, "ready", ready, entry.Path)));
+        Assert.Equal(7, (await f.ClientA.DeclareEntryAsync(f.BindingA, f.SessionA, pending, entry, default)).Offset);
+        await f.ClientA.UploadChunkAsync(f.BindingA, f.SessionA, pending, entry.Path, 7, bytes[7..], default);
+        await f.ClientA.CompleteEntryAsync(f.BindingA, f.SessionA, pending, entry.Path, default);
+        await f.ClientA.CompleteUploadAsync(f.BindingA, f.SessionA, pending, 1, default);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(target, "ready", pending, entry.Path)));
+        await Assert.ThrowsAsync<IOException>(() => f.Hub.MigrateUploadsAsync(install, config, default));
+    }
+
+    [Fact]
     public async Task RelayDownloadsFoldersChecksHashesAndResumesWithoutLocalPeers()
     {
         await using var f = await Fixture.Start();
@@ -244,6 +306,7 @@ public sealed class WorkspaceResourceTests
 
     private sealed class Fixture : IAsyncDisposable
     {
+        public WorkspaceHub Hub => app.Services.GetRequiredService<WorkspaceHub>();
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "RM-resource-tests-" + Guid.NewGuid().ToString("N"));
         public NodeStore Owner = null!, Reader = null!; public WorkspaceClient ClientA = null!, ClientB = null!;
         public ServerBinding BindingA = null!, BindingB = null!; public WorkspaceSession SessionA = null!, SessionB = null!;

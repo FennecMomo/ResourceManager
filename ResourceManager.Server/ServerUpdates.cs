@@ -70,6 +70,18 @@ internal static class ServerUpdates
             finally { mutex.Release(); }
         }
 
+        var hub = app.Services.GetRequiredService<WorkspaceHub>();
+        app.MapGet(endpoint + "/storage", () => Results.Ok(hub.StorageReport(ServerConfiguration.InstallRoot)));
+        Task<IResult> MigrateStorage(HttpContext context) => Locked(context, async () =>
+        {
+            if (context.Request.Headers["X-ResourceManager-Server"] != store.ServerId ||
+                Environment.GetEnvironmentVariable("RM_UPLOAD_DIR") != null ||
+                ServerConfiguration.Load(args, options.Version) != (options with { UploadDirectory = hub.UploadRoot }))
+                return Results.Conflict("服务器身份、环境变量或配置已变化，请核对后再迁移。");
+            return Results.Ok(await hub.MigrateUploadsAsync(root, args[1], context.RequestAborted));
+        });
+        app.MapPost(endpoint + "/storage/migrate", (Delegate)MigrateStorage);
+
         Task<IResult> Check(HttpContext context) => Locked(context, async () =>
         {
             online = null;
@@ -172,7 +184,7 @@ internal static class ServerUpdates
         app.MapPost(endpoint + "/apply/{id}", (HttpContext context, string id) => Locked(context, async () =>
         {
             if (prepared is not { } item || item.Id != id) return Results.Conflict("请重新选择并校验安装包。");
-            if (ServerConfiguration.Load(args, options.Version) != options)
+            if (ServerConfiguration.Load(args, options.Version) != (options with { UploadDirectory = hub.UploadRoot }))
                 return Results.Conflict("运行配置已更改，请先重启服务端以应用配置。");
             if (ServerPackage.VerifyDirectory(Path.Combine(item.Directory, "staged"), true).Version != item.Version)
                 return Results.BadRequest("安装包已变更，请重新校验。");

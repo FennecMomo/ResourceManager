@@ -9,7 +9,8 @@ public sealed partial class WorkspaceHub
 {
     // A fixed lock pool serializes each resource's writes, verification, reads and deletion without unbounded lock allocation.
     private readonly SemaphoreSlim[] storageLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
-    private string UploadRoot => Path.GetFullPath(options.UploadDirectory ?? Path.Combine(store.DataDirectory, "uploads"));
+    private volatile string? migratedRoot;
+    internal string UploadRoot => migratedRoot ?? Path.GetFullPath(options.UploadDirectory ?? Path.Combine(store.DataDirectory, "uploads"));
     private string StoragePath(string id, bool complete) => StoredPaths.Resolve(UploadRoot, (complete ? "ready/" : "pending/") + id);
     private static void ValidId(string id) { if (id is null || id.Length != 34 || !id.StartsWith("s-") || !Guid.TryParseExact(id[2..], "N", out _)) throw new WorkspaceException("资源标识无效。", HttpStatusCode.BadRequest); }
     private async Task<T> StorageAction<T>(string id, Func<Task<T>> action, CancellationToken token)

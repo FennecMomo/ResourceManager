@@ -81,6 +81,9 @@ if ($existing) {
         'data-dir'=$data; 'server-name'=$env:COMPUTERNAME; 'api-address'='0.0.0.0'; 'api-port'=37644
         'admin-port'=37646; 'discovery-enabled'=$true; 'discovery-port'=37645
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $data 'uploads')) -and -not $identity.serverId) {
+        $settings['upload-dir'] = './uploads'
+    }
 }
 $adminPort = if ($settings.'admin-port') { [int]$settings.'admin-port' } else { 37646 }
 $apiPort = if ($settings.'api-port') { [int]$settings.'api-port' } else { 37644 }

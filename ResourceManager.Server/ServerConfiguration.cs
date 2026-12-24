@@ -5,6 +5,25 @@ namespace ResourceManager.Server;
 
 public static class ServerConfiguration
 {
+    internal static string InstallRoot
+    {
+        get
+        {
+            var program = new DirectoryInfo(AppContext.BaseDirectory);
+            return program.Name.Equals("current", StringComparison.OrdinalIgnoreCase) && program.Parent is { } parent &&
+                File.Exists(Path.Combine(parent.FullName, "managed-v1")) ? parent.FullName : program.FullName;
+        }
+    }
+
+    internal static string ResolveUploads(string data, string? configured, string root)
+    {
+        if (configured is "./uploads" or @".\uploads") return Path.Combine(root, "uploads");
+        if (configured != null) return Path.GetFullPath(configured);
+        var legacy = Path.Combine(data, "uploads");
+        // Existing databases must never silently switch to an empty directory.
+        return Directory.Exists(legacy) ? legacy : Path.Combine(root, "uploads");
+    }
+
     public static ServerRuntimeOptions Load(string[] args, string version)
     {
         var cli = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -35,8 +54,13 @@ public static class ServerConfiguration
         var address = Value("api-address", "0.0.0.0"); if (!IPAddress.TryParse(address, out var apiIp)) throw new ArgumentException("api-address 须为监听 IP。");
         if (!bool.TryParse(Value("admin-lan", AdminAccess.DefaultFor(apiIp).ToString()), out var adminLan)) throw new ArgumentException("admin-lan 须为 true 或 false。");
         if (!bool.TryParse(Value("discovery-enabled", "true"), out var discovery)) throw new ArgumentException("discovery-enabled 须为 true 或 false。");
+        var uploads = Value("upload-dir", Path.Combine(data, "uploads"));
+        var customData = cli.ContainsKey("data-dir") || Environment.GetEnvironmentVariable("RM_DATA_DIR") != null || config.ContainsKey("data-dir");
+        if (OperatingSystem.IsWindows() && !cli.ContainsKey("upload-dir") && Environment.GetEnvironmentVariable("RM_UPLOAD_DIR") == null
+            && (config.ContainsKey("upload-dir") || !customData))
+            uploads = ResolveUploads(data, config.GetValueOrDefault("upload-dir"), InstallRoot);
         var result = new ServerRuntimeOptions(data, name, Number("api-port", ResourceManager.Core.FeedbackRules.DefaultApiPort), Number("discovery-port", ResourceManager.Core.FeedbackRules.DefaultDiscoveryPort), Number("admin-port", 37646), version,
-            address, Number("max-devices", 256, 1000), discovery, Path.GetFullPath(Value("upload-dir", Path.Combine(data, "uploads"))), Bytes("max-capacity-bytes", 0), Bytes("max-file-bytes", 0), adminLan);
+            address, Number("max-devices", 256, 1000), discovery, Path.GetFullPath(uploads), Bytes("max-capacity-bytes", 0), Bytes("max-file-bytes", 0), adminLan);
         if (result.ApiPort == result.AdminPort) throw new ArgumentException("API 与管理端口不能相同。");
         return result;
     }
