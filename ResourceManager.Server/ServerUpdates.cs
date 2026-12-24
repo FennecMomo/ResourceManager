@@ -82,6 +82,23 @@ internal static class ServerUpdates
         });
         app.MapPost(endpoint + "/storage/migrate", (Delegate)MigrateStorage);
 
+        // Local relocation needs an orderly shutdown of the *specific* verified instance.
+        // Do not expose stop to LAN administrators or accept a process/path to launch.
+        Task<IResult> StopForMove(HttpContext context) => Locked(context, () =>
+        {
+            var address = context.Connection.RemoteIpAddress;
+            if (address == null || !System.Net.IPAddress.IsLoopback(address) ||
+                context.Request.Headers["X-ResourceManager-Server"] != store.ServerId ||
+                context.Request.Headers["X-ResourceManager-Pid"] != Environment.ProcessId.ToString())
+                return Task.FromResult(Results.StatusCode(403));
+            if (prepared != null || ServerConfiguration.Load(args, options.Version) != (options with { UploadDirectory = hub.UploadRoot }))
+                return Task.FromResult(Results.Conflict("有待安装的更新或配置发生变化，暂不能搬迁。"));
+            restarting = true;
+            context.Response.OnCompleted(() => { app.Lifetime.StopApplication(); return Task.CompletedTask; });
+            return Task.FromResult(Results.Accepted());
+        });
+        app.MapPost(endpoint + "/storage/stop-for-move", (Delegate)StopForMove);
+
         Task<IResult> Check(HttpContext context) => Locked(context, async () =>
         {
             online = null;
