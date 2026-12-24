@@ -63,6 +63,7 @@ public partial class MainWindow
         row.SupportsLibraryEditing = capabilities.Features?.Contains("library-edit-v1") == true;
         row.SupportsLibraryFolders = capabilities.Features?.Contains(LibraryCatalog.Feature) == true;
         row.SupportsLibrarySkills = capabilities.Features?.Contains(LibrarySkill.Feature) == true;
+        row.SupportsLibraryCollaboration = capabilities.Features?.Contains(LibraryRequest.Feature) == true;
         row.SupportsLibraryTrash = capabilities.Features?.Contains(LibraryTrashEntry.Feature) == true;
         row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
@@ -114,6 +115,7 @@ public partial class MainWindow
                     finally { row.RosterWatch = null; }
                     token.ThrowIfCancellationRequested();
                     var justConnected = row.Status != "在线";
+                    var accessChanged = snapshot.LibraryAccessCursor != row.Binding.Cached?.LibraryAccessCursor;
                     var libraryChanged = false;
                     // A fast restart changes the cursor but can preserve the authenticated session.
                     // Coalesce frequent roster changes and keep the newest cursor pending until inspected.
@@ -141,11 +143,11 @@ public partial class MainWindow
                     cursor = snapshot.Cursor; retry = 1; failures = 0;
                     row.Update("在线", null, snapshot);
                     SelectConnectedServer(row);
-                    if ((justConnected || libraryChanged) && LibraryServer.SelectedItem == row)
+                    if ((justConnected || libraryChanged || accessChanged) && LibraryServer.SelectedItem == row)
                         lastLibraryLoad = null;
                     if ((justConnected || libraryChanged) && row.SupportsLibrary && chatDesktopIntegration)
                         _ = CheckLibraryUpdatesAsync(manual: false);
-                    if ((justConnected || libraryChanged) && row.SupportsLibrary && Tabs.SelectedItem == LibraryTab &&
+                    if ((justConnected || libraryChanged || accessChanged) && row.SupportsLibrary && Tabs.SelectedItem == LibraryTab &&
                         (LibraryServer.SelectedItem == null || LibraryServer.SelectedItem == row)) OpenLibrary();
                     if (save) SaveServerState(row);
                     if (row.SupportsResources)
@@ -354,7 +356,7 @@ public partial class MainWindow
         {
             "工作区", SupportsResources ? "资源共享" : null, SupportsStorage ? "文件存储" : null,
             SupportsLibrary ? "资源库" : null, SupportsLibraryFolders ? "项目目录与标签" : null,
-            SupportsLibrarySkills ? "SkillsHub" : null, SupportsLibraryTrash ? "资源回收站" : null, SupportsNotices ? "定时提醒" : null
+            SupportsLibrarySkills ? "SkillsHub" : null, SupportsLibraryTrash ? "资源回收站" : null, SupportsLibraryCollaboration ? "资源协作" : null, SupportsNotices ? "定时提醒" : null
         }.Where(f => f != null));
         internal static ServerTabRow Unreachable(FeedbackServerAdvertisement ad, string address, string reason)
         {
@@ -372,6 +374,7 @@ public partial class MainWindow
                 SupportsLibrary = info.Features?.Contains("library-v1") == true,
                 SupportsLibraryFolders = info.Features?.Contains(LibraryCatalog.Feature) == true,
                 SupportsLibrarySkills = info.Features?.Contains(LibrarySkill.Feature) == true,
+                SupportsLibraryCollaboration = info.Features?.Contains(LibraryRequest.Feature) == true,
                 SupportsLibraryTrash = info.Features?.Contains(LibraryTrashEntry.Feature) == true,
                 SupportsNotices = info.Features?.Contains("notices-v1") == true,
                 SupportsStorage = info.Features?.Contains("stored-resources-v1") == true,
@@ -408,8 +411,9 @@ public partial class MainWindow
         internal bool SupportsLibraryFolders;
         internal bool SupportsLibrarySkills;
         internal bool SupportsLibraryTrash;
-        internal (bool, bool, bool, bool, bool) LibraryFeatures =>
-            (SupportsLibrary, SupportsLibraryEditing, SupportsLibraryFolders, SupportsLibrarySkills, SupportsLibraryTrash);
+        internal bool SupportsLibraryCollaboration;
+        internal (bool, bool, bool, bool, bool, bool) LibraryFeatures =>
+            (SupportsLibrary, SupportsLibraryEditing, SupportsLibraryFolders, SupportsLibrarySkills, SupportsLibraryTrash, SupportsLibraryCollaboration);
         internal bool SupportsNotices;
         internal Task? NoticeWorker;
         internal readonly SemaphoreSlim NoticeWake = new(0, 1);

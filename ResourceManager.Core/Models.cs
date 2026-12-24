@@ -39,7 +39,7 @@ public sealed record RemoteResource(string Id, string Name, ResourceKind Kind, P
 public sealed record RemoteFile(string RelativePath, long Size, DateTimeOffset ModifiedUtc, bool IsDirectory = false);
 public sealed record Favorite(string PeerId, string ResourceId, string Name, ResourceKind Kind, string? ServerId = null, bool ServerStored = false);
 public sealed record LibraryDownload(string BindingId, string ServerIdentity, string ServerName, string ItemId,
-    string Name, int Version, string Note);
+    string Name, int Version, string Note, bool CountDownloads = false);
 public sealed record DownloadJob(string Id, string PeerId, string ResourceId, string ResourceName, ResourceKind Kind,
     string TargetPath, string Status, long DownloadedBytes, long TotalBytes, string? Error, LibraryDownload? Library = null);
 public sealed record SharedUpdatePackage(string ResourceId, string Version, long Size, string Sha256, DateTimeOffset ModifiedUtc);

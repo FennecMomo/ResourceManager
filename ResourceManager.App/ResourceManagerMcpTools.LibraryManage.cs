@@ -16,7 +16,7 @@ public static partial class ResourceManagerMcpTools
         LibraryCall("library_delete_folder", new { serverId, folder });
 
     [McpServerTool(Name = "resource_manager_library_delete", Destructive = true),
-     Description("删除资源库原件，移至本人回收站，仅发布者可用。先从 library_get 核对 canDelete、item.revision 与 currentVersion（填 baseVersion）。不能破坏引用，移除单个项目引用用 library_unreference。")]
+     Description("删除资源库原件，移至发布者回收站。发布者或对该项目原件有项目权限的设备可用。先从 library_get 核对 canDelete、item.revision 与 currentVersion（填 baseVersion）。不能破坏引用，移除单个项目引用用 library_unreference。")]
     public static Task<string> LibraryDelete(string serverId, string itemId, int revision, int baseVersion) =>
         LibraryCall("library_delete", new { serverId, itemId, revision, baseVersion });
 

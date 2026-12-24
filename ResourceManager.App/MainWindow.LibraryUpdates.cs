@@ -171,7 +171,7 @@ public partial class MainWindow
         window.ViewLibraryButton.Click += (_, _) => Apply(() =>
         {
             var row = OnlineLibrary(update.Local.ServerIdentity) ?? throw new IOException("请先重新连接资源库服务器。");
-            if (libraryBusy || libraryEditing || libraryNaming || choosingReference || LibraryTrashPanel.Visibility == Visibility.Visible)
+            if (libraryBusy || libraryEditing || libraryNaming || libraryManaging || choosingReference || LibraryTrashPanel.Visibility == Visibility.Visible)
                 throw new InvalidOperationException("请先完成当前资源库操作，再查看更新。");
             if (currentPageIndex == 6 && HasUnsavedSettings || resolvingSettingsNavigation || savingSettings)
                 throw new InvalidOperationException("请先完成设置修改，再查看更新。");

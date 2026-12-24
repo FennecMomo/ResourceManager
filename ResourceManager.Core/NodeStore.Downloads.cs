@@ -38,7 +38,7 @@ public sealed partial class NodeStore
             throw new ArgumentException("资源与所选版本不一致。");
         return CreateDownload(new(version.Author, "", 0, binding.Name, null, null),
             new(version.Storage, version.FileName, version.Kind, PublishMode.Copy, version.Bytes, version.Created, true),
-            destinationDirectory, library: new(binding.Id, binding.ServerId, binding.Name, item.Id, item.Name, version.Number, version.Note));
+            destinationDirectory, library: new(binding.Id, binding.ServerId, binding.Name, item.Id, item.Name, version.Number, version.Note, item.Downloads != null));
     }
 
     internal DownloadJob CreateDownload(PeerInfo peer, RemoteResource resource, string destinationDirectory,

@@ -145,6 +145,18 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated trash checks");
                     return;
                 }
+                if (args.Contains("--library-ui-only"))
+                {
+                    await CheckCollaborationUi(window, client, row, sharedPath, other, otherBinding, session);
+                    Console.WriteLine($"PASS {checks} isolated collaboration UI checks");
+                    return;
+                }
+                if (args.Contains("--library-collaboration-only"))
+                {
+                    await CheckLibraryCollaboration(rootDir, one.Hub, client, row, sharedPath, other, otherBinding, session, otherStore);
+                    Console.WriteLine($"PASS {checks} isolated library collaboration checks");
+                    return;
+                }
                 if (args.Contains("--skills-hub-only"))
                 {
                     await CheckSkillsHub(window, row, rootDir, sharedPath);
@@ -611,6 +623,7 @@ internal static partial class Program
 
     private sealed class Host(WebApplication app) : IAsyncDisposable
     {
+        internal WorkspaceHub Hub => app.Services.GetRequiredService<WorkspaceHub>();
         public string Address => app.Urls.Single();
         public volatile bool LegacyLibrary;
         public volatile string? FeedbackIdentity;

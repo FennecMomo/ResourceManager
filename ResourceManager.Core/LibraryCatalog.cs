@@ -1,9 +1,9 @@
 namespace ResourceManager.Core;
 
-public sealed record LibraryFolder(string Id, string ParentId, string Name, string Owner);
+public sealed record LibraryFolder(string Id, string ParentId, string Name, string Owner, string[]? ProjectMembers = null);
 public sealed record LibraryFolderEdit(string Name, string ParentId = "");
 public sealed record LibraryReference(string FolderId, string ItemId, string Creator);
-public sealed record LibraryCatalog(LibraryItem[] Items, LibraryFolder[] Folders, LibraryReference[] References)
+public sealed record LibraryCatalog(LibraryItem[] Items, LibraryFolder[] Folders, LibraryReference[] References, bool Collaboration = false)
 {
     public const string Feature = "library-folders-v1";
     public const int MaxDepth = 12;
@@ -23,7 +23,7 @@ public sealed record LibraryCatalog(LibraryItem[] Items, LibraryFolder[] Folders
     public static string NormalizeFolderName(string name)
     {
         var value = name?.Trim();
-        if (string.IsNullOrEmpty(value) || value.Length > 64 || value is "." or ".." or GlobalName or "全部资源" ||
+        if (string.IsNullOrEmpty(value) || value.Length > 64 || value is "." or ".." or GlobalName or "全部资源" or "我的资源" ||
             value.IndexOfAny(['/', '\\']) >= 0 || value.Any(char.IsControl))
             throw new ArgumentException("请填写有效的项目或目录名，最多 64 个字符，不能包含斜杠或使用系统目录名。");
         return value;
@@ -77,6 +77,25 @@ public sealed class LibraryIndex
         }
         return false;
     }
+
+    public LibraryFolder? Project(string folderId)
+    {
+        while (Folders.TryGetValue(folderId, out var folder))
+        {
+            if (folder.ParentId.Length == 0) return folder;
+            folderId = folder.ParentId;
+        }
+        return null;
+    }
+
+    // Only original placement matters. A project reference never changes the source's rights.
+    public bool CanWork(string folderId, string device) => Catalog.Collaboration && Project(folderId) is { } project &&
+        (project.Owner == device || project.ProjectMembers?.Contains(device) == true);
+    public bool CanAdd(string folderId, string device) => folderId.Length == 0 ||
+        Project(folderId) is { } project && (project.ProjectMembers == null || CanWork(folderId, device));
+    public bool CanEdit(LibraryItem item, string device) => item.VisibleTo(device) && (item.CanEdit(device) || CanWork(item.FolderId, device));
+    public bool CanTrash(LibraryItem item, string device) => item.VisibleTo(device) &&
+        (item.Owner == device || CanWork(item.FolderId, device)) && !References(item.Id).Any();
 
     public bool Includes(string? scope, string folderId) => scope == null || folderId == scope ||
         scope != "" && paths.TryGetValue(scope, out var path) &&

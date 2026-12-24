@@ -11,7 +11,7 @@ public sealed record WorkspaceProfile(string DeviceId, string Nickname, byte[]? 
 public sealed record WorkspaceRegistration(WorkspaceProfile Profile, string PublicKey, long Timestamp, string Nonce, string Signature);
 public sealed record WorkspaceSession(string ServerId, string Token, DateTimeOffset ExpiresUtc, string Nonce, string Signature);
 public sealed record WorkspaceMember(WorkspaceProfile Profile, bool Online, DateTimeOffset LastSeenUtc, string? PublicKey = null, string? Ip = null);
-public sealed record WorkspaceSnapshot(string Cursor, IReadOnlyList<WorkspaceMember> Members);
+public sealed record WorkspaceSnapshot(string Cursor, IReadOnlyList<WorkspaceMember> Members, string? LibraryAccessCursor = null);
 public sealed record ServerBinding(string Id, string Name, string Address, string ServerId, string PublicKey, string Status, string? Error, WorkspaceSnapshot? Cached);
 
 public static class WorkspaceProtocol

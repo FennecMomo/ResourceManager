@@ -21,6 +21,8 @@ public partial class MainWindow
         public LibraryItem Item => item;
         public void UpdateAccess(LibraryItem updated) =>
             item = item with { Editors = updated.Editors, Contacts = updated.Contacts };
+        public string CountLabel => item.Downloads is long count ? $"下载 {count:N0}" : "";
+        public string Availability => item.AdminHidden ? "管理端已关闭" : item.Hidden ? "已关闭" : "";
         public string TypeVersion => $"{item.Category}   v{item.Versions.Length}";
         public string TagLine => string.Join("  ", (item.Tags ?? []).Select(t => "#" + t));
         private Visibility referenceBadge = Visibility.Collapsed;
@@ -138,7 +140,7 @@ public partial class MainWindow
     private void OpenLibrary()
     {
         QueueLibraryPictures();
-        if (libraryBusy || libraryEditing || libraryNaming || LibraryTrashPanel.Visibility == Visibility.Visible) return;
+        if (libraryBusy || libraryEditing || libraryNaming || libraryManaging || LibraryTrashPanel.Visibility == Visibility.Visible) return;
         if (Servers.Count == 0) DisplayLibrary();
         if (libraryUpdateTarget is { } target)
         {
@@ -180,6 +182,9 @@ public partial class MainWindow
         cards = [];
         libraryIndex = new(new([], [], []));
         libraryScope = null;
+        myLibrary = false;
+        CloseLibraryManagement();
+        LibraryGrip.Visibility = LibraryInbox.Visibility = Visibility.Collapsed;
         choosingReference = false;
         LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility = Visibility.Collapsed;
         EndEditing();
@@ -200,6 +205,7 @@ public partial class MainWindow
         if (libraryUpdateTarget is { } target && target.Server == row)
         {
             libraryUpdateTarget = null;
+            myLibrary = false;
             await LoadLibraryCatalog(row, null, target.ItemId, clearFilters: true);
             if (SelectedLibrary?.Id != target.ItemId)
             {
@@ -226,7 +232,7 @@ public partial class MainWindow
         coverLoad?.Cancel();
         coverLoad?.Dispose();
         coverLoad = null;
-        if (Tabs.SelectedItem != LibraryTab || LibraryServer.SelectedItem is not ServerTabRow row ||
+        if (libraryManaging || Tabs.SelectedItem != LibraryTab || LibraryServer.SelectedItem is not ServerTabRow row ||
             row.Session is not { } session || exiting) return;
         coverLoad = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
         var token = coverLoad.Token;
@@ -278,8 +284,10 @@ public partial class MainWindow
         var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
         var category = LibraryFilter.SelectedIndex > 0 ? LibraryFilter.SelectedItem as string : null;
         var query = LibraryQuery.Text;
-        var list = cards.Where(c => libraryIndex.Matches(c.Item, scope, query, tag, category) &&
-            (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope))).ToArray();
+        var list = cards.Where(c => (!myLibrary || c.Item.Owner == LibraryDevice) &&
+            libraryIndex.Matches(c.Item, scope, query, tag, category) &&
+            (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope)))
+            .OrderByDescending(c => c.Item.Downloads ?? 0).ToArray();
         foreach (var card in list)
             card.ReferenceBadge = !string.IsNullOrEmpty(scope) && card.Item.FolderId == "" ? Visibility.Visible : Visibility.Collapsed;
         UpdateLibraryScopeBar();
@@ -315,9 +323,10 @@ public partial class MainWindow
         LibraryOwner.Text = $"{item.Category}   ·   发布者 {owner}";
         LibrarySummary.Text = item.Description;
         LibrarySummary.Visibility = item.Description.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        LibraryModify.Visibility = !choosingReference && item.CanEdit(LibraryDevice) ? Visibility.Visible : Visibility.Collapsed;
-        LibraryDeleteButton.Visibility = row.SupportsLibraryTrash && item.Owner == LibraryDevice && !choosingReference &&
+        LibraryModify.Visibility = !choosingReference && libraryIndex.CanEdit(item, LibraryDevice) ? Visibility.Visible : Visibility.Collapsed;
+        LibraryDeleteButton.Visibility = row.SupportsLibraryTrash && (item.Owner == LibraryDevice || libraryIndex.CanWork(item.FolderId, LibraryDevice)) && !choosingReference &&
             (string.IsNullOrEmpty(libraryScope) || item.FolderId != "") ? Visibility.Visible : Visibility.Collapsed;
+        DisplayLibraryCollaboration(item);
         DisplayLibraryLocation(item, row);
         LibraryHistory.ItemsSource = item.Versions;
         LibraryHistory.SelectedIndex = 0;

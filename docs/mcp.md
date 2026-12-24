@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.12.4）
+# ResourceManager 本机 MCP 接入（Windows 1.13.0）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 
@@ -56,11 +56,11 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 | `resource_manager_library_get` | 查看资料、版本、权限、在线授权候选和引用位置 | 只读 |
 | `resource_manager_library_get_cover` | 读取示例图 | 只读 |
 | `resource_manager_library_publish` | 从本机文件或文件夹发布新资源 v1 | 写入服务器 |
-| `resource_manager_library_edit` | 按资料修订号编辑名称、分类、简介、标签或封面 | 发布者或编辑者 |
-| `resource_manager_library_commit` | 按当前文件版本追加新版本 | 发布者或编辑者 |
+| `resource_manager_library_edit` | 按资料修订号编辑名称、分类、简介、标签或封面 | 发布者、编辑者或原件项目成员 |
+| `resource_manager_library_commit` | 按当前文件版本追加新版本 | 发布者、编辑者或原件项目成员 |
 | `resource_manager_library_list_folders` | 查看项目目录和引用 | 只读 |
 | `resource_manager_library_create_folder` | 新建项目或子目录 | 写入服务器 |
-| `resource_manager_library_move` | 按资料修订号移动原资源 | 发布者或编辑者 |
+| `resource_manager_library_move` | 按资料修订号移动原资源 | 发布者，同一项目内也允许已授权编辑者 |
 | `resource_manager_library_reference` | 在项目中引用全局资源 | 写入服务器 |
 | `resource_manager_library_unreference` | 移除指定引用并保留源资源 | 引用者或目录管理者 |
 | `resource_manager_library_set_editor` | 授权在线设备或撤销已有授权 | 仅发布者 |
@@ -90,7 +90,7 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 | --- | --- |
 | `resource_manager_library_rename_folder` | 重命名可管理的项目或目录 |
 | `resource_manager_library_delete_folder` | 删除可管理的空项目或目录 |
-| `resource_manager_library_delete` | 仅发布者可将无引用的原件移入本人回收站 |
+| `resource_manager_library_delete` | 发布者或获授权的项目成员将无引用原件移入发布者回收站 |
 | `resource_manager_library_list_trash` | 查看本人资源库回收站 |
 | `resource_manager_library_restore` | 还原回收站中的原件、版本和授权 |
 | `resource_manager_library_purge` | 永久移除本人回收站中的原件和所有历史文件，无法撤销 |

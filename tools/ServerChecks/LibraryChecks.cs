@@ -71,7 +71,7 @@ internal static partial class Program
         var legacy = JsonSerializer.Deserialize<LibraryItem>(
             """{"id":"original","name":"旧数据","category":"其他","owner":"owner","editors":[],"versions":[]}""", WorkspaceProtocol.Json)!;
         Require(legacy.FolderId == "" && (legacy.Tags?.Length ?? 0) == 0, "pre-0.8 records default to global with no tags");
-        Require(tree.Items.Count == 3 && Control<Border>("LibraryNavigation").Visibility == Visibility.Visible,
+        Require(tree.Items.Count == 4 && Control<Border>("LibraryNavigation").Visibility == Visibility.Visible,
             "new server enables the full library navigation");
         Control<TextBox>("LibraryQuery").Clear();
         Click("LibraryModify");
@@ -164,7 +164,9 @@ internal static partial class Program
         Select(project);
         Require(list.Items.Count == 2, "project recursively includes child resources, deduplicating references");
         Select(child);
-        list.SelectedIndex = 1;
+        Require(list.SelectedIndex == 0 && Control<TextBlock>("LibraryTitle").Text == source.Name &&
+            (await Read()).Catalog.Items.First() is { Downloads: > 0 } popular && popular.Id == source.Id,
+            "downloaded global source ranks ahead of newer zero-download project item");
         RenderLibrary(window, "wide");
         RenderLibrary(window, "compact", 1010, 670);
         Require(Control<Border>("LibraryDetails").ActualWidth >= 280 && list.ActualWidth >= 200 &&

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>资源库管理 · 资源管理器</title>
+  <link rel="stylesheet" href="/admin/styles.css">
+  <link rel="stylesheet" href="/admin/library.css">
+  <script src="/admin/library.js" defer></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><div class="logo">R</div><div><strong>资源管理器</strong><small>服务端管理</small></div></div>
+    <nav>
+      <a href="/admin/"><svg viewBox="0 0 24 24"><path d="M3 4H21V17H12L6 21V17H3Z M7 9H17M7 12H13"/></svg>反馈管理</a>
+      <a href="/admin/notices.html"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0"/></svg>定时提醒</a>
+      <a href="/admin/updates.html"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></svg>服务端更新</a>
+      <a href="/admin/library.html" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 6l9-4 9 4-9 5z M3 6v12l9 4 9-4V6 M12 11v11"/></svg>资源库管理</a>
+    </nav>
+    <div class="server"><strong id="serverName"></strong><small id="serverVersion"></small></div>
+  </aside>
+  <main>
+    <header><h1>资源库管理</h1><div class="row">
+      <button id="getKey" class="secondary" hidden>查看管理密钥</button><button id="refresh">刷新</button>
+    </div></header>
+    <form class="card" id="login" hidden>
+      <label for="key">管理密钥</label>
+      <input id="key" type="password" autocomplete="off" required maxlength="128" placeholder="在服务器本机的资源库管理页查看">
+      <button type="submit">进入管理页</button>
+    </form>
+    <section id="controls" hidden>
+      <div class="meters" id="counts" aria-label="按资源状态筛选"></div>
+      <div class="row">
+        <input type="search" id="search" aria-label="搜索资源" placeholder="搜索名称、项目、分类或上传者">
+        <label for="sort">排序</label>
+        <select id="sort"><option value="downloads">下载最多</option><option value="bytes">占用最大</option><option value="name">名称</option></select>
+      </div>
+    </section>
+    <p id="notice" role="status" hidden></p>
+    <section class="card" id="results" hidden>
+      <div class="table">
+        <table>
+          <thead><tr><th>资源与目录</th><th>上传者</th><th>版本与占用</th><th>下载</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <footer><span id="page"></span><div class="row"><button id="prev" class="secondary">上一页</button><button id="next" class="secondary">下一页</button></div></footer>
+    </section>
+    <dialog id="confirmation">
+      <h2 id="actionTitle"></h2>
+      <p id="impact"></p>
+      <footer><button id="cancel" class="secondary" autofocus>取消</button><button id="confirm">确认</button></footer>
+    </dialog>
+    <dialog id="keyDialog"><h2>管理密钥</h2><p>仅提供给可信管理员，允许在当前服务器管理和永久删除资源。</p><input id="keyText" aria-label="管理密钥" readonly><footer><button id="hideKey">关闭</button></footer></dialog>
+  </main>
+</body>
+</html>

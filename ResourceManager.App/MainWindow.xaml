@@ -199,6 +199,27 @@
             <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/>
             <Setter Property="Padding" Value="20"/>
         </Style>
+        <LinearGradientBrush x:Key="PaperSurface" StartPoint="0,0" EndPoint="0.25,1">
+            <GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#EEF4FD" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="SoftSurface" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FAFCFF" Offset="0"/><GradientStop Color="#DBE6F7" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BlueSurface" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#407FF0" Offset="0"/><GradientStop Color="#2052BF" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="InsetSurface" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DBE5F2" Offset="0"/><GradientStop Color="#F9FBFF" Offset=".18"/><GradientStop Color="#FFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+        <Style x:Key="SoftAction" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Background" Value="{StaticResource SoftSurface}"/>
+            <Setter Property="BorderBrush" Value="#D2DEF1"/><Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Height" Value="34"/><Setter Property="Padding" Value="12,0"/>
+        </Style>
+        <Style x:Key="BlueAction" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="{StaticResource BlueSurface}"/>
+            <Setter Property="Height" Value="34"/><Setter Property="Padding" Value="12,0"/>
+        </Style>
         <Style x:Key="PageHeading" TargetType="TextBlock">
             <Setter Property="FontSize" Value="20"/><Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -1139,9 +1160,9 @@
                                     </TextBlock>
                                 </Grid>
                             </DockPanel>
-                            <Grid Grid.Row="1" x:Name="LibraryWorkspace">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <Border x:Name="LibraryNavigation" Style="{StaticResource Card}" Width="176" Margin="0,0,12,0" Padding="9,12" Visibility="Collapsed">
+                            <Grid Grid.Row="1" x:Name="LibraryWorkspace" SizeChanged="SizeLibraryWorkspace">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Border x:Name="LibraryNavigation" Style="{StaticResource Card}" Background="{StaticResource PaperSurface}" Width="232" Padding="9,12" Visibility="Collapsed">
                                     <DockPanel>
                                         <DockPanel DockPanel.Dock="Top" Margin="4,0,0,10">
                                             <Button x:Name="LibraryAddProject" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Content="＋ 新建项目" Click="BeginLibraryFolder" Tag="project" Height="31" Padding="6,0"/>
@@ -1149,7 +1170,9 @@
                                         </DockPanel>
                                         <Button x:Name="LibraryOpenTrash" DockPanel.Dock="Bottom" Content="我的回收站" Click="OpenLibraryTrash"
                                                 Visibility="Collapsed" Margin="0,8,0,0" Style="{StaticResource SecondaryButton}" Height="34" Padding="6,0"/>
+                                        <Button x:Name="LibraryInbox" Content="申请与修改意见" Click="OpenLibraryInbox" DockPanel.Dock="Bottom" Style="{StaticResource SoftAction}" Margin="0,8,0,0" Visibility="Collapsed"/>
                                         <StackPanel x:Name="LibraryFolderActions" DockPanel.Dock="Bottom" Margin="0,10,0,0" Visibility="Collapsed">
+                                            <Button x:Name="LibraryProjectAccess" Content="项目权限" Click="OpenLibraryProject" Style="{StaticResource SoftAction}" Visibility="Collapsed" Margin="0,0,0,5"/>
                                             <Button x:Name="LibraryAddFolder" Content="＋ 新建子目录" Click="BeginLibraryFolder" Tag="child" Style="{StaticResource SecondaryButton}" Height="34" Padding="6,0"/>
                                             <UniformGrid x:Name="LibraryManageFolder" Rows="1" Margin="0,5,0,0">
                                                 <Button x:Name="LibraryRenameFolder" Content="重命名" Click="BeginLibraryFolder" Tag="rename" Style="{StaticResource QuietButton}" Height="32" Padding="5,0"/>
@@ -1181,8 +1204,8 @@
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="HasItems" Value="False"><Setter TargetName="Expander" Property="Visibility" Value="Hidden"/></Trigger>
                                                                     <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Branches" Property="Visibility" Value="Collapsed"/></Trigger>
-                                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#F3F7FC"/></Trigger>
-                                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#E8F1FF"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource PaperSurface}"/></Trigger>
+                                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource SoftSurface}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
                                                                 </ControlTemplate.Triggers>
                                                             </ControlTemplate>
                                                         </Setter.Value>
@@ -1192,7 +1215,20 @@
                                         </TreeView>
                                     </DockPanel>
                                 </Border>
-                                <Grid Grid.Column="1">
+                                <Thumb x:Name="LibraryGrip" Grid.Column="1" Cursor="SizeWE" Width="14" Visibility="Collapsed" DragDelta="ResizeLibraryNavigation"
+                                       ToolTip="拖动调整目录宽度" AutomationProperties.Name="调整目录宽度">
+                                    <Thumb.Template><ControlTemplate TargetType="Thumb">
+                                        <Grid Background="Transparent">
+                                            <Border x:Name="Grip" Width="5" Height="58" CornerRadius="2.5" Background="{StaticResource SoftSurface}" BorderBrush="#A8BCDC" BorderThickness="1"/>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{StaticResource BlueSurface}"/></Trigger>
+                                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Height" Value="88"/><Setter TargetName="Grip" Property="Background" Value="{StaticResource BlueSurface}"/></Trigger>
+                                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Grip" Property="Opacity" Value=".4"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate></Thumb.Template>
+                                </Thumb>
+                                <Grid Grid.Column="2">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                                 <DockPanel x:Name="LibraryScopeBar" Visibility="Collapsed" Margin="0,0,0,10">
                                     <Button DockPanel.Dock="Right" x:Name="LibraryPickGlobal" Content="引用全局资源" Click="PickGlobalLibrary" Style="{StaticResource SecondaryButton}" Padding="12,0" Height="34"/>
@@ -1230,6 +1266,16 @@
                                             <StackPanel>
                                                 <Grid Height="106">
                                                     <Border Background="#EEF3FA" CornerRadius="7"><Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Border>
+                                                    <TextBlock Text="{Binding CountLabel}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Padding="6,2" Foreground="#23456C" Background="{StaticResource PaperSurface}">
+                                                        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CountLabel}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                        </Style.Triggers></Style></TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding Availability}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4" Padding="6,2" Foreground="#993541" Background="{StaticResource PaperSurface}">
+                                                        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Availability}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                        </Style.Triggers></Style></TextBlock.Style>
+                                                    </TextBlock>
                                                     <Border Visibility="{Binding ReferenceBadge}" Background="#E62452B5" CornerRadius="5" Padding="7,3" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
                                                         <TextBlock Text="全局引用" Foreground="White" FontWeight="SemiBold"/>
                                                     </Border>
@@ -1262,6 +1308,11 @@
                                                 <Border Background="#EEF3FA" CornerRadius="9" Height="158"><Image x:Name="LibraryPicture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Border>
                                                 <TextBlock x:Name="LibraryTitle" TextWrapping="Wrap" Style="{StaticResource CardHeading}" Margin="0,14,0,6"/>
                                                 <TextBlock x:Name="LibraryOwner" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                                <WrapPanel x:Name="LibraryCollaboration" Visibility="Collapsed" Margin="0,8,0,0">
+                                                    <Button x:Name="LibraryToggleVisibility" Content="关闭资源" Click="ToggleLibraryVisibility" Style="{StaticResource SoftAction}" Height="31" Padding="9,0"/>
+                                                    <Button x:Name="LibraryAsk" Content="申请修改权限" Click="ComposeLibraryProposal" Style="{StaticResource SoftAction}" Height="31" Padding="9,0" Margin="0,0,6,0"/>
+                                                    <Button x:Name="LibrarySuggest" Content="提修改意见" Click="ComposeLibraryProposal" Style="{StaticResource SoftAction}" Height="31" Padding="9,0"/>
+                                                </WrapPanel>
                                                 <TextBlock x:Name="LibraryOrigin" TextWrapping="Wrap" Foreground="#41659B" Margin="0,6,0,0" Visibility="Collapsed"/>
                                                 <WrapPanel x:Name="LibraryTagChips"/>
                                                 <StackPanel x:Name="LibraryReferenceList"/>
@@ -1345,6 +1396,74 @@
                                         </StackPanel>
                                     </Grid>
                                 </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="LibraryManagement" Style="{StaticResource Card}" Background="{StaticResource PaperSurface}" Visibility="Collapsed" Padding="18">
+                            <DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                                    <Button x:Name="LibraryBack" Style="{StaticResource SoftAction}" Content="‹  返回资源库" Click="BackFromLibraryManagement"/>
+                                    <TextBlock x:Name="LibraryManagementTitle" Style="{StaticResource CardHeading}" Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                                <Grid>
+                                <StackPanel x:Name="LibraryCompose" Visibility="Collapsed">
+                                    <TextBlock x:Name="LibraryPrompt" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                    <TextBox x:Name="LibraryMessage" Height="180" MaxLength="1000" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="{StaticResource InsetSurface}" VerticalContentAlignment="Top" Padding="12" AutomationProperties.Name="申请理由或修改意见"/>
+                                    <Button x:Name="LibrarySendProposal" Content="提交" Margin="0,14,0,0" Style="{StaticResource BlueAction}" HorizontalAlignment="Right" Click="SendLibraryProposal"/>
+                                </StackPanel>
+                                <DockPanel x:Name="LibraryPermissions" Visibility="Collapsed">
+                                    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,12" Text="成员可以在项目及子目录添加原件、修改资料、提交版本、移入上传者的回收站。全局引用仍由上传者管控。首次授权后仅创建者和项目成员可向项目新增内容。"/>
+                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                                        <Button x:Name="LibraryGrantProject" Content="添加成员" Style="{StaticResource BlueAction}" DockPanel.Dock="Right" Click="GrantProjectAccess" Margin="8,0,0,0"/>
+                                        <ComboBox x:Name="LibraryProjectCandidate" Background="{StaticResource InsetSurface}" DisplayMemberPath="Label" AutomationProperties.Name="服务器成员"/>
+                                    </DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="已授权成员" Style="{StaticResource CardHeading}" Margin="0,0,0,8"/>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="LibraryProjectMembers">
+                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                <Border CornerRadius="9" Background="{StaticResource SoftSurface}" Padding="12,7" Margin="0,0,6,6">
+                                                    <DockPanel>
+                                                        <Button Content="撤销权限" Tag="{Binding Id}" Style="{StaticResource SoftAction}" DockPanel.Dock="Right" Click="RevokeProjectAccess"/>
+                                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </DockPanel>
+                                <DockPanel x:Name="LibraryReview" Visibility="Collapsed">
+                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                        <Button x:Name="LibraryRefreshRequests" DockPanel.Dock="Right" Content="刷新" Click="OpenLibraryInbox" Style="{StaticResource SoftAction}"/>
+                                        <Button x:Name="LibraryPending" Content="待我处理" Tag="pending" Click="ChangeReviewFilter" Style="{StaticResource SoftAction}"/>
+                                        <Button x:Name="LibrarySent" Content="我提交的" Tag="sent" Click="ChangeReviewFilter" Style="{StaticResource SoftAction}" Margin="8,0"/>
+                                        <Button x:Name="LibraryHandled" Content="已处理" Tag="done" Click="ChangeReviewFilter" Style="{StaticResource SoftAction}"/>
+                                        <TextBlock x:Name="LibraryRequestCount" Margin="12,0" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel x:Name="LibraryReviewActions" DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                                        <Button x:Name="LibraryApprove" DockPanel.Dock="Right" Click="DecideLibraryRequests" Content="同意授权 / 采纳意见" Style="{StaticResource BlueAction}"/>
+                                        <Button x:Name="LibraryDecline" DockPanel.Dock="Right" Click="DecideLibraryRequests" Margin="0,0,8,0" Content="拒绝" Style="{StaticResource SoftAction}"/>
+                                        <Button Content="全选" x:Name="LibrarySelectAll" Style="{StaticResource SoftAction}" Click="SelectLibraryRequests"/>
+                                        <TextBlock x:Name="LibraryChecked" Margin="12,0" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <Grid>
+                                        <ListBox x:Name="LibraryRequests" SelectionMode="Multiple" Background="{StaticResource InsetSurface}" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" SelectionChanged="LibraryRequestSelection">
+                                            <ListBox.ItemTemplate><DataTemplate>
+                                                <Border Background="{StaticResource PaperSurface}" CornerRadius="8" BorderThickness="1" BorderBrush="#CEDCF1" Padding="12,10" Margin="2">
+                                                    <DockPanel>
+                                                        <CheckBox VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False" Focusable="False" IsChecked="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=OneWay}"/>
+                                                        <TextBlock Text="{Binding State}" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#2452A7" Margin="8,0"/>
+                                                        <StackPanel>
+                                                            <WrapPanel><TextBlock Text="{Binding Type}" FontWeight="SemiBold" Foreground="#234FA3" Margin="0,0,12,0"/><TextBlock Text="{Binding ItemName}" FontWeight="SemiBold" TextWrapping="Wrap"/></WrapPanel>
+                                                            <WrapPanel Margin="0,5"><TextBlock Text="{Binding Name}" ToolTip="{Binding Author}" Margin="0,0,12,0"/><TextBlock Text="{Binding Time}" Foreground="{StaticResource Muted}"/></WrapPanel>
+                                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate></ListBox.ItemTemplate>
+                                        </ListBox>
+                                        <TextBlock x:Name="LibraryEmptyRequests" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" Text="当前没有记录"/>
+                                    </Grid>
+                                </DockPanel>
+                                </Grid>
                             </DockPanel>
                         </Border>
                         <Border x:Name="LibraryTrashPanel" Style="{StaticResource Card}" Visibility="Collapsed" Padding="20,14">

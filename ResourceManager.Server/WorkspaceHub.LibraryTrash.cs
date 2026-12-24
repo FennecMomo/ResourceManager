@@ -17,7 +17,7 @@ public sealed partial class WorkspaceHub
             """, "$owner", device, "$id", id ?? "");
         using var reader = cmd.ExecuteReader();
         List<LibraryTrashEntry> items = [];
-        while (reader.Read()) items.Add(new(JsonSerializer.Deserialize<LibraryItem>(reader.GetString(0), WorkspaceProtocol.Json)!,
+        while (reader.Read()) items.Add(new(ParseLibraryItem(reader.GetString(0)),
             DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)), reader.GetBoolean(2)));
         return items.ToArray();
     }
@@ -59,9 +59,11 @@ public sealed partial class WorkspaceHub
         lock (gate)
         {
             Authenticate(token, device, false);
-            var item = FindLibrary(id) ?? throw new WorkspaceException("资源不存在或已删除。", HttpStatusCode.NotFound);
-            CheckLibraryOwner(item, device, basis);
+            var item = VisibleLibraryItem(id, device);
             using var db = Open();
+            if (item.Owner != device && !FolderIndex(db).CanWork(item.FolderId, device))
+                throw new WorkspaceException("只有发布者或有项目权限的成员可以删除原件。", HttpStatusCode.Forbidden);
+            CheckLibraryOwner(item, item.Owner, basis);
             using var links = Command(db, "SELECT 1 FROM library_references WHERE item=$id LIMIT 1", "$id", id);
             if (links.ExecuteScalar() != null)
                 throw new WorkspaceException("仍有项目引用此资源，请先核对各项目并移除引用。", HttpStatusCode.Conflict);
@@ -69,11 +71,11 @@ public sealed partial class WorkspaceHub
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             using var tx = db.BeginTransaction();
             ExecuteTrashCommand(tx, "INSERT INTO library_trash(id,owner,json,deleted) VALUES($id,$owner,$json,$time)",
-                "$id", id, "$owner", device, "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json), "$time", now);
+                "$id", id, "$owner", item.Owner, "$json", JsonSerializer.Serialize(item, WorkspaceProtocol.Json), "$time", now);
             ExecuteTrashCommand(tx, "DELETE FROM library WHERE id=$id", "$id", id);
             tx.Commit();
             Audit("library.trash", device, id, "OK");
-            Signal();
+            SignalLibraryAccess();
             return new(item, DateTimeOffset.FromUnixTimeMilliseconds(now), false);
         }
     }
@@ -95,19 +97,27 @@ public sealed partial class WorkspaceHub
             ExecuteTrashCommand(tx, "DELETE FROM library_trash WHERE id=$id", "$id", id);
             tx.Commit();
             Audit("library.restore", device, id, "OK");
-            Signal();
+            SignalLibraryAccess();
             return item;
         }
     }
 
-    public async Task<bool> PurgeTrash(string token, string device, string id, LibraryDelete basis, CancellationToken ct)
+    public Task<bool> PurgeTrash(string token, string device, string id, LibraryDelete basis, CancellationToken ct)
+    {
+        lock (gate)
+        {
+            Authenticate(token, device, false);
+            return PurgeLibraryVersions(device, device, id, basis, ct);
+        }
+    }
+
+    private async Task<bool> PurgeLibraryVersions(string owner, string actor, string id, LibraryDelete basis, CancellationToken ct)
     {
         LibraryItem item;
         lock (gate)
         {
-            Authenticate(token, device, false);
             using var db = Open();
-            item = RequireTrash(db, device, id, basis).Item;
+            item = RequireTrash(db, owner, id, basis).Item;
             if (purgingLibrary.Contains(id)) throw new WorkspaceException("此资源正在清理。", HttpStatusCode.Conflict);
             using var check = Command(db, "SELECT storage FROM library_versions WHERE item=$id", "$id", id);
             HashSet<string> pins = [];
@@ -137,11 +147,13 @@ public sealed partial class WorkspaceHub
                 ExecuteTrashCommand(tx, "DELETE FROM stored_entries WHERE resource IN (SELECT storage FROM library_versions WHERE item=$id)", "$id", id);
                 ExecuteTrashCommand(tx, "DELETE FROM stored_resources WHERE id IN (SELECT storage FROM library_versions WHERE item=$id)", "$id", id);
                 ExecuteTrashCommand(tx, "DELETE FROM library_versions WHERE item=$id", "$id", id);
+                ExecuteTrashCommand(tx, "DELETE FROM library_requests WHERE item=$id", "$id", id);
+                ExecuteTrashCommand(tx, "DELETE FROM library_receipts WHERE item=$id", "$id", id);
                 ExecuteTrashCommand(tx, "DELETE FROM library_covers WHERE id=$id", "$id", id);
                 ExecuteTrashCommand(tx, "DELETE FROM library_trash WHERE id=$id", "$id", id);
                 tx.Commit();
-                Audit("library.purge", device, id, "OK");
-                Signal();
+                Audit("library.purge", actor, id, "OK");
+                SignalLibraryAccess();
                 return true;
             }
         }

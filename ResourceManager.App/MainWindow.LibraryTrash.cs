@@ -49,20 +49,22 @@ public partial class MainWindow
 
     private void TrashLibraryItem(object sender, RoutedEventArgs e)
     {
-        if (SelectedLibrary is not { } item || item.Owner != LibraryDevice || choosingReference) return;
+        if (SelectedLibrary is not { } item || choosingReference) return;
         var links = libraryIndex.References(item.Id).Select(l => libraryIndex.PathOf(l.FolderId)).ToArray();
         if (links.Length != 0)
         {
             LibraryFeedback.Text = $"请先核对并移除项目引用。{string.Join("、", links)}";
             return;
         }
-        if (System.Windows.MessageBox.Show(this, $"将「{item.Name}」和全部 {item.Versions.Length} 个版本移入我的回收站？其他人将无法再下载。", "删除资源",
+        if (!libraryIndex.CanTrash(item, LibraryDevice)) return;
+        var bin = item.Owner == LibraryDevice ? "我的回收站" : "上传者的回收站";
+        if (System.Windows.MessageBox.Show(this, $"将「{item.Name}」和全部 {item.Versions.Length} 个版本移入{bin}？其他人将无法再下载。", "删除资源",
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         RunLibrary(async row =>
         {
             await workspaceClient!.DeleteLibraryAsync(row.Binding, row.Session!, item.Id, LibraryDelete.For(item), default);
             await LoadLibraryCatalog(row, libraryScope, null);
-            LibraryFeedback.Text = $"「{item.Name}」已移入我的回收站。";
+            LibraryFeedback.Text = $"「{item.Name}」已移入{bin}。";
         });
     }
 

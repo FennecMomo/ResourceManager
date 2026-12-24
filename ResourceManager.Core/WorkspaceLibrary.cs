@@ -24,8 +24,9 @@ public sealed record LibraryVersion(int Number, string Storage, string FileName,
 }
 public sealed record LibraryItem(string Id, string Name, string Category, string Owner, string[] Editors, LibraryVersion[] Versions,
     string Description = "", int Revision = 0, bool HasCover = false, Dictionary<string, LibraryContact>? Contacts = null,
-    string[]? Tags = null, string FolderId = "")
+    string[]? Tags = null, string FolderId = "", long? Downloads = null, bool Hidden = false, bool AdminHidden = false)
 {
+    public bool VisibleTo(string device) => Owner == device || !(Hidden || AdminHidden);
     public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", LibrarySkill.Category, "其他"];
     public string Label => $"{Name}   ·   v{Versions.Length}";
     public bool CanEdit(string device) => Owner == device || Editors.Contains(device);
@@ -95,7 +96,22 @@ public sealed partial class WorkspaceClient
             throw new InvalidOperationException("资源库任务与服务器身份不匹配。");
         using var source = new WorkspaceResourceClient(store, this, binding, session, job.PeerId, serverStored: true);
         var manager = new DownloadManager(store, source, _ => new PeerInfo(job.PeerId, "", 0, binding.Name, null, null));
-        return await manager.RunAsync(job.Id, progress, token).ConfigureAwait(false);
+        var completed = await manager.RunAsync(job.Id, progress, token).ConfigureAwait(false);
+        if (completed.Status == "已完成" && job.Library.CountDownloads && session() is { } active)
+        {
+            // Count the installed result, not a file, a range request or a resume.
+            // A failed acknowledgement must never undo a verified local download.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try
+            {
+                await ReportLibraryDownloadAsync(binding, active, job.Library.ItemId,
+                    new(job.Id, job.ResourceId), deadline.Token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or HttpRequestException or WorkspaceException or
+                OperationCanceledException or System.Text.Json.JsonException)
+            { System.Diagnostics.Trace.WriteLine($"资源下载计数未同步 {e.Message}"); }
+        }
+        return completed;
     }
 
     // One-shot callers share validation and collision handling, but do not own a persistent desktop queue.

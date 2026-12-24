@@ -34,7 +34,7 @@ description: 通过资源管理器的 MCP 查找、复用、上传、编辑、�
 ## 删除、还原与目录管理
 
 - 先确认用户指的是原件、项目引用、普通服务器副本、个人发布还是下载记录。只移除项目引用用 resource_manager_library_unreference。不要为了删除原件擅自清除项目引用。
-- 确认服务器 supportsLibraryTrash 为 true。要删除原件时先查 resource_manager_library_get，核对名称、发布者、引用、canDelete 和版本。用 resource_manager_library_delete(serverId, itemId, revision, baseVersion) 移入发布者的回收站，取 item.revision 和 currentVersion。授权编辑者不能删除原件。
+- 确认服务器 supportsLibraryTrash 为 true。要删除原件时先查 resource_manager_library_get，核对名称、发布者、引用、canDelete 和版本。用 resource_manager_library_delete(serverId, itemId, revision, baseVersion) 移入发布者的回收站，取 item.revision 和 currentVersion。单独的编辑授权不能删除原件。服务端 0.11.0 起，项目成员也能将项目原件移入发布者回收站。按 canDelete 判断，不要把项目权限用于全局引用。
 - resource_manager_library_list_trash(serverId, offset) 每次读取本人的 20 项。用结果的 revision 和 currentVersion 调用 resource_manager_library_restore(serverId, itemId, revision, baseVersion)。原目录消失会还原到全局。只有用户明确要求永久清除时才能调用 resource_manager_library_purge，参数同还原。彻底删除无法撤销。发生冲突时先重查。
 - 对可管理目录，resource_manager_library_rename_folder(serverId, folder, name) 修改目录名，resource_manager_library_delete_folder(serverId, folder) 仅删除空目录。先从 resource_manager_library_list_folders 核对 canManage、canDelete 和 ID。不要递归移除内容。
 

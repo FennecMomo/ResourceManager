@@ -12,8 +12,10 @@ public partial class MainWindow
     private readonly Dictionary<string, Wpf.TreeViewItem> libraryNodes = [];
     // This shortcut is a category filter across the catalog, never a stored folder id.
     private const string SkillsHubKey = ":skills";
-    private bool InSkillsHub => libraryScope == null && LibraryFilter.SelectedItem is LibrarySkill.Category;
-    private string? NavigationKey => InSkillsHub ? SkillsHubKey : libraryScope;
+    private const string MineKey = ":mine";
+    private bool myLibrary;
+    private bool InSkillsHub => !myLibrary && libraryScope == null && LibraryFilter.SelectedItem is LibrarySkill.Category;
+    private string? NavigationKey => myLibrary ? MineKey : InSkillsHub ? SkillsHubKey : libraryScope;
     private static string[] AvailableLibraryCategories(ServerTabRow row) =>
         row.SupportsLibrarySkills ? LibraryItem.Categories : LibraryItem.Categories.Where(c => c != LibrarySkill.Category).ToArray();
 
@@ -33,6 +35,8 @@ public partial class MainWindow
     internal void ApplyLibraryCatalog(ServerTabRow row, LibraryIndex index, string? scope, string? selected, bool clearFilters)
     {
         libraryIndex = index;
+        if (scope != null || !row.SupportsLibraryFolders)
+            myLibrary = false;
         libraryScope = row.SupportsLibraryFolders && scope != null && (scope == "" || index.Folders.ContainsKey(scope)) ? scope : null;
         if (string.IsNullOrEmpty(libraryScope)) choosingReference = false;
         // Folder and link changes do not invalidate unchanged cover images.
@@ -66,7 +70,8 @@ public partial class MainWindow
             LibraryFilter.ItemsSource = AvailableLibraryCategories(row).Prepend("全部分类").ToArray();
             LibraryFilter.SelectedItem = category;
             if (LibraryFilter.SelectedIndex < 0) LibraryFilter.SelectedIndex = 0;
-            LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility =
+            LibraryInbox.Visibility = libraryIndex.Catalog.Collaboration ? Visibility.Visible : Visibility.Collapsed;
+            LibraryGrip.Visibility = LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility =
                 supported ? Visibility.Visible : Visibility.Collapsed;
             var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
             var tags = libraryIndex.Catalog.Items.SelectMany(i => i.Tags ?? [])
@@ -94,12 +99,13 @@ public partial class MainWindow
                     ToolTip = id == SkillsHubKey ? "查看所有独立 Skill" : id == null ? name : libraryIndex.PathOf(id) };
                 items.Add(node);
                 if (NavigationKey == id) selected = node;
-                if (string.IsNullOrEmpty(id) || id == SkillsHubKey) return;
+                if (string.IsNullOrEmpty(id) || id is SkillsHubKey or MineKey) return;
                 libraryNodes[id] = node;
                 node.IsExpanded = !collapsed.Contains(id) || libraryScope != null && libraryIndex.Includes(id, libraryScope);
                 foreach (var child in children[id]) Add(node.Items, child.Id, child.Name, "\uE8B7");
             }
             Add(LibraryTree.Items, null, "全部资源", "\uE80A");
+            Add(LibraryTree.Items, MineKey, "我的资源", "\uE77B");
             if (row.SupportsLibrarySkills) Add(LibraryTree.Items, SkillsHubKey, "SkillsHub", "\uE734");
             Add(LibraryTree.Items, "", LibraryCatalog.GlobalName, "\uE774");
             foreach (var project in children[""]) Add(LibraryTree.Items, project.Id, project.Name, "\uE821");
@@ -116,7 +122,8 @@ public partial class MainWindow
     {
         if (changingLibraryFilters || e.NewValue is not Wpf.TreeViewItem node || NavigationKey == node.Tag as string) return;
         bool hub = node.Tag is SkillsHubKey;
-        libraryScope = hub ? null : node.Tag as string;
+        myLibrary = node.Tag is MineKey;
+        libraryScope = hub || myLibrary ? null : node.Tag as string;
         SwitchReferenceMode(false, hub);
     }
 
@@ -128,7 +135,13 @@ public partial class MainWindow
             ? Visibility.Visible : Visibility.Collapsed;
         LibraryPickGlobal.Visibility = project ? Visibility.Visible : Visibility.Collapsed;
         LibraryPickGlobal.Content = choosingReference ? "取消选择" : "引用全局资源";
-        LibraryAddProject.IsEnabled = LibraryNew.IsEnabled = !choosingReference;
+        LibraryAddProject.IsEnabled = !choosingReference;
+        var canAdd = !project || libraryIndex.CanAdd(libraryScope!, LibraryDevice);
+        LibraryNew.IsEnabled = !choosingReference && canAdd;
+        LibraryAddFolder.IsEnabled = LibraryPickGlobal.IsEnabled = canAdd;
+        var root = project ? libraryIndex.Project(libraryScope!) : null;
+        LibraryProjectAccess.Visibility = libraryIndex.Catalog.Collaboration && root?.Owner == LibraryDevice && !choosingReference
+            ? Visibility.Visible : Visibility.Collapsed;
         LibraryOpenTrash.Visibility = !choosingReference && LibraryServer.SelectedItem is ServerTabRow { SupportsLibraryTrash: true }
             ? Visibility.Visible : Visibility.Collapsed;
         if (libraryScope == null && LibraryTree.Items.Count > 0)
@@ -136,7 +149,7 @@ public partial class MainWindow
             var shortcut = LibraryTree.Items.OfType<Wpf.TreeViewItem>().FirstOrDefault(n => n.Tag as string == NavigationKey);
             if (shortcut != null) shortcut.IsSelected = true;
         }
-        var path = InSkillsHub ? "SkillsHub" : libraryScope == null ? "全部资源" : libraryIndex.PathOf(libraryScope).Replace("/", " / ");
+        var path = myLibrary ? "我的资源" : InSkillsHub ? "SkillsHub" : libraryScope == null ? "全部资源" : libraryIndex.PathOf(libraryScope).Replace("/", " / ");
         LibraryPathTitle.ToolTip = LibraryPathTitle.Text = choosingReference ? $"为「{path}」选择全局资源" : path;
     }
 
@@ -194,7 +207,7 @@ public partial class MainWindow
         foreach (var link in libraryIndex.References(item.Id).Where(r => !linked || libraryIndex.Includes(libraryScope, r.FolderId)))
         {
             var line = new Wpf.DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-            if (device == link.Creator || libraryIndex.CanManage(link.FolderId, device))
+            if (device == link.Creator || libraryIndex.CanManage(link.FolderId, device) || libraryIndex.CanWork(link.FolderId, device))
             {
                 var remove = new Wpf.Button
                 {
@@ -219,13 +232,16 @@ public partial class MainWindow
         LibraryOrganizationFields.Visibility = row.SupportsLibraryFolders ? Visibility.Visible : Visibility.Collapsed;
         if (!row.SupportsLibraryFolders) return;
         LibraryTags.Text = string.Join(" ", item?.Tags ?? []);
-        var choices = libraryIndex.Catalog.Folders.Select(f => new LibraryFolderChoice(f.Id, libraryIndex.PathOf(f.Id)))
+        var choices = libraryIndex.Catalog.Folders.Where(f => f.Id == item?.FolderId ||
+            (item == null || !libraryIndex.Catalog.Collaboration || item.Owner == LibraryDevice ||
+                libraryIndex.Project(f.Id)?.Id == libraryIndex.Project(item.FolderId)?.Id) && libraryIndex.CanAdd(f.Id, LibraryDevice)).Select(f => new LibraryFolderChoice(f.Id, libraryIndex.PathOf(f.Id)))
             .OrderBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)
-            .Prepend(new("", LibraryCatalog.GlobalName)).ToArray();
+            .Prepend(new("", LibraryCatalog.GlobalName))
+            .Where(c => c.Id != "" || !libraryIndex.Catalog.Collaboration || item == null || item.FolderId == "" || item.Owner == LibraryDevice).ToArray();
         LibraryTargetFolder.ItemsSource = choices;
         LibraryTargetFolder.SelectedItem = choices.FirstOrDefault(f => f.Id == (item?.FolderId ?? libraryScope ?? ""));
         var inUse = item != null && libraryIndex.References(item.Id).Any();
-        LibraryTargetFolder.IsEnabled = !inUse;
+        LibraryTargetFolder.IsEnabled = !inUse && (item == null || item.CanEdit(LibraryDevice));
         LibraryMoveWarning.Visibility = inUse ? Visibility.Visible : Visibility.Collapsed;
     }
 

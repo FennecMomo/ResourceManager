@@ -30,7 +30,7 @@ public partial class MainWindow
 
         AiBridgeResponse Saved(object result)
         {
-            if (LibraryServer.SelectedItem == row && !libraryBusy && !libraryEditing && !libraryNaming && !choosingReference)
+            if (LibraryServer.SelectedItem == row && !libraryBusy && !libraryEditing && !libraryNaming && !libraryManaging && !choosingReference)
                 ReloadLibrary();
             return new(true, Data: result);
         }
@@ -38,15 +38,15 @@ public partial class MainWindow
         object Describe(LibraryItem item) => new
         {
             item, currentVersion = item.Versions[0].Number, path = index.PathOf(item.FolderId),
-            canEdit = item.CanEdit(LibraryDevice), canManageEditors = item.Owner == LibraryDevice,
-            canDelete = row.SupportsLibraryTrash && item.Owner == LibraryDevice && !index.References(item.Id).Any(),
+            canEdit = index.CanEdit(item, LibraryDevice), canManageEditors = item.Owner == LibraryDevice,
+            canDelete = row.SupportsLibraryTrash && index.CanTrash(item, LibraryDevice),
             canMove = row.SupportsLibraryFolders && item.CanEdit(LibraryDevice) && !index.References(item.Id).Any(),
             eligibleEditors = item.Owner == LibraryDevice
                 ? OnlineChoices(row, item).Select(p => new { deviceId = p.Id, p.Label }).ToArray() : [],
             references = index.References(item.Id).Select(r => new
             {
                 r.FolderId, path = index.PathOf(r.FolderId), r.Creator,
-                canRemove = r.Creator == LibraryDevice || index.CanManage(r.FolderId, LibraryDevice)
+                canRemove = r.Creator == LibraryDevice || index.CanManage(r.FolderId, LibraryDevice) || index.CanWork(r.FolderId, LibraryDevice)
             }).ToArray()
         };
 
@@ -97,7 +97,7 @@ public partial class MainWindow
                 global = LibraryCatalog.GlobalName,
                 folders = index.Catalog.Folders.Select(f => new
                 {
-                    f.Id, f.ParentId, f.Name, f.Owner, path = index.PathOf(f.Id), canManage = index.CanManage(f.Id, LibraryDevice),
+                    f.Id, f.ParentId, f.Name, f.Owner, path = index.PathOf(f.Id), canManage = index.CanManage(f.Id, LibraryDevice), canWork = index.CanWork(f.Id, LibraryDevice), canAdd = index.CanAdd(f.Id, LibraryDevice),
                     canDelete = index.CanManage(f.Id, LibraryDevice) && !index.Catalog.Folders.Any(c => c.ParentId == f.Id)
                         && !index.Catalog.Items.Any(i => i.FolderId == f.Id) && !index.Catalog.References.Any(r => r.FolderId == f.Id)
                 }).OrderBy(f => f.path).ToArray(),
@@ -171,14 +171,14 @@ public partial class MainWindow
                 return Saved(Describe(await client.SetEditorAsync(binding, session, id, new(device, allow, choice?.Contact), token)));
             }
             case "library_commit":
-                if (!item.CanEdit(LibraryDevice)) return new(false, "发布者尚未授权此设备提交版本。");
+                if (!index.CanEdit(item, LibraryDevice)) return new(false, "发布者尚未授权此设备提交版本。");
                 if (RequiredInt(args, "baseVersion", 1, int.MaxValue) != item.Versions[0].Number)
                     return new(false, $"版本冲突。当前为 v{item.Versions[0].Number}，请先用 library_get 核对。");
                 return await Upload(item, null);
             case "library_move":
             case "library_edit":
             {
-                if (!item.CanEdit(LibraryDevice)) return new(false, "发布者尚未授权此设备编辑资料。");
+                if (!index.CanEdit(item, LibraryDevice)) return new(false, "发布者尚未授权此设备编辑资料。");
                 if (RequiredInt(args, "revision", 0, int.MaxValue) != item.Revision)
                     return new(false, $"资料已更改。当前 revision={item.Revision}，请先用 library_get 核对。");
                 var folder = command == "library_move" ? Folder(Required(args, "folder", 800), true) : null;

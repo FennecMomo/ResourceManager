@@ -200,7 +200,7 @@ public sealed partial class WorkspaceHub
             if (request.Requester != device || request.ServerId != store.ServerId || request.Path is null || request.Nonce is null || request.Signature is null || !WorkspaceResourceRules.Valid(request, member.PublicKey!)) throw new WorkspaceException("读取签名无效。", HttpStatusCode.Forbidden);
         }
         var item = ReadStored(request.ResourceId);
-        var pinned = Pinned(request.ResourceId, forRead: true);
+        var pinned = Pinned(request.ResourceId, device);
         if (!item.Complete || !pinned && !Snapshot().Members.Any(m => m.Profile.DeviceId == item.Owner)) return new(404, []);
         if (item.Owner != request.Owner || !pinned && item.Owner != device && item.Spec.Access != GroupAccess.Public && !(item.Spec.Access == GroupAccess.AllowList && item.Spec.Allowed.Contains(device))) return new(403, []);
         if (pinned && request.Operation == "describe") return WorkspaceResourceRules.Json(new RemoteResource(item.Spec.Id, item.Spec.Name, item.Spec.Kind, PublishMode.Copy, Entries(request.ResourceId).Sum(e => e.Size), DateTimeOffset.UnixEpoch, true, "", "library", true));
