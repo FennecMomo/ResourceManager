@@ -172,7 +172,7 @@ internal static class ClientUpdate
                             return 6;
                         }
                         Report(2, "正在替换程序文件，个人资料将保留。");
-                        await files.ReplaceAsync(message => Report(2, message));
+                        await files.ReplaceAsync(message => Report(2, message), message => Log(message));
                         Log("安装文件已替换，恢复文件 " + files.Backup);
                         try { if (AutoStartManager.IsEnabled()) AutoStartManager.SetEnabled(true, target); }
                         catch (Exception ex) { Log("更新开机启动路径失败，继续启动", ex); }
@@ -192,7 +192,21 @@ internal static class ClientUpdate
                 catch (Exception ex)
                 {
                     Log("更新未完成", ex);
-                    if (!restart) return 4;
+                    if (!restart)
+                    {
+                        // A failed ReplaceFile can leave the old EXE under its backup name.
+                        // An unattended install has no dialog from which to request recovery.
+                        if (files.HasBackup)
+                        {
+                            try
+                            {
+                                await files.RestoreAsync();
+                                Log("退出安装失败，已恢复原版本。");
+                            }
+                            catch (Exception restoreError) { Log("无法自动恢复，保留备份 " + files.Backup, restoreError); }
+                        }
+                        return 4;
+                    }
                     var running = child is { HasExited: false };
                     var canRestore = !running && (files.HasBackup || !files.Installed);
                     if (background)

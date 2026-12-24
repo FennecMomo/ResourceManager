@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -95,18 +97,109 @@ internal static partial class Program
             Require(acquired && File.ReadAllText(previous) == "v1", "missing executable restored and ordinary startup can become primary");
             reopened.ReleaseMutex();
         }
+        var denial = await CheckProtectedClient(previous, package, digest);
 
-        var dialog = new UpdateWindow("1.8.0", "1.9.0");
+        var dialog = new UpdateWindow("1.8.0", typeof(UpdateWindow).Assembly.GetName().Version!.ToString(3));
         dialog.Display(2, "正在替换程序文件，个人资料将保留。");
         RenderOperation(dialog, "client-installing");
-        var retry = dialog.AskAsync(2, "程序文件正在被 ResourceManager (PID 23648) 使用。关闭占用后重试，或检查安装目录的写入权限。", false, true);
+        var retry = dialog.AskAsync(2, busy, false, true);
         RenderOperation(dialog, "client-locked");
         ((Button)((Panel)dialog.Restore.Parent).Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(await retry == UpdateChoice.Retry, "retry action routed");
+        var reopen = dialog.AskAsync(2, denial + " 原程序未被替换。", false, true);
+        RenderOperation(dialog, "client-denied");
+        dialog.Restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(await reopen == UpdateChoice.Restore, "access denied offers reopening the unchanged client");
         var restore = dialog.AskAsync(3, "新版客户端提前退出。已保留原版本备份。", true, true);
         dialog.Restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(await restore == UpdateChoice.Restore && !dialog.IsVisible, "restore action routed without displaying a window");
         dialog.Finish();
+    }
+
+    private static async Task<string> CheckProtectedClient(string previous, string package, string digest)
+    {
+        var original = File.GetAttributes(previous);
+        var files = new ClientUpdateFiles(package, previous, digest, TimeSpan.Zero);
+        try
+        {
+            File.SetAttributes(previous, original | FileAttributes.ReadOnly);
+            await files.StageAsync();
+            await files.ReplaceAsync(_ => { });
+            Require(File.ReadAllText(previous) == "v2" && File.ReadAllText(files.Backup) == "v1"
+                && File.GetAttributes(previous).HasFlag(FileAttributes.ReadOnly), "read-only EXE updated atomically, original retained");
+            using (var hold = new FileStream(previous, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { await files.RestoreAsync(); throw new Exception("rollback ignored lock"); }
+                catch (IOException ex)
+                {
+                    Require(ex.Message.Contains("0x80070020") && files.Installed && File.ReadAllText(files.Backup) == "v1"
+                        && File.GetAttributes(previous).HasFlag(FileAttributes.ReadOnly), "blocked rollback preserves read-only client and backup");
+                }
+            }
+            await files.RestoreAsync();
+            Require(File.ReadAllText(previous) == "v1" && File.GetAttributes(previous) == (original | FileAttributes.ReadOnly)
+                && !files.HasBackup, "rollback restores the original read-only EXE and its attributes");
+
+            await files.StageAsync();
+            using (var hold = new FileStream(previous, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { await files.ReplaceAsync(_ => { }); throw new Exception("read-only lock ignored"); }
+                catch (IOException ex)
+                {
+                    Require(ex.Message.Contains("0x80070020") && !files.Installed && !files.HasBackup
+                        && File.ReadAllText(previous) == "v1" && File.GetAttributes(previous).HasFlag(FileAttributes.ReadOnly),
+                        "failed read-only swap reports sharing violation and restores attributes before retry");
+                }
+            }
+            var stale = files.StagedCopy!;
+            File.WriteAllText(stale, "tampered");
+            await files.StageAsync();
+            Require(!File.Exists(stale) && File.ReadAllText(files.StagedCopy!) == "v2", "manual retry discards stale bytes and stages a verified package");
+            await files.ReplaceAsync(_ => { });
+            File.SetAttributes(previous, original);
+            File.Delete(previous);
+            await files.RestoreAsync();
+            Require(File.ReadAllText(previous) == "v1" && File.GetAttributes(previous).HasFlag(FileAttributes.ReadOnly),
+                "missing read-only executable recovered with original attributes");
+            await files.StageAsync();
+            await files.ReplaceAsync(_ => { });
+            files.Commit();
+            Require(File.ReadAllText(previous) == "v2" && !files.HasBackup && files.StagedCopy == null,
+                "read-only retry succeeds and commit removes only the backup");
+        }
+        finally
+        {
+            files.DiscardCopy();
+            File.SetAttributes(previous, original);
+        }
+
+        // Only change the isolated fixture's ACL. Being allowed to create a sibling file
+        // does not imply that Windows will allow replacing the existing executable.
+        var exe = new FileInfo(previous);
+        var originalAcl = exe.GetAccessControl();
+        var restricted = exe.GetAccessControl();
+        using var user = WindowsIdentity.GetCurrent();
+        restricted.AddAccessRule(new FileSystemAccessRule(user.User!, FileSystemRights.Delete, AccessControlType.Deny));
+        var denied = new ClientUpdateFiles(package, previous, digest, TimeSpan.Zero);
+        File.WriteAllText(previous, "v1");
+        try
+        {
+            exe.SetAccessControl(restricted);
+            await denied.StageAsync();
+            try { await denied.ReplaceAsync(_ => { }); throw new Exception("denied deletion ignored"); }
+            catch (IOException ex)
+            {
+                Require(ex.Message.Contains("0x80070005") && ex.Message.Contains(previous) && ex.Message.Contains("权限")
+                    && !denied.Installed && !denied.HasBackup && File.ReadAllText(previous) == "v1",
+                    "denied replacement identifies the path and permissions without changing the original");
+                return ex.Message;
+            }
+        }
+        finally
+        {
+            exe.SetAccessControl(originalAcl);
+            denied.DiscardCopy();
+        }
     }
 
     private static void RenderOperation(Window window, string name)
