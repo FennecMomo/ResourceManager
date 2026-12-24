@@ -176,11 +176,13 @@ internal static partial class Program
         // Only change the isolated fixture's ACL. Being allowed to create a sibling file
         // does not imply that Windows will allow replacing the existing executable.
         var exe = new FileInfo(previous);
-        var originalAcl = exe.GetAccessControl();
-        var restricted = exe.GetAccessControl();
+        var restricted = exe.GetAccessControl(AccessControlSections.Access);
+        var originalAcl = restricted.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
         using var user = WindowsIdentity.GetCurrent();
-        restricted.AddAccessRule(new FileSystemAccessRule(user.User!, FileSystemRights.Delete, AccessControlType.Deny));
+        var denyDelete = new FileSystemAccessRule(user.User!, FileSystemRights.Delete, AccessControlType.Deny);
+        restricted.AddAccessRule(denyDelete);
         var denied = new ClientUpdateFiles(package, previous, digest, TimeSpan.Zero);
+        string message;
         File.WriteAllText(previous, "v1");
         try
         {
@@ -192,14 +194,20 @@ internal static partial class Program
                 Require(ex.Message.Contains("0x80070005") && ex.Message.Contains(previous) && ex.Message.Contains("权限")
                     && !denied.Installed && !denied.HasBackup && File.ReadAllText(previous) == "v1",
                     "denied replacement identifies the path and permissions without changing the original");
-                return ex.Message;
+                message = ex.Message;
             }
         }
         finally
         {
-            exe.SetAccessControl(originalAcl);
+            // SetAccessControl only persists modified sections. Reapplying an unedited
+            // snapshot would silently leave the test's deny rule on disk.
+            restricted.RemoveAccessRuleSpecific(denyDelete);
+            exe.SetAccessControl(restricted);
             denied.DiscardCopy();
         }
+        Require(exe.GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(AccessControlSections.Access) == originalAcl,
+            "fixture access rules restored and verified on disk");
+        return message;
     }
 
     private static void RenderOperation(Window window, string name)
