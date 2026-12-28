@@ -156,7 +156,7 @@ public sealed partial class WorkspaceTests
             var builder = WebApplication.CreateBuilder(); builder.WebHost.UseUrls("http://127.0.0.1:0");
             if (clock != null) builder.Services.AddSingleton(clock);
             builder.Services.AddSingleton(new ServerStore(directory, "Workspace"));
-            builder.Services.AddSingleton(new ServerRuntimeOptions(directory, "Workspace", 1, 2, 3, "0.1.0"));
+            builder.Services.AddSingleton(new ServerRuntimeOptions(directory, "Workspace", 1, 2, 3, "0.1.0", ApiAddress: "127.0.0.1"));
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
             var app = builder.Build(); app.MapWorkspace(); await app.StartAsync(); return new(app, app.Services.GetRequiredService<WorkspaceHub>());
         }

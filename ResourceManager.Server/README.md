@@ -1,4 +1,8 @@
-# ResourceManager.Server 0.11.0
+# ResourceManager.Server 0.12.0
+
+## 网站
+
+Windows 1.16.0 的“网站”页可发布已有网址、托管静态站点。Windows x64 服务器还可运行签名的自包含后端。每站使用独立的 TCP 端口和 uploads 下的独立目录。具体格式、访问范围、端口和数据保留见安装包内 DEPLOYMENT.md 的“发布网站”及“打包 Windows 后端网站”。
 
 ## 资源库管理
 

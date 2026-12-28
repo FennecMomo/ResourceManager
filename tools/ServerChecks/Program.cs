@@ -40,6 +40,12 @@ internal static partial class Program
             MainWindow? window = null; Host? one = null; Host? two = null;
             try
             {
+                if (args is ["--website-package-only", var package, ..] && args.Length <= 3)
+                {
+                    await CheckWebsitePackage(rootDir, package, args.ElementAtOrDefault(2));
+                    Console.WriteLine($"PASS {checks} isolated website package checks");
+                    return;
+                }
                 if (args.Contains("--client-update-only"))
                 {
                     await CheckClientUpdate(rootDir);
@@ -90,6 +96,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args.Contains("--websites-only"))
+                {
+                    await CheckWebsites(window, row, other, session, rootDir);
+                    Console.WriteLine($"PASS {checks} isolated website UI checks");
+                    return;
+                }
                 if (args.Contains("--diagnosis-only"))
                 {
                     await CheckDiagnosis(window, row, store, client);
@@ -632,7 +644,7 @@ internal static partial class Program
         }
     }
 
-    private sealed class Host(WebApplication app) : IAsyncDisposable
+    private sealed class Host(WebApplication app) : IWebsiteHost
     {
         internal WorkspaceHub Hub => app.Services.GetRequiredService<WorkspaceHub>();
         public string Address => app.Urls.Single();
@@ -642,7 +654,8 @@ internal static partial class Program
         public static async Task<Host> Start(string path, string address = "http://127.0.0.1:0", bool simulateUpgrade = false)
         {
             var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls(address);
-            builder.Services.AddSingleton(new ServerStore(path, "Test")); builder.Services.AddSingleton(new ServerRuntimeOptions(path, "Test", 1, 2, 3, "0.5.0"));
+            builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = Website.PackageLimit);
+            builder.Services.AddSingleton(new ServerStore(path, "Test")); builder.Services.AddSingleton(new ServerRuntimeOptions(path, "Test", 1, 2, 3, "0.5.0", ApiAddress: "127.0.0.1"));
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
             var app = builder.Build();
             var host = new Host(app) { LegacyLibrary = simulateUpgrade };

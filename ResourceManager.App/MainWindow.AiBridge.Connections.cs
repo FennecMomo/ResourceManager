@@ -41,7 +41,7 @@ public partial class MainWindow
                 return await PersonalNoticeAsync(command, RequiredServer(args), args, token);
         }
 
-        if (changingServer || editingServer || HasLibraryEdits || savingSettings)
+        if (changingServer || editingServer || HasLibraryEdits || Sites.HasDraft || savingSettings)
             return new(false, "client_busy");
         var row = command switch
         {

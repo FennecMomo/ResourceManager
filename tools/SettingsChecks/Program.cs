@@ -73,7 +73,7 @@ internal static class Program
                 Require(Dirty() && name.Text == "draft" && !(bool)typeof(MainWindow).GetField("exiting", Private)!.GetValue(window)!,
                     "cancel exit preserves the draft and leaves services running");
                 await Navigate(0);
-                Require(tabs.SelectedIndex == 6 && nav.SelectedIndex == 7 && name.Text == "draft", "cancel keeps both selectors and draft");
+                Require(tabs.SelectedIndex == 6 && nav.SelectedValue as string == "6" && name.Text == "draft", "cancel keeps both selectors and draft");
                 name.Text = originalName;
                 var before = prompts;
                 await Navigate(0);
@@ -127,7 +127,7 @@ internal static class Program
                 Require(tabs.SelectedIndex == 6 && !Control<Button>("SaveSettingsButton").IsEnabled, "save awaits network on settings page");
                 name.Text = "second edit";
                 nav.SelectedValue = "4";
-                Require(tabs.SelectedIndex == 6 && nav.SelectedIndex == 7, "concurrent navigation cannot bypass save");
+                Require(tabs.SelectedIndex == 6 && nav.SelectedValue as string == "6", "concurrent navigation cannot bypass save");
                 applying.SetResult(true);
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Require(tabs.SelectedIndex == 6 && Dirty() && name.Text == "second edit" && store.GetSettings().Profile.Nickname == "first save", "edits during save are not marked saved");

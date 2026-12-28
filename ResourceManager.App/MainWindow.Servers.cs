@@ -23,6 +23,7 @@ public partial class MainWindow
         workspaceClient = new WorkspaceClient(store, AppVersion);
         Servers.CollectionChanged += (_, _) => { RefreshServerDirectory(); RefreshDeviceSources(); };
         foreach (var binding in store.GetServerBindings()) Servers.Add(new(binding, store.GetSettings().Profile.DeviceId));
+        Sites.Initialize(Servers, workspaceClient, store.GetSettings().Profile.DeviceId);
     }
     private bool AutoConnectServers => savedSettings?.AutoConnectServer == true;
 
@@ -64,6 +65,7 @@ public partial class MainWindow
         row.SupportsLibraryFolders = capabilities.Features?.Contains(LibraryCatalog.Feature) == true;
         row.SupportsLibrarySkills = capabilities.Features?.Contains(LibrarySkill.Feature) == true;
         row.SupportsLibraryCollaboration = capabilities.Features?.Contains(LibraryRequest.Feature) == true;
+        row.SupportsWebsites = capabilities.Features?.Contains(Website.Feature) == true;
         row.SupportsLibraryTrash = capabilities.Features?.Contains(LibraryTrashEntry.Feature) == true;
         row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
@@ -272,6 +274,7 @@ public partial class MainWindow
     private void EditServer_Click(object sender, RoutedEventArgs e) { if (ServerList.SelectedItem is ServerTabRow { Discovered: false } row) EditServer(row); }
     private void EditServer(ServerTabRow? row, ServerTabRow? candidate = null)
     {
+        if (row != null && Sites.Editing(row)) { SetStatus("请先完成或取消该服务器上的网站编辑。"); return; }
         if (editingServer || changingServer || exiting) return;
         automaticJoin?.Cancel();
         var dialog = new ServerAddressDialog(row?.Binding, async (name, address) =>
@@ -333,6 +336,7 @@ public partial class MainWindow
     private async void RemoveServer_Click(object sender, RoutedEventArgs e)
     {
         if (changingServer || editingServer || exiting || ServerList.SelectedItem is not ServerTabRow { Discovered: false } row) return;
+        if (Sites.Editing(row)) { SetStatus("请先完成或取消该服务器上的网站编辑。"); return; }
         if (System.Windows.MessageBox.Show(this, $"移除服务器“{row.Binding.Name}”？本机发布资源和局域网设备记录会保留。", "移除服务器", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         changingServer = true;
         try { await RemoveServerConnectionAsync(row); }
@@ -356,7 +360,8 @@ public partial class MainWindow
         {
             "工作区", SupportsResources ? "资源共享" : null, SupportsStorage ? "文件存储" : null,
             SupportsLibrary ? "资源库" : null, SupportsLibraryFolders ? "项目目录与标签" : null,
-            SupportsLibrarySkills ? "SkillsHub" : null, SupportsLibraryTrash ? "资源回收站" : null, SupportsLibraryCollaboration ? "资源协作" : null, SupportsNotices ? "定时提醒" : null
+            SupportsLibrarySkills ? "SkillsHub" : null, SupportsLibraryTrash ? "资源回收站" : null, SupportsLibraryCollaboration ? "资源协作" : null, SupportsNotices ? "定时提醒" : null,
+            SupportsWebsites ? "网站" : null
         }.Where(f => f != null));
         internal static ServerTabRow Unreachable(FeedbackServerAdvertisement ad, string address, string reason)
         {
@@ -375,6 +380,7 @@ public partial class MainWindow
                 SupportsLibraryFolders = info.Features?.Contains(LibraryCatalog.Feature) == true,
                 SupportsLibrarySkills = info.Features?.Contains(LibrarySkill.Feature) == true,
                 SupportsLibraryCollaboration = info.Features?.Contains(LibraryRequest.Feature) == true,
+                SupportsWebsites = info.Features?.Contains(Website.Feature) == true,
                 SupportsLibraryTrash = info.Features?.Contains(LibraryTrashEntry.Feature) == true,
                 SupportsNotices = info.Features?.Contains("notices-v1") == true,
                 SupportsStorage = info.Features?.Contains("stored-resources-v1") == true,
@@ -410,6 +416,7 @@ public partial class MainWindow
         internal bool SupportsLibraryEditing;
         internal bool SupportsLibraryFolders;
         internal bool SupportsLibrarySkills;
+        internal bool SupportsWebsites;
         internal bool SupportsLibraryTrash;
         internal bool SupportsLibraryCollaboration;
         internal (bool, bool, bool, bool, bool, bool) LibraryFeatures =>

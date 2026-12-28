@@ -32,7 +32,17 @@ public sealed partial class WorkspaceHub
     // the session lock. Downloads, uploads and recycle-bin purges use the same stripes.
     internal async Task<TransferResult> MigrateUploadsAsync(string root, string config, CancellationToken ct)
     {
+        await siteChanges.WaitAsync(ct);
+        try { return await MigrateWithoutWebsitesAsync(root, config, ct); }
+        finally { siteChanges.Release(); }
+    }
+
+    private async Task<TransferResult> MigrateWithoutWebsitesAsync(string root, string config, CancellationToken ct)
+    {
         var source = UploadRoot;
+        var sites = StoredPaths.Resolve(source, "websites");
+        if (SiteRows().Any(r => r.Release != null) || Directory.Exists(sites) && Directory.EnumerateFileSystemEntries(sites).Any())
+            throw new IOException("当前目录含托管网站。请停服后连同网站数据一起迁移完整上传目录。");
         var target = Path.Combine(root, "uploads");
         if (!source.Equals(Path.Combine(store.DataDirectory, "uploads"), StringComparison.OrdinalIgnoreCase)
             || source.Equals(target, StringComparison.OrdinalIgnoreCase) || Path.Exists(target))

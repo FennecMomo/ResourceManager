@@ -47,7 +47,13 @@ public sealed partial class WorkspaceClient
         using var request = Authorized(binding, session, method, path);
         if (body is not null) request.Content = JsonContent.Create(body, options: WorkspaceProtocol.Json);
         using var response = await (path == "relay" || path.StartsWith("storage") ? resourceHttp : http).SendAsync(request, token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode && (path == "library" || path.StartsWith("library/", StringComparison.Ordinal)) &&
+        return await ReadWorkspaceJsonAsync<T>(response, path, token).ConfigureAwait(false);
+    }
+
+    private static async Task<T> ReadWorkspaceJsonAsync<T>(HttpResponseMessage response, string path, CancellationToken token)
+    {
+        if (!response.IsSuccessStatusCode && (path == "library" || path.StartsWith("library/", StringComparison.Ordinal) ||
+            path == "websites" || path.StartsWith("websites/", StringComparison.Ordinal)) &&
             response.Content.Headers.ContentType?.MediaType == "application/json")
         {
             try

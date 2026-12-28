@@ -42,7 +42,13 @@ internal static class ScreenshotGenerator
         new("08", "01", 7, "ServerAddButton", "添加服务器"),
         new("08", "02", 7, "ServerInspector", "检查连接状态"),
         new("08", "03", 7, "ServerUploadButton", "上传资源"),
-        new("09", "01", 0, "StatusText", "客户端保持运行")
+        new("09", "01", 0, "StatusText", "客户端保持运行"),
+        new("10", "01", 11, "Search", "搜索网站和发布者"),
+        new("10", "02", 11, "AddressFields", "核对网址"),
+        new("10", "03", 11, "PackageFields", "选择网站包"),
+        new("11", "01", 10, "Clock", "分别选择时、分、秒"),
+        new("11", "02", 10, "HasDeadline", "不勾选时没有截止时间"),
+        new("11", "03", 10, "Transparency", "为这条备忘设置透明度")
     ];
 
     internal static void Generate(MainWindow window, FrameworkElement root, string[] chapters)
@@ -60,11 +66,12 @@ internal static class ScreenshotGenerator
         foreach (var shot in selectedShots)
         {
             tabs.SelectedIndex = shot.Page;
+            var page = PrepareToolPage(window, shot);
             Layout(root);
             foreach (var scrollName in new[] { "FeedbackScrollViewer", "SettingsScrollViewer" })
                 ((ScrollViewer)window.FindName(scrollName)).ScrollToTop();
             Layout(root);
-            var target = (FrameworkElement?)window.FindName(shot.Target)
+            var target = (FrameworkElement?)page.FindName(shot.Target)
                 ?? throw new InvalidOperationException($"Missing screenshot target {shot.Target}");
             if (shot.Scroll is not null)
             {
@@ -73,12 +80,14 @@ internal static class ScreenshotGenerator
                 viewer.ScrollToVerticalOffset(Math.Max(0, viewer.VerticalOffset + y - 45));
                 Layout(root);
             }
+            if (shot.Target == "Transparency") target = (FrameworkElement)VisualTreeHelper.GetParent(target);
             var bounds = target.TransformToAncestor(root).TransformBounds(new Rect(target.RenderSize));
             if (shot.FocusHeight is { } height) bounds.Height = Math.Min(bounds.Height, height);
             if (bounds.Width < 4 || bounds.Height < 4 || bounds.Bottom < 90 || bounds.Top > Height - 8)
                 throw new InvalidOperationException($"Screenshot target outside visible page: {shot.Target} {bounds}");
             var screenshot = Capture(root);
-            Save(Annotate(screenshot, bounds, shot.Label), $"{shot.Chapter}-{shot.Step}.png");
+            var atLeft = shot.Target is "AddressFields" or "PackageFields" or "Transparency";
+            Save(Annotate(screenshot, bounds, shot.Label, atLeft), $"{shot.Chapter}-{shot.Step}.png");
             Console.WriteLine($"{shot.Chapter}-{shot.Step}: {shot.Target} {bounds}");
         }
 
@@ -88,6 +97,72 @@ internal static class ScreenshotGenerator
             Save(TerminalScreenshot("核对注册结果", 5), "09-03.png");
         }
         Console.WriteLine($"Generated {selectedShots.Length + (chapters.Length == 0 ? 2 : 0)} annotated help screenshots in {Output}");
+    }
+
+    private static FrameworkElement PrepareToolPage(MainWindow window, Shot shot)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (shot.Chapter == "10")
+        {
+            var view = window.Sites;
+            // Populate only the isolated view. These documentation addresses are never contacted.
+            if (shot.Step == "01")
+            {
+                view.SetActive(false);
+                view.Server.SelectedItem = window.Servers.Single();
+                view.Refresh.IsEnabled = view.Publish.IsEnabled = true;
+                view.Empty.Visibility = Visibility.Collapsed;
+                WebsitesView.Card Card(string title, string body, string? url, int port, bool backend, bool mine)
+                {
+                    var site = new Website(Guid.NewGuid().ToString("N"), title, body, mine ? "guide-self" : "guide-peer",
+                        mine ? "示例用户" : "示例同事", 1, DateTimeOffset.UtcNow, url, port, backend);
+                    var card = new WebsitesView.Card(site, site.Link("http://192.0.2.30"), mine);
+                    card.ShowStatus("在线");
+                    return card;
+                }
+                view.Cards.ItemsSource = new[] {
+                    Card("装配进度看板", "查看工位进度、当班异常和待检数量。", null, 37800, true, true),
+                    Card("机器人资料中心", "查找规格书、安装尺寸和调试手册。", "https://manuals.example.org/", 0, false, false),
+                    Card("视觉实验室", "相机标定与缺陷检测实验的操作说明。", null, 37801, false, true)
+                };
+            }
+            else if (shot.Step == "02")
+            {
+                Click(view.Publish);
+                view.SiteName.Text = "产线日报";
+                view.Description.Text = "各工位的产量和合格率。";
+                view.Address.Text = "http://192.0.2.10:8080/report/";
+            }
+            else
+            {
+                view.Mode.SelectedIndex = 1;
+                view.Package.Text = @"D:\网站\产线日报.zip";
+            }
+            return view;
+        }
+        if (shot.Chapter != "11") return window;
+        var tools = window.Tools;
+        if (shot.Step == "01")
+        {
+            tools.Start(new NodeStore(), _ => { }, _ => { }, TimeProvider.System, false);
+            tools.TitleText.Text = "交接班";
+            tools.Body.Text = "汇总当班设备运行情况。";
+            tools.At.Text = "08:05:00";
+            Click(tools.PickTime);
+        }
+        else if (shot.Step == "02")
+        {
+            Click(tools.CancelClock);
+            Click(tools.Memos);
+            tools.Body.Text = "试运行前核对工具和工件清单。";
+            tools.HasDeadline.IsChecked = false;
+        }
+        else
+        {
+            tools.Pinned.IsChecked = true;
+            tools.Transparency.Value = 45;
+        }
+        return tools;
     }
 
     internal static void SeedChatDemonstration(MainWindow window)
@@ -188,7 +263,7 @@ internal static class ScreenshotGenerator
         return bitmap;
     }
 
-    private static RenderTargetBitmap Annotate(BitmapSource screenshot, Rect bounds, string label)
+    private static RenderTargetBitmap Annotate(BitmapSource screenshot, Rect bounds, string label, bool atLeft)
     {
         var highlight = new Rect(Math.Max(8, bounds.Left - 8), Math.Max(8, bounds.Top - 8),
             Math.Min(Width - Math.Max(8, bounds.Left - 8) - 8, bounds.Width + 16),
@@ -202,6 +277,7 @@ internal static class ScreenshotGenerator
             var text = Text(label, 18, Brushes.White, bold: true);
             var top = highlight.Top >= 46 ? highlight.Top - 39 : Math.Min(Height - 40, highlight.Bottom + 9);
             var left = Math.Clamp(highlight.Left, 10, Width - text.Width - 28);
+            if (atLeft) { left = highlight.Left - text.Width - 36; top = highlight.Top + (highlight.Height - 31) / 2; }
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(230, 55, 57)), null,
                 new Rect(left, top, text.Width + 23, 31), 6, 6);
             dc.DrawText(text, new Point(left + 11, top + 3));

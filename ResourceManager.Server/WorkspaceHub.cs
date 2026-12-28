@@ -47,6 +47,7 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS library_requests(id TEXT PRIMARY KEY,item TEXT NOT NULL,author TEXT NOT NULL,name TEXT NOT NULL,ip TEXT NOT NULL,
                 permission INTEGER NOT NULL,message TEXT NOT NULL,created INTEGER NOT NULL,approved INTEGER);
             CREATE INDEX IF NOT EXISTS library_requests_item ON library_requests(item,author);
+            CREATE TABLE IF NOT EXISTS websites(id TEXT PRIMARY KEY, json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_delivery(notice TEXT PRIMARY KEY,delivery TEXT UNIQUE NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_ack(notice TEXT NOT NULL,device TEXT NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(notice,device));
@@ -58,7 +59,7 @@ public sealed partial class WorkspaceHub : BackgroundService
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, LibraryTrashEntry.Feature, LibraryRequest.Feature, "notices-v1"]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, LibraryTrashEntry.Feature, LibraryRequest.Feature, "notices-v1", Website.Feature]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {
@@ -167,6 +168,13 @@ public sealed partial class WorkspaceHub : BackgroundService
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var websites = RunWebsitesAsync(stoppingToken);
+        try { await MaintainMembersAsync(stoppingToken); }
+        finally { await websites; }
+    }
+
+    private async Task MaintainMembersAsync(CancellationToken stoppingToken)
+    {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         while (await timer.WaitForNextTickAsync(stoppingToken))
             lock (gate) { using var db = Open(); using var cmd = Command(db, "UPDATE members SET online=0 WHERE online=1 AND seen<$cutoff", "$cutoff", DateTimeOffset.UtcNow.AddSeconds(-50).ToUnixTimeSeconds()); if (cmd.ExecuteNonQuery() > 0) Signal(); }
@@ -182,6 +190,7 @@ public static partial class WorkspaceEndpoints
         app.MapLibrary();
         MapLibraryAdmin(app);
         app.MapNotices();
+        app.MapWebsites();
         app.MapGet("/api/v1/workspace/capabilities", (WorkspaceHub hub) => Results.Ok(hub.Capabilities));
         app.MapPost("/api/v1/workspace/join", (WorkspaceRegistration request, HttpContext context, WorkspaceHub hub) =>
             Execute(() => { try { return Results.Ok(hub.Join(request, context.Connection.RemoteIpAddress?.ToString() ?? "unknown")); } catch (WorkspaceException ex) { hub.Audit("session.denied", request.Profile?.DeviceId ?? "", "", ((int)ex.Code).ToString()); throw; } }));

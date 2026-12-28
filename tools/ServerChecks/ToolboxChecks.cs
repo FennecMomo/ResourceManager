@@ -16,7 +16,7 @@ internal static partial class Program
         public override DateTimeOffset GetUtcNow() => Current.ToUniversalTime();
     }
 
-    private static void DrawTool(FrameworkElement view, string name, int width, int height)
+    private static void DrawTool(FrameworkElement view, string name, int width, int height, string prefix = "toolbox-")
     {
         view.Measure(new Size(width, height));
         view.Arrange(new Rect(0, 0, width, height));
@@ -31,7 +31,7 @@ internal static partial class Program
         image.Render(view);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
-        using var output = File.Create(Path.Combine(Output, "toolbox-" + name + ".png"));
+        using var output = File.Create(Path.Combine(Output, prefix + name + ".png"));
         encoder.Save(output);
     }
 
@@ -44,7 +44,7 @@ internal static partial class Program
         var root = (FrameworkElement)window.Content;
         tools.Start(store, dialogs.Add, bars.Add, clock, false);
         window.NavList.SelectedValue = "10";
-        Require(window.Tabs.SelectedItem == window.ToolboxTab && window.NavList.SelectedIndex == 8 &&
+        Require(window.Tabs.SelectedItem == window.ToolboxTab && window.NavList.SelectedIndex == 9 &&
             window.PageTitleText.Text == "工具箱", "toolbox follows settings, stable page id");
         void Click(Button button)
         {

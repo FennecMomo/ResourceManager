@@ -50,7 +50,7 @@ internal static class Program
 
                 if (args.Contains("--generate-assets"))
                 {
-                    ScreenshotGenerator.Generate(main, root, args.Contains("--chat-only") ? ["03"] : args.Contains("--server-only") ? ["01", "08"] : []);
+                    ScreenshotGenerator.Generate(main, root, args.Contains("--websites-toolbox") ? ["10", "11"] : args.Contains("--chat-only") ? ["03"] : args.Contains("--server-only") ? ["01", "08"] : []);
                     main.Close();
                     return;
                 }
@@ -78,8 +78,8 @@ internal static class Program
 
                 var navigation = (ListBox)main.FindName("NavList");
                 var tabs = (TabControl)main.FindName("Tabs");
-                Require(navigation.Items.Count == 11 && tabs.Items.Count == 11, "eleven pages including toolbox");
-                var sidebarOrder = new[] { "设备", "我的发布", "资源库", "聊天", "收藏", "下载", "反馈", "设置", "工具箱", "服务器", "更新历程" };
+                Require(navigation.Items.Count == 12 && tabs.Items.Count == 12, "twelve pages including websites");
+                var sidebarOrder = new[] { "设备", "我的发布", "资源库", "网站", "聊天", "收藏", "下载", "反馈", "设置", "工具箱", "服务器", "更新历程" };
                 for (var index = 0; index < sidebarOrder.Length; index++)
                 {
                     navigation.SelectedIndex = index;
@@ -137,12 +137,12 @@ internal static class Program
                 CheckPagesAndMotion(main, root, args.Contains("--render-preview"));
                 await CheckCloseSequenceAsync(main);
                 var help = new HelpWindow();
-                var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI" };
+                var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI", "网站", "工具箱" };
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
                 Require(help.Chapters.All(c => c.Steps.Count == 3 && c.Steps.All(s => !string.IsNullOrWhiteSpace(s.Screenshot)) && !string.IsNullOrWhiteSpace(c.Tip)),
                     "every chapter includes three screenshot steps and a note");
                 CheckMcpTools(help);
-                var aiChapter = help.Chapters.Last();
+                var aiChapter = help.Chapters.Single(c => c.AiSetupPrompt != null);
                 Require(aiChapter.AiSetupPrompt?.Contains("resource-manager/SKILL.md") == true &&
                     aiChapter.AiSetupPrompt.Contains("resource-library/SKILL.md") && aiChapter.AiSetupPrompt.Contains("resource_manager_library_fetch") &&
                     aiChapter.AiSetupPrompt.Contains("--mcp") && aiChapter.AiSetupPrompt.Contains("resource_manager_status"),
@@ -191,9 +191,12 @@ internal static class Program
                 var title = (TextBlock)help.FindName("ChapterTitle");
                 Console.WriteLine($"Selected chapter: {list.SelectedIndex}; rendered title: {title.Text ?? "<null>"}");
                 Require(list.SelectedIndex == 0 && title.Text == "设备", "help opens at the first chapter");
-                list.SelectedIndex = help.Chapters.Count - 1;
-                helpRoot.UpdateLayout();
-                Require(title.Text == "MCP 与 AI", "selecting a chapter changes displayed content");
+                foreach (var chapter in help.Chapters.Where(c => c.AiSetupPrompt != null || c.Title is "网站" or "工具箱"))
+                {
+                    list.SelectedItem = chapter;
+                    helpRoot.UpdateLayout();
+                    Require(title.Text == chapter.Title, $"selecting {chapter.Title} changes displayed content");
+                }
                 Require(!main.IsVisible && !help.IsVisible, "layout checks never show a window");
                 Console.WriteLine($"Help checks passed: {checks}");
                 help.Close();
@@ -215,7 +218,7 @@ internal static class Program
         var implemented = typeof(ResourceManagerMcpTools).GetMethods()
             .SelectMany(method => method.GetCustomAttributes(typeof(ModelContextProtocol.Server.McpServerToolAttribute), false))
             .Cast<ModelContextProtocol.Server.McpServerToolAttribute>().Select(tool => tool.Name).Order().ToArray();
-        var chapter = help.Chapters.Last();
+        var chapter = help.Chapters.Single(c => c.AiSetupPrompt != null);
         Require(implemented.SequenceEqual(chapter.Tools!.Select(t => t.Name).Order()), "MCP chapter matches all runtime tool names");
         Require(implemented.All(t => t!.StartsWith("resource_manager_") &&
             ResourceManager.Core.LocalAiBridge.SupportsCommand(t["resource_manager_".Length..])),
@@ -272,7 +275,7 @@ internal static class Program
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var help = new HelpWindow();
         CheckMcpTools(help);
-        Require(copy != null && copy == help.Chapters.Last().AiSetupPrompt && copy.Contains("resource-manager/SKILL.md") &&
+        Require(copy != null && copy == help.Chapters.Single(c => c.AiSetupPrompt != null).AiSetupPrompt && copy.Contains("resource-manager/SKILL.md") &&
             copy.Contains("resource-library/SKILL.md") && copy.Contains("resource_manager_status") && copy.Contains("resource_manager_list_servers") &&
             copy.Contains("resource_manager_library_search") && main.AiSetupLabel.Text.StartsWith("已复制"),
             "one click copies the same prompt as Help with both skills and read-only verification");

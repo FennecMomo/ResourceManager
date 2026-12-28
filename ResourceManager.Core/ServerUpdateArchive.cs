@@ -24,11 +24,21 @@ internal static class ServerUpdateArchive
     {
         if (data is not { Length: > 0 and <= 65536 } || signature is not { Length: > 0 and <= 128 })
             throw new InvalidDataException("安装包清单无效。");
+        if (!SignedByPublisher(data, signature))
+            throw new InvalidDataException("安装包发布签名无效。");
+        return ParseManifest(data);
+    }
+
+    internal static bool SignedByPublisher(byte[] data, byte[] signature)
+    {
         using var key = ECDsa.Create();
         using var pem = new StreamReader(typeof(ServerUpdateArchive).Assembly.GetManifestResourceStream("ResourceManager.ReleaseKey")!);
         key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(pem.ReadToEnd()), out _);
-        if (!key.VerifyData(data, signature, HashAlgorithmName.SHA256))
-            throw new InvalidDataException("安装包发布签名无效。");
+        return key.VerifyData(data, signature, HashAlgorithmName.SHA256);
+    }
+
+    private static Manifest ParseManifest(byte[] data)
+    {
         var manifest = JsonSerializer.Deserialize<Manifest>(data, JsonSerializerOptions.Web);
         if (manifest is not { Product: "ResourceManager.Server", Runtime: "win-x64", Files.Length: > 0 and <= 80 } ||
             !Version.TryParse(manifest.Version, out var version) || version.Build < 0 || version.Revision != -1)

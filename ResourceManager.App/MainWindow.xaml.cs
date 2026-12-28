@@ -652,6 +652,18 @@ public partial class MainWindow : Window
         RefreshPeersView();
     }
 
+    private void NavList_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ListBox list || list.Items.Count == 0) return;
+        var step = Math.Clamp(Math.Floor((e.NewSize.Height - 2) / list.Items.Count), 26, 49);
+        var gap = step < 32 ? 1 : step < 42 ? 3 : 5;
+        foreach (ListBoxItem item in list.Items)
+        {
+            item.Height = step - gap;
+            item.Margin = new Thickness(0, 0, 0, gap);
+        }
+    }
+
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         // Keep page numbers stable for commands and local control when sidebar items move.
@@ -674,6 +686,7 @@ public partial class MainWindow : Window
             ("更新历程", "沿着时间轴回看每个版本的功能新增与变化"),
             ("资源库", ""),
             ("工具箱", ""),
+            ("网站", ""),
         };
         var page = pages[Math.Clamp(Tabs.SelectedIndex, 0, pages.Length - 1)];
         AnimatePageChange(NavList.SelectedIndex);
@@ -691,6 +704,7 @@ public partial class MainWindow : Window
         NavList.SelectedValue = targetPage.ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdatePageHeader();
         var navigation = ++pageGeneration;
+        Sites?.SetActive(Tabs.SelectedItem == WebsitesTab);
         if (Tabs.SelectedItem != LibraryTab) coverLoad?.Cancel();
         if (IsLoaded)
         {
@@ -2380,6 +2394,7 @@ public partial class MainWindow : Window
     private async Task<bool> CanStartExitAsync()
     {
         if (exiting) return false;
+        if (Sites.Saving) { SetStatus("正在保存网站，请等操作结束后再退出。"); return false; }
         if (editingServer || changingServer) { SetStatus("请先完成服务器编辑或连接操作，再退出。"); return false; }
         return await CanExitWithSettingsAsync();
     }
@@ -2416,6 +2431,7 @@ public partial class MainWindow : Window
                 }
             }
         }
+        Sites.Stop();
         Tools.Stop();
         badgeTimeout.Stop();
         StopChatImages();
