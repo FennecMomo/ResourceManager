@@ -54,7 +54,7 @@ public partial class MainWindow
             {
                 var revision = RequiredInt(args, "revision", 1, int.MaxValue);
                 previous = await Find();
-                if (previous.Owner != device) return new(false, "仅发布者可以管理此网站。");
+                if (previous.Owner != device) return new(false, "仅创建此条目的设备可以管理它。");
                 if (previous.Revision != revision) return new(false, "网站已被更新，请刷新后再操作。");
                 if (command == "remove_website")
                 {

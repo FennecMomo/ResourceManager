@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using ResourceManager.Core;
 
@@ -30,6 +31,8 @@ public sealed partial class WorkspaceTests
         var draft = new WebsiteDraft("  工位  ", "说明", "http://192.168.0.6:9090/example/#start");
         var site = await a.SaveWebsiteAsync(binding, first, draft, default);
         Assert.Equal("工位", site.Name);
+        Assert.Equal("", site.Publisher);
+        Assert.False(string.IsNullOrWhiteSpace(site.Owner));
         Assert.Equal(draft.Address, site.Link(server.Address).AbsoluteUri);
         Assert.Equal(site, Assert.Single(await b.WebsitesAsync(binding, other, default)));
         var edit = draft with { Id = site.Id, Revision = 1, Name = "新工位" };
@@ -38,13 +41,15 @@ public sealed partial class WorkspaceTests
         await Assert.ThrowsAsync<WorkspaceException>(() => b.RemoveWebsiteAsync(binding, other, site, default));
         var updated = await a.SaveWebsiteAsync(binding, first, edit, default);
         Assert.Equal(2, updated.Revision);
+        Assert.Equal("", updated.Publisher);
+        Assert.Equal(site.Owner, updated.Owner);
         await Assert.ThrowsAsync<WorkspaceException>(() => a.RemoveWebsiteAsync(binding, first, site, default));
         Assert.True(await a.RemoveWebsiteAsync(binding, first, updated, default));
         Assert.Empty(await a.WebsitesAsync(binding, first, default));
     }
 
     [Fact]
-    public async Task WebsiteLinkStaysAvailableToTheOriginalPublisherAfterRestart()
+    public async Task WebsiteUpgradeClearsLegacyLinkCreditAndKeepsTheOriginalOwner()
     {
         using var space = new Space();
         using var publisher = new WorkspaceClient(new NodeStore(space.Path("author")), "1.16.0");
@@ -60,7 +65,22 @@ public sealed partial class WorkspaceTests
                 publisher.SaveWebsiteAsync(server, session, link, default));
             Assert.Contains("同名", duplicate.Message);
         }
+        // Simulate the stored row and the response returned by a 0.12.0 server.
+        using var db = new SqliteConnection($"Data Source={Path.Combine(path, "workspace.db")};Pooling=False");
+        db.Open();
+        using var sql = db.CreateCommand();
+        sql.CommandText = "UPDATE websites SET json=json_set(json,'$.site.publisher','登记设备')";
+        Assert.Equal(1, sql.ExecuteNonQuery());
+        sql.CommandText = "SELECT json_extract(json,'$.site') FROM websites";
+        var legacy = Assert.IsType<string>(sql.ExecuteScalar());
+        using var payload = JsonDocument.Parse(legacy);
+        Assert.Equal("登记设备", payload.RootElement.GetProperty("publisher").GetString());
+        var decoded = JsonSerializer.Deserialize<Website>(legacy, WorkspaceProtocol.Json);
+        Assert.Equal(first, decoded);
+        Assert.Equal("", JsonSerializer.SerializeToElement(decoded, WorkspaceProtocol.Json).GetProperty("publisher").GetString());
         await using var restarted = await Host.Start(path);
+        sql.CommandText = "SELECT json_extract(json,'$.site.publisher') FROM websites";
+        Assert.Equal("", sql.ExecuteScalar());
         var binding = await Bind(publisher, restarted.Address);
         var owner = await publisher.JoinAsync(binding);
         Assert.Equal(first, Assert.Single(await publisher.WebsitesAsync(binding, owner, default)));
@@ -103,6 +123,7 @@ public sealed partial class WorkspaceTests
             Assert.Empty(await user.WebsitesAsync(binding, session, default));
             Assert.False(Directory.Exists(Path.Combine(path, "uploads", "websites")));
             var first = await Upload(draft, SiteZip(space, ("index.html","original"),("子目录/icon.svg","svg")));
+            Assert.False(string.IsNullOrWhiteSpace(first.Publisher));
             var url = first.Link(binding.Address);
             Assert.Equal("在线", await first.ProbeAsync(binding.Address, default));
             Assert.Equal("original", await http.GetStringAsync(url));
@@ -125,6 +146,7 @@ public sealed partial class WorkspaceTests
             }
             saved = await Upload(edit, replacement);
             Assert.Equal(first.Port, saved.Port);
+            Assert.Equal(first.Publisher, saved.Publisher);
             Assert.Equal("replacement", await http.GetStringAsync(url));
             await Assert.ThrowsAsync<WorkspaceException>(() => Upload(edit, replacement));
         }
@@ -133,6 +155,7 @@ public sealed partial class WorkspaceTests
         var s = await user.JoinAsync(next);
         using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         while (!Assert.Single(await user.WebsitesAsync(next, s, wait.Token)).Running) await Task.Delay(50, wait.Token);
+        Assert.Equal(saved, Assert.Single(await user.WebsitesAsync(next, s, wait.Token)));
         Assert.Equal("replacement", await http.GetStringAsync(saved.Link(next.Address)));
         Assert.True(await user.RemoveWebsiteAsync(next, s, saved, default));
         Assert.Equal("无法连接", await saved.ProbeAsync(next.Address, default));

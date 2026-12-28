@@ -20,7 +20,7 @@ public partial class WebsitesView : System.Windows.Controls.UserControl
         public Uri Link => link;
         public Visibility Manage => mine ? Visibility.Visible : Visibility.Collapsed;
         public string Glyph => site.Address != null ? "\uE774" : "\uE968";
-        public string Byline => $"{site.Kind}  ·  {site.Publisher}";
+        public string Byline => string.IsNullOrWhiteSpace(site.Publisher) ? site.Kind : $"{site.Kind}  ·  {site.Publisher}";
         public string Status { get; private set; } = "检测中";
         public string Color => Status switch
         {

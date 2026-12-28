@@ -36,7 +36,7 @@ public sealed partial class WorkspaceHub
     {
         var row = rows.SingleOrDefault(r => r.Site.Id == id)
             ?? throw new WorkspaceException("该网站已撤下，请刷新。", HttpStatusCode.NotFound);
-        if (row.Site.Owner != device) throw new WorkspaceException("仅发布者可以管理此网站。", HttpStatusCode.Forbidden);
+        if (row.Site.Owner != device) throw new WorkspaceException("仅创建此条目的设备可以管理它。", HttpStatusCode.Forbidden);
         if (row.Site.Revision != revision) throw new WorkspaceException("网站已被更新，请刷新后再操作。", HttpStatusCode.Conflict);
         return row;
     }
@@ -166,9 +166,9 @@ public sealed partial class WorkspaceHub
                 backend = await StageSiteAsync(id, staged, upload, ct);
                 if (prior != null && prior.Site.Backend != backend) throw new InvalidDataException("更换包时请保持网站类型一致。");
             }
-            var publisher = Snapshot().Members.FirstOrDefault(m => m.Profile.DeviceId == device)?.Profile.Nickname
+            var member = Snapshot().Members.FirstOrDefault(m => m.Profile.DeviceId == device)
                 ?? throw new WorkspaceException("该设备已失去访问权限。", HttpStatusCode.Forbidden);
-            var site = new Website(id, draft.Name, draft.Description, device, publisher, draft.Revision + 1,
+            var site = new Website(id, draft.Name, draft.Description, device, hosted ? member.Profile.Nickname : "", draft.Revision + 1,
                 DateTimeOffset.UtcNow, address, port, backend);
             var next = new SiteRow(site, staged ?? prior?.Release);
             var replace = hosted && (staged != null || !runtimes.TryGetValue(id, out var host) || !host.Running);

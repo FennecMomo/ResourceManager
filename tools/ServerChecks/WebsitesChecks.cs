@@ -120,6 +120,7 @@ internal static partial class Program
         Click(view.Save);
         await Ready(1);
         var original = Cards().Single();
+        Require(original.Site.Publisher == "" && original.Byline == "已有网站", "own link has no false credit or separator");
         Require(original.Status == "无法连接" && original.Manage == Visibility.Visible && original.Site.Revision == 1, "own link and unavailable state");
         foreach (var name in new[] { "管理", "打开网站", "复制地址" }) CheckActionStates(Action(original, name));
         Click(Action(original, "打开网站"));
@@ -139,7 +140,7 @@ internal static partial class Program
         var foreign = Cards().Single(c => c.Site.Name == external.Name);
         Require(foreign.Manage == Visibility.Collapsed && Action(foreign, "管理").Visibility == Visibility.Collapsed, "other device cannot manage");
         view.Search.Text = "另一台设备";
-        Require(Cards().Single() == foreign, "filter by publisher");
+        Require(Cards().Length == 0 && foreign.Byline == foreign.Site.Kind, "link registrant is not a publisher");
         view.Search.Text = "MANUALS";
         Require(Cards().Single() == foreign, "case insensitive address search");
         view.Search.Text = "无匹配";
@@ -168,6 +169,11 @@ internal static partial class Program
         var hosted = Cards().Single(c => c.Site.Address == null);
         Require(hosted.Status == "在线" && hosted.Link.Port is >= Website.FirstPort and <= Website.LastPort,
             "real HTTP probe sees hosted site");
+        Require(!string.IsNullOrWhiteSpace(hosted.Site.Publisher) && hosted.Byline == $"静态托管  ·  {hosted.Site.Publisher}",
+            "hosted card retains the verified publisher");
+        view.Search.Text = hosted.Site.Publisher;
+        Require(Cards().Single() == hosted, "publisher search excludes registered links");
+        view.Search.Clear();
         DrawTool(page, "websites", 1260, 820, "");
         DrawTool(page, "websites-compact", 1010, 670, "");
         Require(view.Cards.Tag is 2 && Action(hosted, "打开网站").ActualWidth > 68, "two usable columns at minimum width");

@@ -22,6 +22,9 @@ public sealed record Website(string Id, string Name, string Description, string 
     public const string Feature = "websites-v1";
     public const long PackageLimit = 256L * 1024 * 1024;
     public const int FirstPort = 37800, LastPort = 37899;
+    // Older servers stamped the registering device's nickname on links, even for third-party sites.
+    // Only a hosted package establishes a publisher. Owner still identifies who can manage the entry.
+    public string Publisher { get; } = Address == null ? Publisher ?? "" : "";
     public string Kind => Address != null ? "已有网站" : Backend ? "后端托管" : "静态托管";
 
     public static Uri Parse(string? value)

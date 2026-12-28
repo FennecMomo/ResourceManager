@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.17.0）
+# ResourceManager 本机 MCP 接入（Windows 1.17.1）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 
@@ -42,17 +42,19 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 
 ### 网站
 
+从客户端 1.17.1 或服务端 0.12.2 起，已有网址的 `publisher` 为空字符串，托管网站显示部署者。用 `canManage` 判断能否修改或撤下。`owner` 仅表示条目的管理设备。
+
 需要服务端 0.12.0 及以上，先查 `list_servers` 的 `supportsWebsites`。使用本机绑定 `id` 作为 `serverId`。用 `list_websites` 返回的 `id` 作为 `websiteId`，修改前核对 `canManage` 和最新 `revision`。列表按 `offset` 和 `limit` 分页。托管进程的 `running`、从客户端检查的 `status` 和后端业务是否可用需分别核对。部署超时先重新查询，避免重复上传。签名、一次性局域网配置和后端数据位置见[部署说明](server-deployment.md)。
 
 | 工具 | 用途和影响 |
 | --- | --- |
 | `resource_manager_list_websites` | 列出或搜索服务器网站、地址、类型、修订号和管理权限。serverId 用 list_servers 返回的绑定 id。只读目录，不访问网页。 |
 | `resource_manager_check_website` | 从当前客户端检查已发布网站的入口，返回地址、运行情况和 HTTP 探测结果。websiteId 取自 list_websites。不启动浏览器，不携带服务器凭据。 |
-| `resource_manager_publish_website` | 将其他设备可访问的已有 HTTP 或 HTTPS 网址发布到服务器网站列表。不会上传运行包。 |
+| `resource_manager_publish_website` | 将其他设备可访问的已有 HTTP 或 HTTPS 网址发布到服务器网站列表。只登记链接，发布者留空。 |
 | `resource_manager_deploy_website` | 新建服务器托管网站并启动。path 为本机静态站或签名的 Windows x64 自包含后端 ZIP 绝对路径，最大 256 MiB。只上传用户指定且已核对的包。 |
-| `resource_manager_update_website` | 发布者修改网站名称、说明或已有网址。未传字段保留，说明可传空字符串清除。不能更改托管网站的地址。revision 取自最新列表。 |
+| `resource_manager_update_website` | 创建条目的设备可修改网站名称、说明或已有网址。未传字段保留，说明可传空字符串清除。不能更改托管网站的地址。revision 取自最新列表。 |
 | `resource_manager_replace_website_package` | 发布者替换托管网站的同类型 ZIP 并重启，保留原网址和数据目录。path 传本机绝对路径。先查 list_websites 的 revision 和类型。 |
-| `resource_manager_remove_website` | 仅在明确要求时撤下本人发布的网站，托管网站会停止服务。先查 list_websites 核对 websiteId 与 revision。 |
+| `resource_manager_remove_website` | 仅在明确要求时撤下本机可管理的条目。外部网站继续运行，托管网站会停止服务。先查 list_websites 核对 websiteId 与 revision。 |
 
 ### 本机工具箱
 

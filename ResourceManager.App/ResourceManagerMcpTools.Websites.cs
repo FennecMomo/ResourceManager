@@ -18,7 +18,7 @@ public static partial class ResourceManagerMcpTools
         Call("check_website", new { serverId, websiteId }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_publish_website", Destructive = false, OpenWorld = true),
-     Description("将其他设备可访问的已有 HTTP 或 HTTPS 网址发布到服务器网站列表。不会上传运行包。")]
+     Description("将其他设备可访问的已有 HTTP 或 HTTPS 网址发布到服务器网站列表。只登记链接，发布者留空。")]
     public static Task<string> PublishWebsite(string serverId, string name, string address, string description = "",
         CancellationToken cancellationToken = default) =>
         Call("publish_website", new { serverId, name, address, description }, cancellationToken);
@@ -30,7 +30,7 @@ public static partial class ResourceManagerMcpTools
         Call("deploy_website", new { serverId, name, path, description }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_update_website", Destructive = true, OpenWorld = true),
-     Description("发布者修改网站名称、说明或已有网址。未传字段保留，说明可传空字符串清除。不能更改托管网站的地址。revision 取自最新列表。")]
+     Description("创建条目的设备可修改网站名称、说明或已有网址。未传字段保留，说明可传空字符串清除。不能更改托管网站的地址。revision 取自最新列表。")]
     public static Task<string> UpdateWebsite(string serverId, string websiteId, int revision,
         string? name = null, string? description = null, string? address = null,
         CancellationToken cancellationToken = default) =>
@@ -43,7 +43,7 @@ public static partial class ResourceManagerMcpTools
         Call("replace_website_package", new { serverId, websiteId, revision, path }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_remove_website", Destructive = true, OpenWorld = true),
-     Description("仅在明确要求时撤下本人发布的网站，托管网站会停止服务。先查 list_websites 核对 websiteId 与 revision。")]
+     Description("仅在明确要求时撤下本机可管理的条目。外部网站继续运行，托管网站会停止服务。先查 list_websites 核对 websiteId 与 revision。")]
     public static Task<string> RemoveWebsite(string serverId, string websiteId, int revision,
         CancellationToken cancellationToken = default) =>
         Call("remove_website", new { serverId, websiteId, revision }, cancellationToken);

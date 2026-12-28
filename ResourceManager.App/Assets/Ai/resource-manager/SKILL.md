@@ -26,7 +26,7 @@ description: 使用 ResourceManager 的本机 MCP 操作 Windows 客户端。适
 ## 网站
 
 - 先查 list_servers，选 supportsWebsites=true 的在线服务器，传绑定 id 作为 serverId。list_websites 按名称、说明、发布者、地址或类型检索，返回 address、id、revision、canManage。check_website 传 websiteId 从本机检查实际访问，区分托管进程 running 与连通性 status。入口在线不能证明后端写入成功。只在明确要求时对业务接口做写入测试。
-- 分享现有 HTTP 或 HTTPS 网址用 publish_website。用 deploy_website 新建托管站前核对服务器、包内容和发布意图。path 必须是本机 ZIP 绝对路径，最多 256 MiB。静态包根目录需有 index.html，后端须为符合服务器签名要求的 Windows x64 自包含包。部署会启动服务，不上传密钥、源码目录或未获信任的程序。
+- 分享现有 HTTP 或 HTTPS 网址用 publish_website。已有网址的发布者未知，publisher 留空。owner 是登记设备，不能据此给网站署名。托管网站才显示部署者。用 deploy_website 新建托管站前核对服务器、包内容和发布意图。path 必须是本机 ZIP 绝对路径，最多 256 MiB。静态包根目录需有 index.html，后端须为符合服务器签名要求的 Windows x64 自包含包。部署会启动服务，不上传密钥、源码目录或未获信任的程序。
 - 修改前重新查 canManage、类型、websiteId 和 revision。update_website 仅改指定资料，replace_website_package 替换同类型 ZIP 并重启，保留地址和数据目录。remove_website 撤下发布并停止托管。发生冲突或超时先回查，完成后核对新版本和地址。
 
 ## 本机工具箱

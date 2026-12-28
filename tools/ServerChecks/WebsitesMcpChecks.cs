@@ -25,15 +25,20 @@ internal static partial class Program
         var otherSite = await other.SaveWebsiteAsync(row.Binding, session, new("外部", "项目", "https://example.org/"), default);
         var link = ReadMcp(await PublishWebsite(server, "测试看板", "http://192.0.2.12:8080/", "原说明")).GetProperty("website");
         var id = link.GetProperty("id").GetString()!;
+        Require(link.GetProperty("publisher").GetString() == "" && link.GetProperty("owner").GetString()?.Length > 0 &&
+            ReadMcp(await ListWebsites(server, "另一台设备")).GetProperty("total").GetInt32() == 0,
+            "registering a link does not claim publication or match its registrant");
         Require(link.GetProperty("canManage").GetBoolean() && link.GetProperty("revision").GetInt32() == 1 &&
             ReadMcp(await ListWebsites(server, "看板")).GetProperty("websites").GetArrayLength() == 1 &&
             !ReadMcp(await ListWebsites(server, "EXAMPLE")).GetProperty("websites")[0].GetProperty("canManage").GetBoolean() &&
             ReadMcp(await ListWebsites(server, offset: 1, limit: 1)).GetProperty("websites").GetArrayLength() == 1,
             "link visibility, ownership, search and pagination without fetching untrusted links");
-        await RejectMcp(RemoveWebsite(server, otherSite.Id, 1), "仅发布者");
+        await RejectMcp(RemoveWebsite(server, otherSite.Id, 1), "仅创建此条目的设备");
         await RejectMcp(UpdateWebsite(server, id, 1), "请提供");
         await RejectMcp(ReplaceWebsitePackage(server, id, 1, "site.zip"), "不能互相替换");
         var edited = ReadMcp(await UpdateWebsite(server, id, 1, description: "")).GetProperty("website");
+        Require(edited.GetProperty("publisher").GetString() == "" && edited.GetProperty("canManage").GetBoolean(),
+            "editing a link preserves blank credit and control");
         Require(edited.GetProperty("description").GetString() == "" && edited.GetProperty("name").GetString() == "测试看板" &&
             edited.GetProperty("address").GetString() == "http://192.0.2.12:8080/", "partial edit preserves omitted fields");
         await RejectMcp(RemoveWebsite(server, id, 1), "已被更新");
@@ -52,6 +57,10 @@ internal static partial class Program
 
         var hosted = ReadMcp(await DeployWebsite(server, "隔离静态网站", Package("initial"))).GetProperty("website");
         var hostedId = hosted.GetProperty("id").GetString()!;
+        var publisher = hosted.GetProperty("publisher").GetString();
+        Require(!string.IsNullOrWhiteSpace(publisher) &&
+            ReadMcp(await ListWebsites(server, publisher)).GetProperty("websites")[0].GetProperty("id").GetString() == hostedId,
+            "hosted publisher is visible and searchable");
         var address = hosted.GetProperty("address").GetString()!;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
         Require(await http.GetStringAsync(address) == "initial" && McpId(await CheckWebsite(server, hostedId), "status") == "在线",

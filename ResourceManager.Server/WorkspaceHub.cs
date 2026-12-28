@@ -48,6 +48,10 @@ public sealed partial class WorkspaceHub : BackgroundService
                 permission INTEGER NOT NULL,message TEXT NOT NULL,created INTEGER NOT NULL,approved INTEGER);
             CREATE INDEX IF NOT EXISTS library_requests_item ON library_requests(item,author);
             CREATE TABLE IF NOT EXISTS websites(id TEXT PRIMARY KEY, json TEXT NOT NULL);
+            -- Earlier versions copied the registrant's nickname into every external link.
+            UPDATE websites SET json=json_set(json,'$.site.publisher','')
+            WHERE json_valid(json) AND json_type(json,'$.site.address')='text'
+                AND json_extract(json,'$.release') IS NULL AND json_extract(json,'$.site.publisher')<>'';
             CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,plan TEXT NOT NULL,stopped INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_delivery(notice TEXT PRIMARY KEY,delivery TEXT UNIQUE NOT NULL);
             CREATE TABLE IF NOT EXISTS notice_ack(notice TEXT NOT NULL,device TEXT NOT NULL,confirmed INTEGER NOT NULL,PRIMARY KEY(notice,device));
