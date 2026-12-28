@@ -43,17 +43,19 @@ public sealed record PersonalReminder(string Id, string Title, string Message, D
     }
 }
 
-public sealed record DesktopMemo(string Id, string Text, DateTime Deadline, DateTime Created,
-    bool Pinned, bool Locked, double? Left = null, double? Top = null)
+public sealed record DesktopMemo(string Id, string Text, DateTime? Deadline, DateTime Created,
+    bool Pinned, bool Locked, double? Left = null, double? Top = null, int Transparency = 0)
 {
-    public static DesktopMemo Save(DesktopMemo? previous, string text, DateTime deadline, DateTime now, bool pinned, bool locked)
+    public static DesktopMemo Save(DesktopMemo? previous, string text, DateTime? deadline, DateTime now,
+        bool pinned, bool locked, int? transparency = null)
     {
         text = text.Trim();
         if (text.Length is 0 or > 2000) throw new ArgumentException("请填写备忘内容，最多 2000 字。");
-        if (TimeZoneInfo.Local.IsInvalidTime(deadline)) throw new ArgumentException("截止时间无效。");
+        if (deadline is { } end && TimeZoneInfo.Local.IsInvalidTime(end)) throw new ArgumentException("截止时间无效。");
+        if (transparency is < 0 or > 80) throw new ArgumentException("透明度范围为 0% 到 80%。");
         return new(previous?.Id ?? Guid.NewGuid().ToString("N"), text, deadline,
-            previous?.Deadline == deadline ? previous.Created : now,
-            pinned, locked, previous?.Left, previous?.Top);
+            previous != null && previous.Deadline == deadline ? previous.Created : now,
+            pinned, locked, previous?.Left, previous?.Top, transparency ?? previous?.Transparency ?? 0);
     }
 
     public string Line => Text.ReplaceLineEndings(" ").Replace('\t', ' ');
@@ -61,9 +63,10 @@ public sealed record DesktopMemo(string Id, string Text, DateTime Deadline, Date
     // amber halfway through that interval and red from the deadline onwards.
     public double Urgency(DateTime now)
     {
-        if (now >= Deadline) return 1;
-        var span = Math.Clamp((Deadline - Created).TotalSeconds, 1, TimeSpan.FromDays(1).TotalSeconds);
-        return Math.Clamp(1 - (Deadline - now).TotalSeconds / span, 0, 1);
+        if (Deadline is not { } end) return 0;
+        if (now >= end) return 1;
+        var span = Math.Clamp((end - Created).TotalSeconds, 1, TimeSpan.FromDays(1).TotalSeconds);
+        return Math.Clamp(1 - (end - now).TotalSeconds / span, 0, 1);
     }
 }
 

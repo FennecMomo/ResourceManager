@@ -118,7 +118,43 @@ internal static partial class Program
         Toggle(tools.Delay);
         tools.Limit.Text = "3";
         tools.DelayMinutes.Text = "10";
-        tools.At.Text = "09:00:05";
+        CheckActionStates(tools.PickTime);
+        tools.At.Text = "08:34:57";
+        Click(tools.PickTime);
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        DrawTool(root, "clock", 1010, 670);
+        foreach (var list in new[] { tools.Hours, tools.Minutes, tools.Seconds })
+        {
+            var choice = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex);
+            var box = (Border)choice.Template.FindName("Number", choice);
+            var y = choice.TranslatePoint(new Point(), list).Y;
+            Require(y >= -1 && y + choice.ActualHeight <= list.ActualHeight + 1 && box.Background == window.FindResource("BlueSurface"),
+                "clock selection is visible when opening " + list.Name);
+            var index = list.SelectedIndex;
+            list.SelectedIndex = -1;
+            SetVisualState(choice, UIElement.IsMouseOverProperty, true);
+            Require(box.Background == window.FindResource("SoftSurface"), "clock hover " + list.Name);
+            SetVisualState(choice, UIElement.IsMouseOverProperty, false);
+            choice.IsEnabled = false;
+            Require(box.Opacity < 1 && box.Background != window.FindResource("SoftSurface"), "clock leave and disable " + list.Name);
+            choice.IsEnabled = true;
+            list.SelectedIndex = index;
+            Require(box.Opacity == 1 && box.Background == window.FindResource("BlueSurface"), "clock restored " + list.Name);
+        }
+        Require(tools.Clock.Visibility == Visibility.Visible && tools.EditPanel.Visibility == Visibility.Collapsed &&
+            tools.Hours.SelectedIndex == 8 && tools.Minutes.SelectedIndex == 34 && tools.Seconds.SelectedIndex == 57,
+            "time picker follows keyboard input");
+        CheckActionStates(tools.ApplyClock);
+        CheckActionStates(tools.CancelClock);
+        tools.Seconds.SelectedIndex = 0;
+        Click(tools.CancelClock);
+        Require(tools.At.Text == "08:34:57", "cancel does not edit time");
+        Click(tools.PickTime);
+        tools.Hours.SelectedIndex = 9;
+        tools.Minutes.SelectedIndex = 0;
+        tools.Seconds.SelectedIndex = 5;
+        Click(tools.ApplyClock);
+        Require(tools.At.Text == "09:00:05" && tools.Clock.Visibility == Visibility.Collapsed, "picker applies all three components");
         Click(tools.Save);
         var first = store.PersonalReminders().Single();
         Require(first.Daily && first.SnoozeMinutes == 10 && first.Limit == 3 && dialogs.Count == 0, "daily schedule waits until due");
@@ -166,11 +202,42 @@ internal static partial class Program
         tools.Body.Text = "核对机器人底座定位孔\n坐标和工装图一致";
         DrawTool(root, "editing", 1260, 820);
         Require(!tools.Locked.IsEnabled && tools.Locked.Opacity < 1, "position lock disabled until pinned");
+        Require(tools.HasDeadline.IsChecked == false && tools.TimeFields.Visibility == Visibility.Collapsed &&
+            !tools.Transparency.IsEnabled, "default memo is untimed without pin opacity controls enabled");
+        Toggle(tools.HasDeadline);
+        root.UpdateLayout();
+        Click(tools.PickTime);
+        Click(tools.ApplyClock);
         Toggle(tools.Pinned);
+        root.UpdateLayout();
+        var track = (Track)tools.Transparency.Template.FindName("PART_Track", tools.Transparency);
+        var handle = track.Thumb;
+        var dot = (Border)handle.Template.FindName("Dot", handle);
+        var background = dot.Background;
+        SetVisualState(handle, UIElement.IsMouseOverProperty, true);
+        Require(dot.Background != background, "slider responds to hover");
+        SetVisualState(handle, Thumb.IsDraggingProperty, true);
+        Require(dot.Background == window.FindResource("BlueSurface"), "slider responds to drag");
+        SetVisualState(handle, Thumb.IsDraggingProperty, false);
+        SetVisualState(handle, UIElement.IsMouseOverProperty, false);
+        tools.Pinned.IsChecked = false;
+        Require(dot.Background == background && track.Opacity < 1, "slider disabled when not pinned");
+        tools.Pinned.IsChecked = true;
+        Require(track.Opacity == 1 && track.Maximum == 80, "slider reenabled");
+        tools.Transparency.Value = 35;
         Click(tools.Save);
         var memo = store.DesktopMemos().Single();
         var bar = bars.Single();
         DrawTool((FrameworkElement)bar.Content, "green", 458, 44);
+        Require(memo.Transparency == 35 && bar.Plate.Opacity == .65, "transparency applies to pinned strip");
+        tools.Transparency.Value = 60;
+        Require(bar.Plate.Opacity == .4 && store.DesktopMemos().Single().Transparency == 35, "preview does not overwrite saved setting");
+        Click(tools.Reset);
+        Require(bar.Plate.Opacity == .65, "reset restores saved opacity");
+        bar.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+        Require(bar.Plate.Opacity == 1, "hover makes translucent memo readable");
+        bar.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
+        Require(bar.Plate.Opacity == .65, "leaving restores translucency");
         var green = ((SolidColorBrush)bar.Signal.Background).Color;
         Require(bar.Topmost && !bar.ShowActivated && !bar.Message.Text.Contains('\n') && memo.Pinned &&
             green.G > green.R && bar.Plate.Background is LinearGradientBrush, "pinned memo is a green single-line strip");
@@ -205,10 +272,24 @@ internal static partial class Program
         Require(red.R > 200 && red.G < 90 && bar.Time.Text.Contains("已到期"), "deadline red");
         Click(tools.NewEntry);
         tools.Body.Text = "复查仿真导出清单";
+        tools.At.Text = "bad";
+        tools.Transparency.Value = 50;
         tools.Pinned.IsChecked = true;
         Click(tools.Save);
         Require(bars.Count == 2 && bars[1].Top != bars[0].Top, "separate memo placement");
+        Require(bars[1].Memo.Deadline == null && bars[1].Time.Visibility == Visibility.Collapsed &&
+            bars[1].Plate.Opacity == .5 && bars[0].Plate.Opacity == .65, "no date required and opacity is per entry");
+        bars[1].RefreshTime(clock.Current.LocalDateTime.AddYears(5));
+        Require(bars[1].Time.Text.Length == 0 && ((SolidColorBrush)bars[1].Signal.Background).Color.B > 155, "undated memo never expires");
         DrawTool(root, "memos", 1010, 670);
+        tools.HasDeadline.IsChecked = true;
+        Click(tools.Soon);
+        Click(tools.Save);
+        DrawTool(root, "timed", 1010, 670);
+        Require(bars[1].Memo.Deadline.HasValue && tools.Editor.ScrollableHeight == 0, "optional deadline fits compact editor");
+        tools.HasDeadline.IsChecked = false;
+        Click(tools.Save);
+        Require(store.DesktopMemos().First().Deadline == null, "removing deadline persists");
         Toggle(tools.Locked);
         Click(tools.Save);
         var lockedFromEditor = store.DesktopMemos().First();
@@ -234,7 +315,7 @@ internal static partial class Program
         Require(bar.Retired && store.PersonalReminders().Count(r => r.Confirmed == 0) == 1, "exit closes strips and does not confirm pending alerts");
         var restarted = new ToolboxView();
         restarted.Start(new NodeStore(store.DataDirectory), dialogs.Add, bars.Add, clock, false);
-        Require(bars.Count == 3 && bars.Last().Memo.Locked && bars.Last().Top == moved.Top && dialogs.Count == 6,
+        Require(bars.Count == 3 && bars.Last().Memo.Locked && bars.Last().Top == moved.Top && bars.Last().Plate.Opacity == .65 && dialogs.Count == 6,
             "client restart restores locked memo position and outstanding reminder");
         Click(dialogs.Last().DismissButton);
         restarted.Stop();

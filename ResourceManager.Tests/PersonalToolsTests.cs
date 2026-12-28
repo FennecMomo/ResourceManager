@@ -7,6 +7,22 @@ public sealed class PersonalToolsTests
 {
     private static readonly DateTime First = new(2028, 2, 28, 10, 0, 30, DateTimeKind.Unspecified);
 
+    [Fact]
+    public void PriorMemoJsonRetainsDeadlineAndNewUndatedMemosSurviveRoundTrip()
+    {
+        var prior = System.Text.Json.JsonSerializer.Deserialize<DesktopMemo>("""
+            {"Id":"test","Text":"以前的备忘","Deadline":"2026-12-30T15:40:00","Created":"2026-12-23T10:00:00","Pinned":true,"Locked":false,"Left":44,"Top":88}
+            """)!;
+        Assert.Equal(new DateTime(2026,12,30,15,40,0), prior.Deadline);
+        Assert.Equal(0, prior.Transparency);
+        var untimed = DesktopMemo.Save(prior, prior.Text, null, First, true, false, 50);
+        Assert.Null(untimed.Deadline);
+        Assert.Equal(0, untimed.Urgency(First.AddYears(10)));
+        Assert.Equal(44d, untimed.Left);
+        Assert.Equal(untimed, System.Text.Json.JsonSerializer.Deserialize<DesktopMemo>(System.Text.Json.JsonSerializer.Serialize(untimed)));
+        Assert.Throws<ArgumentException>(() => DesktopMemo.Save(null, "横条", null, First, true, true, 81));
+    }
+
     [Theory]
     [InlineData(true, 0)]
     [InlineData(true, 3)]

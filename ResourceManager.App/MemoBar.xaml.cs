@@ -8,6 +8,9 @@ namespace ResourceManager.App;
 
 internal static class MemoColors
 {
+    public static Color For(DesktopMemo memo, DateTime now) =>
+        memo.Deadline == null ? Color.FromRgb(66, 115, 189) : Tint(memo.Urgency(now));
+
     public static Color Tint(double urgency)
     {
         var green = Color.FromRgb(28, 158, 112);
@@ -30,6 +33,13 @@ public partial class MemoBar : Window
 {
     private readonly Action<DesktopMemo> save;
     private Color? last;
+    private int transparency;
+
+    internal void PreviewTransparency(int value)
+    {
+        transparency = Math.Clamp(value, 0, 80);
+        Plate.Opacity = IsMouseOver ? 1 : 1 - transparency / 100.0;
+    }
     internal DesktopMemo Memo { get; private set; }
     internal bool Retired { get; private set; }
 
@@ -38,6 +48,8 @@ public partial class MemoBar : Window
         this.save = save;
         Memo = item;
         InitializeComponent();
+        MouseEnter += (_, _) => Plate.Opacity = 1;
+        MouseLeave += (_, _) => PreviewTransparency(transparency);
         UpdateMemo(item, now);
         Closing += (_, args) =>
         {
@@ -59,7 +71,8 @@ public partial class MemoBar : Window
     {
         Memo = item;
         Message.Text = item.Line;
-        MoveArea.ToolTip = $"{item.Text}\n截止 {item.Deadline:yyyy-MM-dd HH:mm}";
+        PreviewTransparency(item.Transparency);
+        MoveArea.ToolTip = item.Deadline is { } end ? $"{item.Text}\n截止 {end:yyyy-MM-dd HH:mm:ss}" : item.Text;
         MoveArea.Cursor = item.Locked ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.SizeAll;
         LockButton.Content = item.Locked ? "解锁" : "锁定";
         LockButton.ToolTip = item.Locked ? "允许拖动" : "锁定当前位置";
@@ -69,8 +82,9 @@ public partial class MemoBar : Window
 
     internal void RefreshTime(DateTime now)
     {
-        var tint = MemoColors.Tint(Memo.Urgency(now));
-        Time.Text = (now >= Memo.Deadline ? "已到期 " : "") + Memo.Deadline.ToString("MM-dd HH:mm");
+        var tint = MemoColors.For(Memo, now);
+        Time.Visibility = Memo.Deadline == null ? Visibility.Collapsed : Visibility.Visible;
+        Time.Text = Memo.Deadline is { } end ? (now >= end ? "已到期 " : "") + end.ToString("MM-dd HH:mm") : "";
         if (last == tint) return;
         last = tint;
         Plate.Background = MemoColors.Surface(tint);

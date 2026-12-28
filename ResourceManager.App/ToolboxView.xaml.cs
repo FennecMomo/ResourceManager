@@ -26,12 +26,13 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
     private DateTime nextListUpdate;
     private DateTimeOffset Now => clock.GetLocalNow();
     private sealed record Form(string Title, string Text, DateTime? Date, string Time, bool Daily, string Times,
-        bool Delay, string Minutes, bool Pin, bool Lock);
+        bool Delay, string Minutes, bool Pin, bool Lock, bool Timed, int Transparency);
     private readonly Dictionary<(bool Memo, string? Id), Form> drafts = [];
     private readonly Dictionary<bool, string?> previousEntry = [];
     private Form? saved;
     private Form ReadForm() => new(TitleText.Text, Body.Text, Day.SelectedDate, At.Text, Repeat.IsChecked == true,
-        Limit.Text, Delay.IsChecked == true, DelayMinutes.Text, Pinned.IsChecked == true, Locked.IsChecked == true);
+        Limit.Text, Delay.IsChecked == true, DelayMinutes.Text, Pinned.IsChecked == true, Locked.IsChecked == true,
+        HasDeadline.IsChecked == true, (int)Transparency.Value);
     internal bool HasDrafts => drafts.Count > 0 || saved != null && ReadForm() != saved;
     private void KeepDraft()
     {
@@ -44,14 +45,23 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
     public ToolboxView()
     {
         InitializeComponent();
+        Transparency.ValueChanged += (_, _) => PreviewBar();
         timer.Tick += (_, _) => Tick();
         SizeChanged += (_, _) => FitBody();
         IsVisibleChanged += (_, _) =>
         {
-            if (store == null || !IsVisible) return;
+            if (store == null) return;
+            PreviewBar(!IsVisible);
+            if (!IsVisible) return;
             if (selected == null && saved == ReadForm()) LoadEditor(null);
             RefreshEntries();
         };
+    }
+
+    private void PreviewBar(bool reset = false)
+    {
+        if (selected != null && bars.TryGetValue(selected, out var bar))
+            bar.PreviewTransparency(reset ? bar.Memo.Transparency : (int)Transparency.Value);
     }
 
     internal void Start(NodeStore data, Action<ReminderWindow> display, Action<MemoBar> displayBar, TimeProvider time,
@@ -202,7 +212,7 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
                 }
                 if (drafts.TryGetValue((true, memo.Id), out var draft)) drafts[(true, memo.Id)] = Update(draft);
             }
-            if (memoMode) RefreshEntries();
+            if (memoMode) { PreviewBar(); RefreshEntries(); }
         });
     }
 
@@ -237,10 +247,11 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
                 $"{repeat}  ·  已确认 {item.Confirmed} / {(item.Limit == 0 ? "不限" : item.Limit)}",
                 new SolidColorBrush(item.Next == null ? Color.FromRgb(142, 159, 184) : Color.FromRgb(44, 102, 210)));
         }
-        var items = memoMode ? memos.Values.OrderByDescending(m => m.Pinned).ThenBy(m => m.Deadline)
-            .Select(m => new Entry(m.Id, m.Line, $"{(m.Deadline <= now ? "已到期" : "截止")}  {m.Deadline:yyyy-MM-dd HH:mm}",
+        var items = memoMode ? memos.Values.OrderByDescending(m => m.Pinned).ThenBy(m => m.Deadline ?? DateTime.MaxValue)
+            .Select(m => new Entry(m.Id, m.Line, m.Deadline is { } end ?
+                $"{(end <= now ? "已到期" : "截止")}  {end:yyyy-MM-dd HH:mm}" : "无截止时间",
                 m.Pinned ? m.Locked ? "桌面置顶  ·  已锁定" : "桌面置顶" : "未置顶",
-                new SolidColorBrush(MemoColors.Tint(m.Urgency(now))))).ToArray() :
+                new SolidColorBrush(MemoColors.For(m, now)))).ToArray() :
             reminders.Values.OrderBy(r => r.Next ?? DateTime.MaxValue).Select(Describe).ToArray();
         selecting = true;
         try
@@ -282,10 +293,13 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
 
     private void ResetEntry(object sender, RoutedEventArgs args) => LoadEditor(selected);
 
-    private void FitBody() => Body.Height = memoMode ? (ActualHeight < 505 ? 150 : 220) : (ActualHeight < 505 ? 62 : 112);
+    private void FitBody() => Body.Height = memoMode ? (ActualHeight < 505 ? 115 : 200) : (ActualHeight < 505 ? 62 : 112);
 
     private void LoadEditor(string? id)
     {
+        PreviewBar(true);
+        Clock.Visibility = Visibility.Collapsed;
+        EditPanel.Visibility = Visibility.Visible;
         selected = id;
         var reminder = id == null ? null : reminders.GetValueOrDefault(id);
         var memo = id == null ? null : memos.GetValueOrDefault(id);
@@ -299,7 +313,10 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
         BodyLabel.Text = memoMode ? "备忘内容" : "提醒内容";
         FitBody();
         Body.Text = memo?.Text ?? reminder?.Message ?? "";
-        TimeLabel.Text = memoMode ? "截止时间" : "首次提醒时间";
+        TimeLabel.Visibility = memoMode ? Visibility.Collapsed : Visibility.Visible;
+        HasDeadline.Visibility = PinFields.Visibility;
+        HasDeadline.IsChecked = !memoMode || memo?.Deadline != null;
+        Transparency.Value = memo?.Transparency ?? 0;
         SetDate(memo?.Deadline ?? reminder?.Start ?? Now.LocalDateTime.AddMinutes(memoMode ? 60 : 5));
         Repeat.IsChecked = reminder?.Daily == true;
         Limit.Text = (reminder?.Limit ?? 1).ToString();
@@ -324,8 +341,11 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
             DelayMinutes.Text = draft.Minutes;
             Pinned.IsChecked = draft.Pin;
             Locked.IsChecked = draft.Lock;
+            HasDeadline.IsChecked = draft.Timed;
+            Transparency.Value = draft.Transparency;
             Status("已恢复本次会话中未保存的内容。");
         }
+        PreviewBar();
     }
 
     private void UpdatePause(PersonalReminder? item)
@@ -346,10 +366,50 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
         if (Limit != null) Limit.Text = Repeat.IsChecked == true ? "0" : "1";
     }
 
+    private bool TryTime(out TimeOnly time) => TimeOnly.TryParseExact(At.Text.Trim(),
+        ["H:mm", "HH:mm", "H:mm:ss", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+
+    private void OpenClock(object sender, RoutedEventArgs args)
+    {
+        if (!TryTime(out var time)) time = TimeOnly.FromDateTime(Now.LocalDateTime);
+        EditPanel.Visibility = Visibility.Collapsed;
+        Clock.Visibility = Visibility.Visible;
+        void SelectNumber(System.Windows.Controls.ListBox list, int count, int selectedNumber)
+        {
+            list.ItemsSource ??= Enumerable.Range(0, count).Select(n => n.ToString("00", CultureInfo.InvariantCulture)).ToArray();
+            list.SelectedIndex = selectedNumber;
+            list.ScrollIntoView(list.SelectedItem);
+        }
+        SelectNumber(Hours, 24, time.Hour);
+        SelectNumber(Minutes, 60, time.Minute);
+        SelectNumber(Seconds, 60, time.Second);
+        Hours.Focus();
+    }
+
+    private void CloseClock(object sender, RoutedEventArgs args)
+    {
+        if (sender == ApplyClock)
+        {
+            if (Hours.SelectedIndex < 0 || Minutes.SelectedIndex < 0 || Seconds.SelectedIndex < 0) return;
+            At.Text = $"{Hours.SelectedItem}:{Minutes.SelectedItem}:{Seconds.SelectedItem}";
+        }
+        Clock.Visibility = Visibility.Collapsed;
+        EditPanel.Visibility = Visibility.Visible;
+        PickTime.Focus();
+    }
+
+    private void ClockKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape) CloseClock(CancelClock, e);
+        else if (e.Key == System.Windows.Input.Key.Enter && e.OriginalSource is not System.Windows.Controls.Button)
+            CloseClock(ApplyClock, e);
+        else return;
+        e.Handled = true;
+    }
+
     private DateTime ReadDate()
     {
-        if (Day.SelectedDate == null || !TimeOnly.TryParseExact(At.Text.Trim(),
-            ["H:mm", "HH:mm", "H:mm:ss", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        if (Day.SelectedDate == null || !TryTime(out var time))
             throw new ArgumentException("请选择日期并填写时间，例如 09:30 或 09:30:00。");
         return DateTime.SpecifyKind(Day.SelectedDate.Value.Date + time.ToTimeSpan(), DateTimeKind.Unspecified);
     }
@@ -361,13 +421,12 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
         if (store == null) return;
         TrySave(() =>
         {
-            var when = ReadDate();
             var isNew = selected == null;
             if (memoMode)
             {
                 var previous = selected == null ? null : memos[selected];
-                var memo = DesktopMemo.Save(previous, Body.Text, when, Now.LocalDateTime,
-                    Pinned.IsChecked == true, Locked.IsChecked == true);
+                var memo = DesktopMemo.Save(previous, Body.Text, HasDeadline.IsChecked == true ? ReadDate() : null,
+                    Now.LocalDateTime, Pinned.IsChecked == true, Locked.IsChecked == true, (int)Transparency.Value);
                 store.SaveMemo(memo);
                 memos[memo.Id] = memo;
                 selected = memo.Id;
@@ -388,7 +447,7 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
                 if (Delay.IsChecked == true && (!int.TryParse(DelayMinutes.Text, out delay) || delay <= 0))
                     throw new ArgumentException("延时请填写正整数分钟。");
                 var previous = selected == null ? null : reminders[selected];
-                var plan = PersonalReminder.Schedule(previous, TitleText.Text, Body.Text, when, Repeat.IsChecked == true,
+                var plan = PersonalReminder.Schedule(previous, TitleText.Text, Body.Text, ReadDate(), Repeat.IsChecked == true,
                     limit, delay, Now, enable);
                 store.SaveReminder(plan);
                 CloseDelivery(plan.Id);
