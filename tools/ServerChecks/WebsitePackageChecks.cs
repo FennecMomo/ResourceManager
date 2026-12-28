@@ -39,6 +39,20 @@ internal static partial class Program
             using var action = await http.PostAsync(new Uri(url, "api/visits"), null);
             Require(action.IsSuccessStatusCode && await Count(url) == 1, "backend POST changes persistent data");
             Require(await first.ProbeAsync(host.Address, default) == "在线", "client sees live host");
+            var page = Path.Combine(root, "static.zip");
+            using (var archive = ZipFile.Open(page, ZipArchiveMode.Create))
+            using (var writer = new StreamWriter(archive.CreateEntry("index.html").Open()))
+                writer.Write("second site");
+            var another = await client.DeployWebsiteAsync(b, s, new WebsiteDraft("公告", "静态网站"), page, default);
+            Require(!another.Backend && another.Running && another.Port != first.Port &&
+                another.Port is >= Website.FirstPort and <= Website.LastPort && first.Port <= Website.LastPort,
+                "two separate listeners use the same website port range");
+            Require(await another.ProbeAsync(host.Address, default) == "在线" &&
+                await http.GetStringAsync(another.Link(host.Address)) == "second site" && await Count(url) == 1,
+                "second site and first backend accessible together");
+            Require(await client.RemoveWebsiteAsync(b, s, another, default) && await Count(url) == 1,
+                "removing the second site keeps the first backend online");
+
             var altered = Path.Combine(root, "invalid.zip");
             File.Copy(package, altered);
             using (var zip = ZipFile.Open(altered, ZipArchiveMode.Update))

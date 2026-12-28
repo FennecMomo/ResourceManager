@@ -1,4 +1,4 @@
-# 服务器连接与部署（客户端 1.16.0 / 服务端 0.12.0）
+# 服务器连接与部署（客户端 1.16.0 / 服务端 0.12.1）
 
 ## 发布网站
 
@@ -9,7 +9,18 @@ Windows 客户端 1.16.0 在“资源库”下方增加“网站”。连接服�
 - **管理** 可以编辑名称和说明。托管站点不选新包时保留原程序。更换同类包会沿用端口和数据目录，启动或保存失败时尝试恢复上版程序。正在编辑的记录如果被更新，先取消编辑并刷新，再重新提交。
 - **撤下** 需要再次确认。已有网址只移除入口。托管网站停止监听并删除程序文件，后端数据目录保留在原网站 ID 下。重新发布会生成新 ID，若需保留原地址和数据，请用“管理”替换包。
 
-卡片显示访问者这台电脑的检测结果。打开、手动刷新和页面可见时约每 30 秒检测一次。未携带浏览器的登录信息，服务器要求登录时可能显示“需授权”。收到跳转表示入口有响应，不保证跳转后的业务可用。托管站点使用独立 HTTP 端口，从 TCP 37800–37899 选择空闲端口，沿用服务的监听 IP。需要跨机访问时，按卡片地址放行相应的端口和可信网段。API 端口 37644 和管理端口 37646 的规则不覆盖新端口。目录访问权限只管理网站记录，知道网址的访问者仍可直接访问，业务登录和访问限制由站点负责。
+卡片显示访问者这台电脑的检测结果。打开、手动刷新和页面可见时约每 30 秒检测一次。未携带浏览器的登录信息，服务器要求登录时可能显示“需授权”。收到跳转表示入口有响应，不保证跳转后的业务可用。
+
+### Windows 上一次设置网站访问
+
+托管的静态站和后端站都由安装目录下的 `current\ResourceManager.Server.exe` 对外提供服务。每个网站保留独立的根地址，从 TCP 37800–37899 中选择空闲端口。**一条规则可覆盖当前及后续托管的网站。** 同一安装和网段内发布、替换、撤下、重启或正常在线更新都不需要再改防火墙。未使用的端口不会因此启动监听，其他程序也不能借用这条规则。已有网址仍由原主机提供服务。
+
+1. 新安装运行 `Install.cmd` 后，按提示选择是否启用网站访问。已经运行的受管服务端 0.12.0 或更高版本，可在服务器本机解压维护包，双击 `Website-LAN.cmd`。也可解压 0.12.1 或更新版本的完整签名包，在包目录运行 `.\Install.cmd -WebsiteAccess`。这些维护入口不安装或重启服务，不移动网站及数据。
+2. 按 Windows 提示允许独立设置程序使用管理员权限。若有多个内网地址，按编号选择办公网卡。核对屏幕上的实际程序路径、网段和端口后输入 `Y`。直接回车取消。服务进程本身不需要管理员权限。自定义管理端口可用管理员 PowerShell 运行 `.\Install-Server.ps1 -WebsiteAccess -WebsiteAdminPort 端口号`。
+3. 在所选网段的另一台电脑打开网站卡片里的地址。地址、程序或网段变动时，重跑设置检查原规则。确认后只更新同一台服务端的专用规则。需要撤销时在设置中输入 `D`。仅查看可用 `.\Website-LAN.cmd -Check` 或完整包的 `.\Install.cmd -CheckWebsiteAccess`。
+4. 设置工具验证本机管理端、服务身份、进程和监听地址，仅允许所选私有 IPv4 子网与本机同一子网内的服务端程序通信。规则适用公用、专用和域网络，排除自定义业务及管理端口。未选择网卡、仅监听本机或不符合受管安装条件时不会创建规则。不会关闭防火墙、修改其他规则或将网站并入管理端口。仅在可信内网启用。已有阻止规则、组织策略或网络设备仍可能限制访问，需以跨机实测为准。[Windows 防火墙规则说明](https://learn.microsoft.com/zh-cn/windows/security/operating-system-security/network-security/windows-firewall/rules)
+
+目录权限只管理网站记录，知道网址且网络可达的访问者仍可直接访问。登录和业务权限由网站负责。Linux、容器及跨子网部署需按实际网络环境配置。
 
 ## 打包 Windows 后端网站
 
@@ -159,7 +170,7 @@ Windows 0.10.1 全新安装写入 `"upload-dir": "./uploads"`。服务端从安�
 
 ### 服务端更新
 
-**从 0.11.0 升级至 0.12.0** 可在“服务端更新”选择本地原始签名包 `ResourceManager.Server-0.12.0-win-x64.zip`，校验通过且没有进行中的传输时点“更新并重启”。启动后核对原服务器身份、上传目录、资源列表及提醒任务。工具箱的本机提醒和备忘录独立于服务器，更新客户端即可使用。
+**从 0.11.0 或 0.12.0 升级至 0.12.1** 可在“服务端更新”选择本地原始签名包 `ResourceManager.Server-0.12.1-win-x64.zip`，校验通过且没有进行中的传输时点“更新并重启”。启动后核对原服务器身份、上传目录、资源列表及提醒任务。工具箱的本机提醒和备忘录独立于服务器，更新客户端即可使用。
 
 **从 0.7.0 或 0.7.1 安装版升级** 时，在[服务端更新](http://127.0.0.1:37646/admin/updates.html)中点“选择本地 ZIP 包”，选择 0.10.0 原始 ZIP，无需解压、重装或先升级到中间版本。0.7.0 需在服务器本机操作，0.7.1 默认也能从内网管理页选包。浏览器读取所在电脑上的 ZIP，自动检查的更新目录位于服务器上。已有 0.7.2 的 Windows 安装版可直接按下方步骤从局域网更新。
 
@@ -185,7 +196,7 @@ Windows 0.10.1 全新安装写入 `"upload-dir": "./uploads"`。服务端从安�
 
 ```powershell
 dotnet publish ResourceManager.Server -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o dist/server
-./tools/package-windows-server.ps1 -PublishDirectory dist/server -OutputFile dist/ResourceManager.Server-win-x64.zip
+./tools/package-windows-server.ps1 -PublishDirectory dist/server -OutputFile dist/ResourceManager.Server-win-x64.zip -WebsiteAccessFile dist/ResourceManager-Website-LAN.zip
 ```
 
 GitHub 的服务端工作流使用同名仓库密钥。未配置时只生成手动部署的 Windows 便携包，保留 Linux 包。服务端发布不占用客户端的 latest 频道。

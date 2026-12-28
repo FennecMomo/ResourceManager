@@ -213,6 +213,13 @@ with tempfile.TemporaryDirectory(prefix="rm-install-") as temp:
         caps = read(f"http://127.0.0.1:{api}/api/v1/workspace/capabilities")
         assert "library-folders-v1" in caps["features"]
         print("PASS Install.cmd detects portable process, waits for exit, preserves identity and enables online updates")
+        if tuple(map(int, version.split("."))) >= (0, 12, 1):
+            pid = (startup / "server.pid").read_text()
+            report = run(powershell + ["-File", str(package / "Install-Server.ps1"),
+                                      "-CheckWebsiteAccess", "-WebsiteAdminPort", str(admin)], package)
+            assert version in report and "IPv4" in report, report
+            assert read(base + "state")["server"] == after and (startup / "server.pid").read_text() == pid
+            print("PASS website setup checks the managed process and skips loopback-only installations")
     finally:
         if portable.poll() is None:
             portable.terminate()

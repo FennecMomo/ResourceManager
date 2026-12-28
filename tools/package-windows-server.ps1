@@ -2,7 +2,8 @@
 # Signed release archive. Private signing material stays in the publisher's Windows account or CI secret.
 param(
     [Parameter(Mandatory)][string]$PublishDirectory,
-    [Parameter(Mandatory)][string]$OutputFile
+    [Parameter(Mandatory)][string]$OutputFile,
+    [string]$WebsiteAccessFile
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
@@ -14,6 +15,8 @@ if ([IO.Path]::GetExtension($output) -ne '.zip') { throw 'OutputFile must be a Z
 [IO.Directory]::CreateDirectory((Split-Path $output)) | Out-Null
 $key = [Security.Cryptography.ECDsa]::Create()
 $tmp = $output + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+$setup = $tmp + '.ps1'
+$small = $null
 try {
     if ($env:RM_SERVER_SIGNING_KEY) {
         $bytes = [Convert]::FromBase64String($env:RM_SERVER_SIGNING_KEY)
@@ -26,9 +29,16 @@ try {
     $pinned = (Get-Content -LiteralPath (Join-Path $repo 'ResourceManager.Server/ReleaseKey.pub') -Raw).Trim()
     if ([Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo()) -cne $pinned) { throw 'Signing key does not match ReleaseKey.pub.' }
 
+    # The signed archive format is also read by older servers. Keep its installer file list unchanged.
+    $installer = [IO.File]::ReadAllText((Join-Path $repo 'deploy/server/Install-Server.ps1'))
+    $helper = [IO.File]::ReadAllText((Join-Path $repo 'deploy/server/WebsiteAccess.ps1'))
+    $include = ". (Join-Path `$PSScriptRoot 'WebsiteAccess.ps1')"
+    if (!$installer.Contains($include)) { throw 'Missing website setup entry point.' }
+    [IO.File]::WriteAllText($setup, $installer.Replace($include, $helper), [Text.UTF8Encoding]::new($true))
+
     $files = [ordered]@{
         'ResourceManager.Server.exe' = $exe.FullName
-        'Install-Server.ps1' = Join-Path $repo 'deploy/server/Install-Server.ps1'
+        'Install-Server.ps1' = $setup
         'Install.cmd' = Join-Path $repo 'deploy/server/Install.cmd'
         'README.md' = Join-Path $repo 'ResourceManager.Server/README.md'
         'DEPLOYMENT.md' = Join-Path $repo 'docs/server-deployment.md'
@@ -53,7 +63,24 @@ try {
     } finally { $zip.Dispose() }
     [IO.File]::Move($tmp,$output,$true)
     [pscustomobject]@{ Version=$version; Archive=$output; SHA256=(Get-FileHash -LiteralPath $output).Hash }
+    if ($WebsiteAccessFile) {
+        $portable = [IO.Path]::GetFullPath($WebsiteAccessFile)
+        if ([IO.Path]::GetExtension($portable) -ne '.zip' -or $portable -eq $output) { throw 'Use a separate ZIP for Website-LAN.' }
+        [IO.Directory]::CreateDirectory((Split-Path $portable)) | Out-Null
+        $small = $portable + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+        $zip = [IO.Compression.ZipFile]::Open($small, 'Create')
+        try {
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $repo 'deploy/server/Website-LAN.cmd'), 'Website-LAN.cmd') | Out-Null
+            foreach ($name in @('Install.cmd','Install-Server.ps1')) {
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $files[$name], "setup/$name") | Out-Null
+            }
+        } finally { $zip.Dispose() }
+        [IO.File]::Move($small,$portable,$true)
+        [pscustomobject]@{ Version=$version; Archive=$portable; SHA256=(Get-FileHash -LiteralPath $portable).Hash }
+    }
 } finally {
     $key.Dispose()
+    if ([IO.File]::Exists($setup)) { [IO.File]::Delete($setup) }
+    if ($small -and [IO.File]::Exists($small)) { [IO.File]::Delete($small) }
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
 }

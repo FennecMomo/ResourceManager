@@ -5,9 +5,19 @@ param(
     [string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'ResourceManager.Server'),
     [switch]$NoStartup,
     [switch]$NoStart,
-    [switch]$Interactive
+    [switch]$Interactive,
+    [switch]$WebsiteAccess,
+    [switch]$CheckWebsiteAccess,
+    [ValidateRange(1,65535)][int]$WebsiteAdminPort = 37646
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'WebsiteAccess.ps1')
+if ($CheckWebsiteAccess -or $WebsiteAccess) {
+    if ($CheckWebsiteAccess) { Invoke-WebsiteAccess $WebsiteAdminPort -CheckOnly }
+    else { Start-WebsiteSetup $WebsiteAdminPort }
+    return
+}
+
 $root = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')
 $data = [IO.Path]::GetFullPath($DataDirectory).TrimEnd('\')
 $current = Join-Path $root 'current'
@@ -236,3 +246,9 @@ if (-not $NoStart) {
 }
 Remove-Item -LiteralPath $pending
 Write-Output "安装完成 $current"
+if ($Interactive -and !$NoStart -and $settings.'api-address' -notin @('127.0.0.1','::1')) {
+    if ((Read-Host '需要让同一办公网段访问托管网站吗？输入 Y 打开一次性设置，直接回车跳过') -eq 'Y') {
+        try { Start-WebsiteSetup $adminPort (Join-Path $current $exe) }
+        catch { Write-Warning "网站设置未完成。$($_.Exception.Message) 可另行运行 Install.cmd -WebsiteAccess。服务端已安装并启动。" }
+    }
+}

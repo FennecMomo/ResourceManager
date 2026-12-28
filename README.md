@@ -6,7 +6,7 @@ ResourceManager 用于设备之间的文件共享、聊天和资源管理。Wind
 | --- | --- | --- |
 | Windows 客户端 | **1.16.0 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
 | Android 客户端 | **0.1.2 测试版** | Android 10 及以上，以会话和发送文件为主，目前限局域网互通 |
-| 独立服务器 | **0.12.0** | Windows / Linux x64，提供反馈、资源库、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
+| 独立服务器 | **0.12.1** | Windows / Linux x64，提供反馈、资源库、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64，托管网站可按办公网段一次设置访问。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
 
 各端独立版本。Windows 1.0.0 发布不表示 Android 已达到正式版；手机熄屏通信仍有已知问题，详见下文。
 
