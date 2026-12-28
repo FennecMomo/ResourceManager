@@ -1,0 +1,20 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Low-contrast paper and selection washes keep large panels quiet. -->
+    <LinearGradientBrush x:Key="PaperSurface" StartPoint="0,0" EndPoint="0.35,1">
+        <GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#F8FAFD" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SelectionSurface" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#E5EFFF" Offset="0"/><GradientStop Color="#F0F6FF" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SoftSurface" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F3F7FC" Offset="0"/><GradientStop Color="#E9EFF8" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BlueSurface" StartPoint="0,0" EndPoint="1,0.2">
+        <GradientStop Color="#2969DB" Offset="0"/><GradientStop Color="#235BCB" Offset="1"/>
+    </LinearGradientBrush>
+    <!-- Use device-independent pixels. A multi-line editor has the same lip as a single-line input. -->
+    <LinearGradientBrush x:Key="InsetSurface" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,4">
+        <GradientStop Color="#EBF0F8" Offset="0"/><GradientStop Color="#FFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+</ResourceDictionary>

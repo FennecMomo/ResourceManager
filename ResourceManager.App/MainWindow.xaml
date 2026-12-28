@@ -10,6 +10,10 @@
                       CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/ResourceManager;component/Surfaces.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <SolidColorBrush x:Key="Ink" Color="#1B2B43"/>
         <SolidColorBrush x:Key="Muted" Color="#708099"/>
         <SolidColorBrush x:Key="Accent" Color="#2867D9"/>
@@ -44,7 +48,7 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="Background" Value="{StaticResource BlueSurface}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -67,7 +71,7 @@
         </Style>
         <Style TargetType="Button" BasedOn="{StaticResource BaseButton}"/>
         <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-            <Setter Property="Background" Value="#EDF2F8"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="{StaticResource SoftSurface}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
         </Style>
         <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource Accent}"/>
@@ -77,7 +81,7 @@
         </Style>
         <Style TargetType="TextBox">
             <Setter Property="Height" Value="38"/><Setter Property="Padding" Value="11,0"/>
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="{StaticResource InsetSurface}"/>
             <Setter Property="BorderBrush" Value="#DCE4EE"/><Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FontSize" Value="13"/><Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Template">
@@ -138,8 +142,8 @@
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#F1F5FB"/></Trigger>
-                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#EAF2FF"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource SoftSurface}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource SelectionSurface}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ItemBorder" Property="Opacity" Value="0.45"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -150,7 +154,7 @@
             <Setter Property="Height" Value="38"/>
             <Setter Property="Padding" Value="12,0,38,0"/>
             <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-            <Setter Property="Background" Value="White"/>
+            <Setter Property="Background" Value="{StaticResource InsetSurface}"/>
             <Setter Property="BorderBrush" Value="#DCE4EE"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FontSize" Value="13"/>
@@ -195,25 +199,13 @@
             </Setter>
         </Style>
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Background" Value="{StaticResource PaperSurface}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/>
             <Setter Property="Padding" Value="20"/>
         </Style>
-        <LinearGradientBrush x:Key="PaperSurface" StartPoint="0,0" EndPoint="0.25,1">
-            <GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#EEF4FD" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="SoftSurface" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#FAFCFF" Offset="0"/><GradientStop Color="#DBE6F7" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="BlueSurface" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#407FF0" Offset="0"/><GradientStop Color="#2052BF" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="InsetSurface" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#DBE5F2" Offset="0"/><GradientStop Color="#F9FBFF" Offset=".18"/><GradientStop Color="#FFFFFF" Offset="1"/>
-        </LinearGradientBrush>
         <Style x:Key="SoftAction" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
             <Setter Property="Background" Value="{StaticResource SoftSurface}"/>
-            <Setter Property="BorderBrush" Value="#D2DEF1"/><Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#DCE6F5"/><Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Height" Value="34"/><Setter Property="Padding" Value="12,0"/>
         </Style>
         <Style x:Key="BlueAction" TargetType="Button" BasedOn="{StaticResource BaseButton}">
@@ -236,7 +228,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Margin" Value="0,0,0,4"/>
             <Setter Property="Padding" Value="12,13"/>
-            <Setter Property="Background" Value="White"/>
+            <Setter Property="Background" Value="{StaticResource PaperSurface}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
@@ -247,8 +239,8 @@
                             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#F7FAFF"/></Trigger>
-                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#EDF4FF"/><Setter TargetName="ItemBorder" Property="BorderBrush" Value="#91B8FC"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource SoftSurface}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource SelectionSurface}"/><Setter TargetName="ItemBorder" Property="BorderBrush" Value="#91B8FC"/></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ItemBorder" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -280,8 +272,9 @@
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavBorder" Property="Background" Value="{StaticResource PaperSurface}"/></Trigger>
-                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="NavMarker" Property="Visibility" Value="Visible"/><Setter TargetName="NavBorder" Property="Background" Value="{StaticResource SoftSurface}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavBorder" Property="Background" Value="{StaticResource SoftSurface}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="NavMarker" Property="Visibility" Value="Visible"/><Setter TargetName="NavBorder" Property="Background" Value="{StaticResource SelectionSurface}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="NavBorder" Property="Opacity" Value=".45"/></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NavBorder" Property="BorderBrush" Value="{StaticResource Accent}"/><Setter TargetName="NavBorder" Property="BorderThickness" Value="1"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -368,6 +361,7 @@
                 <Setter.Value><ControlTemplate TargetType="TabControl"><ContentPresenter ContentSource="SelectedContent"/></ControlTemplate></Setter.Value>
             </Setter>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Border BorderBrush="#899BB2" SnapsToDevicePixels="True">
@@ -1205,8 +1199,8 @@
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="HasItems" Value="False"><Setter TargetName="Expander" Property="Visibility" Value="Hidden"/></Trigger>
                                                                     <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Branches" Property="Visibility" Value="Collapsed"/></Trigger>
-                                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource PaperSurface}"/></Trigger>
-                                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource SoftSurface}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource SoftSurface}"/></Trigger>
+                                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource SelectionSurface}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
                                                                 </ControlTemplate.Triggers>
                                                             </ControlTemplate>
                                                         </Setter.Value>
@@ -1246,8 +1240,7 @@
                                             <Setter Property="Margin" Value="0,0,11,12"/>
                                             <Setter Property="Template">
                                                 <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                                                    <Border x:Name="Tile" CornerRadius="12" Padding="9" BorderThickness="2" BorderBrush="#E5EBF3">
-                                                        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#EDF3FC" Offset="1"/></LinearGradientBrush></Border.Background>
+                                                    <Border x:Name="Tile" CornerRadius="12" Padding="9" BorderThickness="1" BorderBrush="#DFE7F1" Background="{StaticResource PaperSurface}">
                                                         <ContentPresenter/>
                                                     </Border>
                                                     <ControlTemplate.Triggers>
@@ -1255,7 +1248,7 @@
                                                         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Tile" Property="Opacity" Value="0.62"/></Trigger>
                                                         <Trigger Property="IsSelected" Value="True">
                                                             <Setter TargetName="Tile" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                                                            <Setter TargetName="Tile" Property="Background"><Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F5FAFF" Offset="0"/><GradientStop Color="#DCE9FD" Offset="1"/></LinearGradientBrush></Setter.Value></Setter>
+                                                            <Setter TargetName="Tile" Property="Background" Value="{StaticResource SelectionSurface}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate></Setter.Value>

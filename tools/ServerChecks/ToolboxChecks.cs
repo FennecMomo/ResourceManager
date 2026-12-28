@@ -69,6 +69,26 @@ internal static partial class Program
         }
         DrawTool(root, "new", 1010, 670);
         await Dispatcher.Yield(DispatcherPriority.Background);
+        var active = (ListBoxItem)window.NavList.SelectedItem;
+        var faceNav = (Border)active.Template.FindName("NavBorder", active);
+        var marker = (Border)active.Template.FindName("NavMarker", active);
+        Require(faceNav.Background == window.FindResource("SelectionSurface") && marker.Visibility == Visibility.Visible,
+            "selected navigation uses its own highlight and marker");
+        window.NavList.SelectedValue = "6";
+        root.UpdateLayout();
+        var idle = faceNav.Background;
+        SetVisualState(active, UIElement.IsMouseOverProperty, true);
+        Require(faceNav.Background == window.FindResource("SoftSurface") && marker.Visibility == Visibility.Collapsed,
+            "hover cannot look like the current page");
+        SetVisualState(active, UIElement.IsMouseOverProperty, false);
+        active.IsEnabled = false;
+        Require(faceNav.Background == idle && faceNav.Opacity < 1, "pointer leave and disable");
+        active.IsEnabled = true;
+        window.NavList.SelectedValue = "10";
+        root.UpdateLayout();
+        Require(faceNav.Opacity == 1 && marker.Visibility == Visibility.Visible, "navigation restores after reenable");
+        Require(tools.Body.Background is LinearGradientBrush { MappingMode: BrushMappingMode.Absolute } inset &&
+            inset.EndPoint.Y <= 4 && tools.TitleText.Background == inset, "large and small inputs have equal shallow inset");
         CheckActionStates(tools.Save);
         CheckActionStates(tools.NewEntry);
         CheckActionStates(tools.Reset);

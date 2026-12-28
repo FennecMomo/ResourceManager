@@ -22,8 +22,8 @@ internal static class MemoColors
         return Color.FromRgb(Channel(a.R, b.R), Channel(a.G, b.G), Channel(a.B, b.B));
     }
 
-    public static LinearGradientBrush Surface(Color color) => new(Blend(color, Colors.White, .88),
-        Blend(color, Colors.White, .55), 90);
+    public static LinearGradientBrush Surface(Color color) => new(Blend(color, Colors.White, .75),
+        Blend(color, Colors.White, .87), 0);
 }
 
 public partial class MemoBar : Window

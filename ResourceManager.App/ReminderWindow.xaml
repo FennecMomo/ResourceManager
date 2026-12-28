@@ -3,8 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="资源提醒" Width="480" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="Manual" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
-        Background="#F6F8FB" FontFamily="Segoe UI">
+        Background="{DynamicResource PaperSurface}" FontFamily="Segoe UI">
     <Window.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/ResourceManager;component/Surfaces.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <SolidColorBrush x:Key="Ink" Color="#1B2B43"/>
         <SolidColorBrush x:Key="Muted" Color="#708099"/>
         <SolidColorBrush x:Key="Accent" Color="#2867D9"/>
@@ -15,7 +19,7 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="Background" Value="{StaticResource BlueSurface}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -37,16 +41,17 @@
         </Style>
         <Style TargetType="Button" BasedOn="{StaticResource BaseButton}"/>
         <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-            <Setter Property="Background" Value="#EDF2F8"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="{StaticResource SoftSurface}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
         </Style>
         <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource Accent}"/>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
     <StackPanel Margin="24">
         <TextBlock x:Name="ReminderHeading" Text="收到资源提醒" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
         <TextBlock x:Name="SenderText" Foreground="{StaticResource Muted}" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap"/>
-        <Border x:Name="ReminderContent" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,18,0,0">
+        <Border x:Name="ReminderContent" Background="{StaticResource PaperSurface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,18,0,0">
             <StackPanel>
                 <TextBlock x:Name="ResourceNameText" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="ResourceMetaText" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"/>

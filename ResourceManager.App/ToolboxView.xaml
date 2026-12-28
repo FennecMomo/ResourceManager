@@ -44,12 +44,12 @@
                         <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
                             <Setter Property="Template"><Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="Entry" Background="{DynamicResource PaperSurface}" Margin="0,0,5,8" CornerRadius="10" BorderThickness="1.5" BorderBrush="#DAE4F1" Padding="11">
+                                    <Border x:Name="Entry" Background="{DynamicResource PaperSurface}" Margin="0,0,5,8" CornerRadius="10" BorderThickness="1" BorderBrush="#DAE4F1" Padding="11">
                                         <ContentPresenter/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Entry" Property="BorderBrush" Value="#90B3EA"/></Trigger>
-                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Entry" Property="BorderBrush" Value="#2964CC"/><Setter TargetName="Entry" Property="Background" Value="{DynamicResource SoftSurface}"/></Trigger>
+                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Entry" Property="BorderBrush" Value="#2964CC"/><Setter TargetName="Entry" Property="Background" Value="{DynamicResource SelectionSurface}"/></Trigger>
                                         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Entry" Property="Opacity" Value=".5"/></Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>

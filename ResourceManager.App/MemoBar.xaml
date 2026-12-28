@@ -13,7 +13,7 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Face" CornerRadius="6" BorderBrush="#50718B95" BorderThickness="1">
                         <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Offset="0" Color="#FAFFFFFF"/><GradientStop Offset="1" Color="#88FFFFFF"/>
+                            <GradientStop Offset="0" Color="#EFFFFFFF"/><GradientStop Offset="1" Color="#D4FFFFFF"/>
                         </LinearGradientBrush></Border.Background>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
@@ -26,7 +26,7 @@
             </Setter.Value></Setter>
         </Style>
     </Window.Resources>
-    <Border x:Name="Plate" CornerRadius="11" Padding="9,4,6,4" BorderThickness="1.5" Margin="1">
+    <Border x:Name="Plate" CornerRadius="11" Padding="9,4,6,4" BorderThickness="1" Margin="1">
         <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Grid Margin="0,0,8,0">

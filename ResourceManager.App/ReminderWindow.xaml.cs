@@ -57,13 +57,6 @@ public partial class ReminderWindow : Window
         UpdateSchedule(notice);
         DismissButton.Content = "我知道了";
         DismissButton.Style = (Style)FindResource("BaseButton");
-        if (personal)
-        {
-            Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(228, 238, 253), 90);
-            ReminderContent.Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(238, 245, 255), 90);
-            DismissButton.Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(63, 124, 237), System.Windows.Media.Color.FromRgb(31, 82, 185), 90);
-            SnoozeButton.Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.White, System.Windows.Media.Color.FromRgb(214, 229, 250), 90);
-        }
         // Only peer resource reminders subscribe to the five-second timer.
     }
 
