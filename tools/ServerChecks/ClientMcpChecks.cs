@@ -35,6 +35,17 @@ internal static partial class Program
             (await FindTools("编辑资源")).Contains("resource_manager_library_edit") &&
             (await FindTools("稍后提醒我")).Contains("resource_manager_snooze_notice"), "lookup by client action wording");
         var version = catalog.GetProperty("version").GetString()!;
+        foreach (var skill in new[] { ClientSkills.Manager, ClientSkills.Library })
+        {
+            var builtIn = ReadMcp(await GetSkill(skill.Name));
+            Require(builtIn.GetProperty("version").GetString() == version &&
+                builtIn.GetProperty("content").GetString() == skill.Content &&
+                builtIn.GetProperty("sha256").GetString() == skill.Sha256 && ClientSkills.Published(skill, skill.Sha256),
+                skill.Name + " matches current client and the published digest list");
+        }
+        await RejectMcp(GetSkill("../test"), "仅支持");
+        Require((await FindTools("工具箱")).Length == 7 && (await FindTools("网站")).Length == 7 &&
+            (await FindTools("我的资源")).Contains("resource_manager_library_search"), "current pages in Chinese discovery");
         Require(ReadMcp(await GetReleaseHistory("v" + version)).GetProperty("total").GetInt32() == 1 &&
             ReadMcp(await GetReleaseHistory(limit: 2, offset: 1)).GetProperty("entries").GetArrayLength() == 2, "release version and pagination");
         Require(ReadMcp(await GetHelp()).GetProperty("chapters").GetArrayLength() >= 9 &&

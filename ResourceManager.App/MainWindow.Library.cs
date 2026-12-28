@@ -106,7 +106,9 @@ public partial class MainWindow
                 return new(false, "library_folders_require_server_0.8.0");
             var index = new LibraryIndex(await ReadLibraryCatalog(row, token));
             var scope = index.ResolveScope(folder);
-            var matches = index.Catalog.Items.Where(i => index.Matches(i, scope, query, tag, category)).ToArray();
+            var mine = OptionalBool(args, "mine") == true;
+            var matches = index.Catalog.Items.Where(i => (!mine || i.Owner == LibraryDevice) &&
+                index.Matches(i, scope, query, tag, category)).ToArray();
             var page = matches.Skip(offset).Take(20).ToArray();
             return new(true, Data: new
             {

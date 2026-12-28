@@ -139,6 +139,7 @@ public partial class App : System.Windows.Application
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             if (window.IsLoaded && !Dispatcher.HasShutdownStarted) launch.Set();
         }
+        _ = Task.Run(ClientSkills.SyncInstalled);
         if (explorerAction is not null) await window.HandleExplorerFileActionAsync(explorerAction);
     }
 

@@ -46,8 +46,13 @@ public partial class WebsitesView : System.Windows.Controls.UserControl
     private Website? editing;
     private bool active, saving, confirming, readFailed;
     internal bool HasDraft => Editor.Visibility == Visibility.Visible;
-    internal bool Saving => saving;
-    internal bool Editing(ServerRow row) => current == row && HasDraft;
+    internal ServerRow? BridgeWriter { get; set; }
+    internal bool Saving => saving || BridgeWriter != null;
+    internal bool Editing(ServerRow row) => current == row && HasDraft || BridgeWriter == row;
+    internal void Published(ServerRow row)
+    {
+        if (current == row && active && !HasDraft) _ = RefreshAsync();
+    }
     internal Func<Website, string, CancellationToken, Task<string>> Probe { get; set; } = (site, server, token) => site.ProbeAsync(server, token);
     internal Action<Uri> Launch { get; set; } = uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     internal Action<string> Copy { get; set; } = System.Windows.Clipboard.SetText;
@@ -184,13 +189,15 @@ public partial class WebsitesView : System.Windows.Controls.UserControl
         Scroll.ScrollToTop();
     }
 
+    internal static bool Matches(Website site, Uri link, string query) => query.Length == 0 ||
+        new[] { site.Name, site.Publisher, site.Description, link.AbsoluteUri, site.Kind }
+            .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
+
     private void Filter()
     {
         var query = Search.Text.Trim();
         Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var result = query.Length == 0 ? cards : cards.Where(c =>
-            new[] { c.Site.Name, c.Site.Publisher, c.Site.Description, c.Link.AbsoluteUri, c.Site.Kind }
-                .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var result = query.Length == 0 ? cards : cards.Where(c => Matches(c.Site, c.Link, query)).ToArray();
         Cards.ItemsSource = result;
         Empty.Visibility = result.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (current is { SupportsWebsites: true, Status: "在线" })
@@ -319,6 +326,7 @@ public partial class WebsitesView : System.Windows.Controls.UserControl
     private async void SaveClick(object sender, RoutedEventArgs e)
     {
         if (saving || !HasDraft) return;
+        if (BridgeWriter != null) { Report("正在通过 MCP 保存网站，请稍后再试。", true); return; }
         if (current is not { Session: { } session, Status: "在线", SupportsWebsites: true } row)
         {
             Report("服务器已断开或暂不支持网站。请在恢复连接后重试。", true);

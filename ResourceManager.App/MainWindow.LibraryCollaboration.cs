@@ -123,12 +123,15 @@ public partial class MainWindow
         ShowRequests();
     }
 
+    private bool MatchesLibraryRequest(LibraryRequest request, string filter) => filter == "sent"
+        ? request.Author == LibraryDevice
+        : request.Author != LibraryDevice && (request.Approved == null) == (filter == "pending");
+
     private void ShowRequests()
     {
         foreach (var button in new[] { LibraryPending, LibrarySent, LibraryHandled })
             button.Style = (Style)FindResource((string)button.Tag == reviewFilter ? "BlueAction" : "SoftAction");
-        var rows = libraryRequests.Where(r => reviewFilter == "sent" ? r.Author == LibraryDevice :
-            r.Author != LibraryDevice && (r.Approved == null) == (reviewFilter == "pending")).ToArray();
+        var rows = libraryRequests.Where(r => MatchesLibraryRequest(r, reviewFilter)).ToArray();
         LibraryReviewActions.Visibility = reviewFilter == "pending" ? Visibility.Visible : Visibility.Collapsed;
         LibraryRequestCount.Text = $"{rows.Length} 条";
         LibraryRequests.ItemsSource = rows;

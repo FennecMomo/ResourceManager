@@ -40,6 +40,12 @@ internal static partial class Program
             MainWindow? window = null; Host? one = null; Host? two = null;
             try
             {
+                if (args is ["--skill-sync-only", ..] && args.Length <= 2)
+                {
+                    CheckClientSkills(rootDir, args.ElementAtOrDefault(1));
+                    Console.WriteLine($"PASS {checks} isolated skill sync checks");
+                    return;
+                }
                 if (args is ["--website-package-only", var package, ..] && args.Length <= 3)
                 {
                     await CheckWebsitePackage(rootDir, package, args.ElementAtOrDefault(2));
@@ -58,13 +64,19 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated preferences MCP checks");
                     return;
                 }
-                if (args.Contains("--toolbox-only"))
+                if (args.Contains("--toolbox-only") || args.Contains("--toolbox-mcp-only"))
                 {
                     var toolsSettings = new SettingsEditorServices(() => false,
                         _ => throw new InvalidOperationException("unexpected registry write"),
                         (_, _) => Task.FromResult(true), _ => SettingsLeaveChoice.KeepEditing,
                         (message, error) => throw new Exception(message, error));
                     window = new MainWindow(false, toolsSettings, desktopIntegration: false);
+                    if (args.Contains("--toolbox-mcp-only"))
+                    {
+                        await CheckToolboxMcp(window, new NodeStore());
+                        Console.WriteLine($"PASS {checks} isolated toolbox MCP checks");
+                        return;
+                    }
                     await CheckToolbox(window, new NodeStore());
                     Console.WriteLine($"PASS {checks} isolated toolbox checks");
                     return;
@@ -96,6 +108,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args.Contains("--websites-mcp-only"))
+                {
+                    await CheckWebsitesMcp(window, row, other, session, rootDir, args.ElementAtOrDefault(1));
+                    Console.WriteLine($"PASS {checks} isolated website MCP checks");
+                    return;
+                }
                 if (args.Contains("--websites-only"))
                 {
                     await CheckWebsites(window, row, other, session, rootDir);
@@ -115,6 +133,13 @@ internal static partial class Program
                     return;
                 }
                 var sharedPath = Path.Combine(rootDir, "server-example.txt"); File.WriteAllText(sharedPath, "Shared through server");
+                if (args.Contains("--library-collaboration-mcp-only"))
+                {
+                    await CheckLibraryCollaborationMcp(window, row, sharedPath, other, otherBinding, session,
+                        otherStore.GetSettings().Profile.DeviceId);
+                    Console.WriteLine($"PASS {checks} isolated library collaboration MCP checks");
+                    return;
+                }
                 if (args.Contains("--personal-mcp-only"))
                 {
                     await CheckPersonalMcp(window, row, store, sharedPath);

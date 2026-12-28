@@ -42,17 +42,28 @@ def main() -> None:
             "clientInfo": {"name": "mcp-smoke", "version": "1"}}})
         initialized = responses.get(timeout=10)
         assert initialized.get("id") == 1 and "result" in initialized, initialized
+        assert "resource_manager_get_skill" in initialized["result"].get("instructions", "")
         request({"jsonrpc": "2.0", "method": "notifications/initialized"})
         request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         listed = responses.get(timeout=10)
         assert listed.get("id") == 2 and "result" in listed, listed
         tools = listed["result"]["tools"]
         names = {tool["name"] for tool in tools}
-        assert len(names) == len(tools) == 138, f"expected 138 unique MCP tools, found {len(names)} of {len(tools)}"
+        assert len(names) == len(tools) == 158, f"expected 158 unique MCP tools, found {len(names)} of {len(tools)}"
         assert not any(name.startswith("resource_manager_admin_") for name in names)
-        assert sum(name.startswith("resource_manager_library_") for name in names) == 21
+        assert sum(name.startswith("resource_manager_library_") for name in names) == 26
         for action in ("delete", "restore", "list_trash", "purge", "unreference", "ignore_update"):
             assert "resource_manager_library_" + action in names
+        schemas = {tool["name"].removeprefix("resource_manager_"): tool for tool in tools}
+        assert {"list_websites", "check_website", "publish_website", "deploy_website",
+                "update_website", "replace_website_package", "remove_website"} <= schemas.keys()
+        assert {"list_memos", "save_memo", "delete_memo", "list_personal_reminders",
+                "save_personal_reminder", "respond_personal_reminder", "delete_personal_reminder"} <= schemas.keys()
+        assert "mine" in schemas["library_search"]["inputSchema"]["properties"]
+        assert schemas["get_skill"]["annotations"]["readOnlyHint"]
+        for name in ("remove_website", "replace_website_package", "delete_memo", "delete_personal_reminder"):
+            assert "revision" in schemas[name]["inputSchema"]["required"]
+            assert schemas[name]["annotations"].get("destructiveHint", True)
         assert "resource_manager_replace_publication_reference" in names
         for name in ("request_ai_search", "get_ai_request", "continue_ai_request", "send_ai_result", "cancel_ai_request", "list_ai_requests"):
             assert "resource_manager_" + name in names
@@ -93,6 +104,15 @@ def main() -> None:
             hits = json.loads(called["result"]["content"][0]["text"])["tools"]
             assert hits and hits[0]["name"] == "resource_manager_library_delete", hits
             print("PASS: Chinese resource deletion lookup finds the recoverable action first")
+            for request_id, skill in enumerate(("resource-manager", "resource-library"), 7):
+                request({"jsonrpc": "2.0", "id": request_id, "method": "tools/call", "params": {
+                    "name": "resource_manager_get_skill", "arguments": {"name": skill}}})
+                called = responses.get(timeout=20)
+                assert called.get("id") == request_id and not called["result"].get("isError")
+                template = json.loads(called["result"]["content"][0]["text"])
+                assert template["version"] == sys.argv[2] and template["name"] == skill
+                assert f"name: {skill}" in template["content"] and len(template["sha256"]) == 64
+                print(f"PASS: current embedded {skill} is accessible over MCP")
     finally:
         if process.stdin:
             process.stdin.close()

@@ -4,7 +4,7 @@ ResourceManager 用于设备之间的文件共享、聊天和资源管理。Wind
 
 | 组件 | 当前版本 | 运行环境与定位 |
 | --- | --- | --- |
-| Windows 客户端 | **1.16.0 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
+| Windows 客户端 | **1.17.0 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
 | Android 客户端 | **0.1.2 测试版** | Android 10 及以上，以会话和发送文件为主，目前限局域网互通 |
 | 独立服务器 | **0.12.1** | Windows / Linux x64，提供反馈、资源库、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64，托管网站可按办公网段一次设置访问。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
 
@@ -117,11 +117,13 @@ Windows 1.9.0 起，选择立即更新会先显示进度，安装完成后等新
 
 ## AI / MCP 接入
 
-Windows 1.14.0 提供 [138 个本机 MCP 工具](docs/mcp.md)，其中 21 个用于资源库。Agent 可用 `resource_manager_get_capabilities` 按关键词查找工具。可操作范围沿用当前客户端身份与权限，涵盖设备与服务器连接、发布与传输、聊天、收藏、项目与版本、个人反馈、收到的提醒、AI 请求、设置和客户端更新。发布者可配合服务端 0.10.0 删除和还原资源库原件。独立服务端管理网页不在 MCP 范围内。
+Windows 1.17.0 提供 [158 个本机 MCP 工具](docs/mcp.md)，其中 26 个用于资源库。Agent 可用 `resource_manager_get_capabilities` 按关键词查找工具。可操作范围沿用当前客户端身份与权限，涵盖设备与服务器连接、发布与传输、聊天、收藏、项目协作与版本、网站部署和访问检查、本机定时提醒和备忘录、个人反馈、服务器提醒、AI 请求、设置和客户端更新。独立服务端管理网页不在 MCP 范围内。
 
 在每台电脑上运行 Windows 客户端，点主窗口顶部的 **复制 AI 接入提示词**，粘贴给同一台电脑上的 Agent。**帮助 → MCP 与 AI** 也提供完整指令。提示词含当前程序的绝对路径、MCP 配置示例和两个 Skill 模板。只支持本地 stdio MCP 的宿主可以跳过 Skill 安装。无法访问本机程序的云端 AI 需要另行接入。
 
-通用入口为：
+**升级后通常只需重连 MCP。** 首次配置后，保持客户端 EXE 路径不变。客户端启动时会更新常用用户目录中已安装的两份原版 Skill，保留自定义内容。没有安装 Skill 或使用自定义副本的 AI，也能用 `resource_manager_get_skill` 读取当前版本的说明。目录和核对方法见[升级说明](docs/mcp.md#原地升级与配套-skill)。
+
+本机 stdio 使用以下命令。
 
 ```text
 <当前 ResourceManager.exe 的绝对路径> --mcp

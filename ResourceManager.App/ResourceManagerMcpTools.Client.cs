@@ -11,6 +11,10 @@ public static partial class ResourceManagerMcpTools
     public static Task<string> GetCapabilities(string? query = null) =>
         Call("get_capabilities", new { query });
 
+    [McpServerTool(Name = "resource_manager_get_skill", ReadOnly = true, OpenWorld = false),
+     Description("读取当前客户端内置的配套 Skill 正文、版本及启动时同步结果。name 仅接受 resource-manager 或 resource-library。不会读取用户自定义正文、写入或安装任何文件。")]
+    public static Task<string> GetSkill(string name) => Call("get_skill", new { name });
+
     [McpServerTool(Name = "resource_manager_get_help", ReadOnly = true),
      Description("查看本版本客户端的帮助目录，指定章节编号或标题读取对应说明。MCP 与 AI 章节含当前程序的接入提示词。")]
     public static Task<string> GetHelp(string? chapter = null) =>

@@ -416,6 +416,38 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
 
     private void SaveEntry(object sender, RoutedEventArgs args) => SaveEditor(false);
 
+    private void PersistMemo(DesktopMemo memo)
+    {
+        store!.SaveMemo(memo);
+        memos[memo.Id] = memo;
+        SyncBar(memo);
+        if (memo.Pinned && memo.Locked && memo.Left == null && bars.TryGetValue(memo.Id, out var lockedBar))
+        {
+            var positioned = memo with { Left = lockedBar.Left, Top = lockedBar.Top };
+            store.SaveMemo(positioned);
+            memos[memo.Id] = positioned;
+            lockedBar.UpdateMemo(positioned, Now.LocalDateTime);
+        }
+    }
+
+    private void PersistReminder(PersonalReminder plan)
+    {
+        store!.SaveReminder(plan);
+        CloseDelivery(plan.Id);
+        reminders[plan.Id] = plan;
+    }
+
+    private void RemoveTool(bool memo, string id)
+    {
+        store!.DeleteTool(id);
+        drafts.Remove((memo, id));
+        if (previousEntry.GetValueOrDefault(memo) == id) previousEntry.Remove(memo);
+        reminders.Remove(id);
+        memos.Remove(id);
+        CloseDelivery(id);
+        if (bars.Remove(id, out var bar)) bar.Retire();
+    }
+
     private void SaveEditor(bool enable)
     {
         if (store == null) return;
@@ -427,17 +459,8 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
                 var previous = selected == null ? null : memos[selected];
                 var memo = DesktopMemo.Save(previous, Body.Text, HasDeadline.IsChecked == true ? ReadDate() : null,
                     Now.LocalDateTime, Pinned.IsChecked == true, Locked.IsChecked == true, (int)Transparency.Value);
-                store.SaveMemo(memo);
-                memos[memo.Id] = memo;
+                PersistMemo(memo);
                 selected = memo.Id;
-                SyncBar(memo);
-                if (memo.Pinned && memo.Locked && memo.Left == null && bars.TryGetValue(memo.Id, out var lockedBar))
-                {
-                    var positioned = memo with { Left = lockedBar.Left, Top = lockedBar.Top };
-                    store.SaveMemo(positioned);
-                    memos[memo.Id] = positioned;
-                    lockedBar.UpdateMemo(positioned, Now.LocalDateTime);
-                }
             }
             else
             {
@@ -449,9 +472,7 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
                 var previous = selected == null ? null : reminders[selected];
                 var plan = PersonalReminder.Schedule(previous, TitleText.Text, Body.Text, ReadDate(), Repeat.IsChecked == true,
                     limit, delay, Now, enable);
-                store.SaveReminder(plan);
-                CloseDelivery(plan.Id);
-                reminders[plan.Id] = plan;
+                PersistReminder(plan);
                 selected = plan.Id;
             }
             if (isNew) drafts.Remove((memoMode, null));
@@ -492,12 +513,7 @@ public partial class ToolboxView : System.Windows.Controls.UserControl
         if (selected is not { } id || DeleteConfirm.Visibility != Visibility.Visible) return;
         TrySave(() =>
         {
-            store!.DeleteTool(id);
-            drafts.Remove((memoMode, id));
-            reminders.Remove(id);
-            memos.Remove(id);
-            CloseDelivery(id);
-            if (bars.Remove(id, out var bar)) bar.Retire();
+            RemoveTool(memoMode, id);
             LoadEditor(null);
             RefreshEntries();
             Status("已删除。");

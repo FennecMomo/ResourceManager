@@ -17,7 +17,8 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
     public static string PipeName(int processId) => $"FennecMomo.ResourceManager.Ai.v1.{processId}";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal static TimeSpan CommandTimeout(string command) =>
-        command is "library_fetch" or "library_publish" or "library_commit" ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(2);
+        command is "library_fetch" or "library_publish" or "library_commit" ? TimeSpan.FromMinutes(30) :
+        command is "deploy_website" or "replace_website_package" ? TimeSpan.FromMinutes(10) : TimeSpan.FromMinutes(2);
     public const int MaxRequestCharacters = 32768;
     private static readonly HashSet<string> Commands =
     [
@@ -26,6 +27,12 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "library_reference", "library_unreference", "library_set_editor",
         "library_rename_folder", "library_delete_folder", "library_delete", "library_list_trash",
         "library_restore", "library_purge", "library_ignore_update",
+        "list_websites", "check_website", "publish_website", "deploy_website", "update_website",
+        "replace_website_package", "remove_website",
+        "library_set_visibility", "library_set_project_member", "library_propose_change",
+        "library_list_requests", "library_review_requests",
+        "list_personal_reminders", "save_personal_reminder", "respond_personal_reminder",
+        "delete_personal_reminder", "list_memos", "save_memo", "delete_memo",
         "get_stored_permission", "set_device_note", "remove_device", "refresh_publications", "get_publication_permissions",
         "create_group", "rename_group", "move_group", "delete_group",
         "remove_download", "remove_upload", "mark_conversation_read", "clear_conversation",
@@ -45,7 +52,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "approve_incoming_ai_request", "cancel_incoming_ai_request",
         "get_message_image", "save_sent_image", "send_resource_reminder", "list_resource_reminders",
         "dismiss_resource_reminder", "mute_resource_reminders", "download_reminder_resource",
-        "get_capabilities", "get_help", "get_help_image", "get_release_history",
+        "get_capabilities", "get_skill", "get_help", "get_help_image", "get_release_history",
         "prepare_update", "install_update", "exit_client",
         "status", "list_devices", "refresh_devices", "list_device_resources", "search_resources",
         "list_publications", "publish", "get_publication_operation", "list_conversations", "list_messages", "send_message", "send_resource_card",

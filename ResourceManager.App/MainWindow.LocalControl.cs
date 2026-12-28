@@ -31,7 +31,7 @@ public partial class MainWindow
     private async Task<LocalControlResponse> ConnectLanFromControlAsync(LocalControlRequest request, CancellationToken token)
     {
         if (exiting || !node.IsRunning || workspaceClient == null) return new(false, "client_not_ready");
-        if (editingServer || changingServer || HasLibraryEdits || Sites.HasDraft || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
+        if (editingServer || changingServer || HasLibraryEdits || Sites.HasDraft || Sites.Saving || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation)
             return new(false, "client_busy");
         if (!Guid.TryParse(request.ServerId, out var expected) ||
             !Uri.TryCreate(request.ServerAddress, UriKind.Absolute, out var endpoint) ||
@@ -76,12 +76,12 @@ public partial class MainWindow
             unreadChatMessages = chatUnreadCount,
             chatTrayFlashing = chatFlashing,
             preparingPrivateResource = preparingChatResource || preparingChatClipboardImage,
-            publishingResources = publishing || libraryTransfers > 0,
+            publishingResources = publishing || Sites.Saving || libraryTransfers > 0,
             editingServer = editingServer || changingServer,
             servers = Servers.Count,
             connectedServers = Servers.Count(s => s.Status == "在线"),
             activeDownloads = activeDownloads.Count,
-            activeUploads = activeUploads.Count + libraryTransfers,
+            activeUploads = activeUploads.Count + libraryTransfers + (Sites.BridgeWriter == null ? 0 : 1),
             publishedResources = store.GetResources().Count,
             peers = store.GetPeers().Count,
             aiRequests = aiRequests.ListLocal().Count(s => s.State is "AwaitingApproval" or "Running" or "Sending"),
@@ -94,7 +94,7 @@ public partial class MainWindow
         if (unsaved) return new(false, "unsaved_settings", state);
         if (preparingChatResource || preparingChatClipboardImage) return new(false, "preparing_private_resource", state);
         if (editingServer || changingServer) return new(false, "editing_server", state);
-        if (publishing || libraryTransfers > 0) return new(false, "publishing_resources", state);
+        if (publishing || Sites.Saving || libraryTransfers > 0) return new(false, "publishing_resources", state);
         return new(true, Data: state)
         {
             AfterResponse = () => Dispatcher.BeginInvoke(async () =>

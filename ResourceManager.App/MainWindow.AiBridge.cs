@@ -35,6 +35,22 @@ public partial class MainWindow
             var args = request.Arguments;
             switch (request.Command)
             {
+                case "list_personal_reminders":
+                case "save_personal_reminder":
+                case "respond_personal_reminder":
+                case "delete_personal_reminder":
+                case "list_memos":
+                case "save_memo":
+                case "delete_memo":
+                    return ToolboxAction(request.Command, args);
+                case "list_websites":
+                case "check_website":
+                case "publish_website":
+                case "deploy_website":
+                case "update_website":
+                case "replace_website_package":
+                case "remove_website":
+                    return await WebsiteActionAsync(request.Command, args, token);
                 case string library when library.StartsWith("library_", StringComparison.Ordinal):
                     return await LibraryBridge(request.Command, args, token);
                 case "list_server_directory":
@@ -89,6 +105,7 @@ public partial class MainWindow
                 case "mute_resource_reminders":
                 case "download_reminder_resource":
                     return await SharingActionAsync(request.Command, args, token);
+                case "get_skill":
                 case "get_capabilities":
                 case "get_help":
                 case "get_help_image":

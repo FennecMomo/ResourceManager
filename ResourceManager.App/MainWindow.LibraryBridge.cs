@@ -13,6 +13,9 @@ public partial class MainWindow
         var client = workspaceClient!;
         var binding = row.Binding;
         var session = row.Session!;
+        if (command is "library_set_visibility" or "library_set_project_member" or "library_propose_change"
+            or "library_list_requests" or "library_review_requests")
+            return await LibraryCollaborationActionAsync(row, command, args, token);
         var index = new LibraryIndex(await ReadLibraryCatalog(row, token));
 
         void RequireFolders()
@@ -30,8 +33,7 @@ public partial class MainWindow
 
         AiBridgeResponse Saved(object result)
         {
-            if (LibraryServer.SelectedItem == row && !libraryBusy && !libraryEditing && !libraryNaming && !libraryManaging && !choosingReference)
-                ReloadLibrary();
+            RefreshAfterLibraryWrite(row);
             return new(true, Data: result);
         }
 
@@ -39,6 +41,9 @@ public partial class MainWindow
         {
             item, currentVersion = item.Versions[0].Number, path = index.PathOf(item.FolderId),
             canEdit = index.CanEdit(item, LibraryDevice), canManageEditors = item.Owner == LibraryDevice,
+            canSetVisibility = row.SupportsLibraryCollaboration && item.Owner == LibraryDevice && !item.AdminHidden,
+            canRequestEdit = row.SupportsLibraryCollaboration && !index.CanEdit(item, LibraryDevice),
+            canSuggest = row.SupportsLibraryCollaboration && item.Owner != LibraryDevice,
             canDelete = row.SupportsLibraryTrash && index.CanTrash(item, LibraryDevice),
             canMove = row.SupportsLibraryFolders && item.CanEdit(LibraryDevice) && !index.References(item.Id).Any(),
             eligibleEditors = item.Owner == LibraryDevice
@@ -98,6 +103,8 @@ public partial class MainWindow
                 folders = index.Catalog.Folders.Select(f => new
                 {
                     f.Id, f.ParentId, f.Name, f.Owner, path = index.PathOf(f.Id), canManage = index.CanManage(f.Id, LibraryDevice), canWork = index.CanWork(f.Id, LibraryDevice), canAdd = index.CanAdd(f.Id, LibraryDevice),
+                    canManageMembers = row.SupportsLibraryCollaboration && f.ParentId == "" && f.Owner == LibraryDevice,
+                    projectMembers = f.ParentId == "" && f.Owner == LibraryDevice ? f.ProjectMembers : null,
                     canDelete = index.CanManage(f.Id, LibraryDevice) && !index.Catalog.Folders.Any(c => c.ParentId == f.Id)
                         && !index.Catalog.Items.Any(i => i.FolderId == f.Id) && !index.Catalog.References.Any(r => r.FolderId == f.Id)
                 }).OrderBy(f => f.path).ToArray(),

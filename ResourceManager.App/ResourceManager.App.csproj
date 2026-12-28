@@ -6,6 +6,7 @@
     <EmbeddedResource Include="Assets\ResourceManager.ico" LogicalName="ResourceManager.AppIcon.ico" />
     <EmbeddedResource Include="Assets\Ai\resource-manager\SKILL.md" LogicalName="ResourceManager.AiSkill.md" />
     <EmbeddedResource Include="..\skills\resource-library\SKILL.md" LogicalName="ResourceManager.LibrarySkill.md" />
+    <EmbeddedResource Include="Assets\Ai\SkillReleases.json" LogicalName="ResourceManager.SkillReleases.json" />
     <EmbeddedResource Include="Assets\ReleaseHistory.json" LogicalName="ResourceManager.ReleaseHistory.json" />
     <Resource Include="Assets\ResourceManager.png" />
     <Resource Include="Assets\Help\*.png" />
@@ -14,7 +15,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>ResourceManager</AssemblyName>
-    <Version>1.16.0</Version>
+    <Version>1.17.0</Version>
     <Authors>慕沐</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <TargetFramework>net10.0-windows</TargetFramework>

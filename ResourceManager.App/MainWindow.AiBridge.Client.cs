@@ -37,6 +37,17 @@ public partial class MainWindow
     {
         switch (command)
         {
+            case "get_skill":
+            {
+                var skill = Required(args, "name", 32) switch
+                {
+                    "resource-manager" => ClientSkills.Manager,
+                    "resource-library" => ClientSkills.Library,
+                    _ => throw new ArgumentException("name 仅支持 resource-manager 或 resource-library。")
+                };
+                return new(true, Data: new { version = AppVersion, skill.Name, skill.Content, skill.Sha256,
+                    lastSync = ClientSkills.LastSync(skill.Name).ToArray() });
+            }
             case "get_capabilities":
             {
                 var query = Optional(args, "query", 100) ?? "";

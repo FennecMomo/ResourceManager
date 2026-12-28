@@ -152,7 +152,7 @@ public partial class MainWindow
         if (checkingUpdate) return "update_in_progress";
         if (HasPendingClientEdits) return "unsaved_settings";
         if (preparingChatResource || preparingChatClipboardImage || editingServer || changingServer ||
-            publishing || libraryTransfers > 0 || feedbackBusy || removingUploads.Count > 0 || removingDownloads.Count > 0)
+            publishing || Sites.Saving || libraryTransfers > 0 || feedbackBusy || removingUploads.Count > 0 || removingDownloads.Count > 0)
             return "client_busy";
         return null;
     }
