@@ -105,7 +105,7 @@ public partial class MainWindow : Window
     public MainWindow(bool startedWithWindows = false) : this(startedWithWindows, null, true) { }
 
     internal MainWindow(bool startedWithWindows, SettingsEditorServices? services, bool desktopIntegration, Func<Task>? chatPump = null,
-        ChatNotificationServices? notifications = null, IAiFileFinder? aiFinder = null)
+        ChatNotificationServices? notifications = null, IAiFileFinder? aiFinder = null, TimeProvider? softwareClock = null)
     {
         settingsServices = services;
         chatPumpOverride = chatPump;
@@ -195,6 +195,7 @@ public partial class MainWindow : Window
         RefreshDownloadsView();
         InitializeFeedback();
         InitializeServers();
+        InitializeSoftwareCenter(softwareClock);
         InitializeChatEditor();
         InitializeChatNotifications();
         RefreshChatConversations();
@@ -287,6 +288,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { SetStatus($"监听失败：{ex.Message}。可在设置中更换端口后重试。"); }
         StartServers();
+        if (chatDesktopIntegration) StartSoftwareCenter();
         timer.Start();
         StartStartupUpdateCheck();
         await RefreshDevicesAsync(includeGatewayScan: false);
@@ -1427,7 +1429,7 @@ public partial class MainWindow : Window
             UpdateDownloadProgressSafely(starting, cancellationToken);
             var progress = new Progress<DownloadJob>(job => UpdateDownloadProgressSafely(job, cancellationToken));
             await RunResourceDownloadAsync(id, progress, cancellationToken);
-            if (!exiting && transfer.Progress?.Library is { } library) LibraryDownloadChanged(library);
+            if (!exiting && transfer.Progress?.Library is { Software: false } library) LibraryDownloadChanged(library);
             if (!exiting && !removingDownloads.Contains(id)) SetStatus("下载完成。本地文件在发布者离线时仍可使用。");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1466,6 +1468,7 @@ public partial class MainWindow : Window
         active.Progress = job;
         try
         {
+            Software.Progress(job);
             RefreshDownloadBadge();
             var index = Downloads.ToList().FindIndex(row => row.Job.Id == job.Id);
             var row = DownloadDisplay(job, index >= 0 ? Downloads[index].PeerName : null);
@@ -1489,7 +1492,7 @@ public partial class MainWindow : Window
     {
         if (DownloadsGrid.SelectedItem is not DownloadRow row || row.Job.Status == "已完成") return;
         if (activeDownloads.TryGetValue(row.Job.Id, out var active)) active.Cancellation.Cancel();
-        else QueueDownload(row.Job.Id);
+        else if (!Software.Resume(row.Job.Id)) QueueDownload(row.Job.Id);
     }
 
     private async void RemoveDownload_Click(object sender, RoutedEventArgs e)
@@ -1522,7 +1525,7 @@ public partial class MainWindow : Window
             }
             var latest = store.GetDownload(job.Id) ?? job;
             await Task.Run(() => downloader.RemoveJob(job.Id, latest.Status != "已完成"));
-            if (latest.Library != null) LibraryDownloadChanged(latest.Library);
+            if (latest.Library is { Software: false }) LibraryDownloadChanged(latest.Library);
             SetStatus(latest.Status == "已完成" ? "下载记录已移除，本地文件已保留。" : "下载记录已移除，已保存文件和无法确认归属的内容已保留。");
         }
         finally
@@ -2432,6 +2435,7 @@ public partial class MainWindow : Window
                 }
             }
         }
+        await StopSoftwareCenterAsync();
         Sites.Stop();
         Tools.Stop();
         badgeTimeout.Stop();

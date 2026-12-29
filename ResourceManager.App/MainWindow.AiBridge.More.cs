@@ -148,7 +148,7 @@ public partial class MainWindow
                 var job = store.GetDownload(id);
                 if (job is null) return new(false, "download_not_found");
                 if (job.Status == "已完成") return new(false, "download_completed");
-                QueueDownload(id, animate: false);
+                if (!Software.Resume(id)) QueueDownload(id, animate: false);
                 return new(true, Data: DownloadInfo(id));
             }
 

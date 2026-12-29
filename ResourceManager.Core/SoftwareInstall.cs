@@ -108,7 +108,10 @@ public sealed class SoftwareInstall(NodeStore store)
         if (row.JobId != null && store.GetDownload(row.JobId) is { Library.Software: true } job &&
             job.Library.ItemId == row.ItemId && job.Library.ServerIdentity == row.ServerIdentity &&
             job.ResourceId == row.Storage && string.Equals(job.TargetPath, Package(row), StringComparison.OrdinalIgnoreCase))
+        {
+            LibraryDownloadStage.Discard(store, job);
             store.RemoveDownload(job.Id);
+        }
         if (row.UpdateId == null || row.PackageName == null) return;
         var root = WorkDirectory(row);
         if (!Directory.Exists(root)) return;

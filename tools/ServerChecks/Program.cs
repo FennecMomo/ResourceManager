@@ -32,10 +32,16 @@ internal static partial class Program
         var libraryOnly = args.Contains("--library-only");
         var rootDir = Path.Combine(Output, (libraryOnly ? "library-" : "data-") + Guid.NewGuid().ToString("N"));
         var gitCheck = args.FirstOrDefault()?.StartsWith("--git-projects-", StringComparison.Ordinal) == true;
-        if (gitCheck)
+        var softwareCheck = args.FirstOrDefault()?.StartsWith("--software-", StringComparison.Ordinal) == true;
+        if (softwareCheck && args is not (["--software-interop", _, _] or ["--software-checks"] or ["--software-ui"]))
+        {
+            Console.Error.WriteLine("Expected --software-checks, --software-ui or --software-interop <old directory> <signed ZIP>");
+            return 2;
+        }
+        if (gitCheck || softwareCheck)
         {
             Directory.CreateDirectory(Output);
-            rootDir = Directory.CreateTempSubdirectory("rm-git-check-").FullName;
+            rootDir = Directory.CreateTempSubdirectory(gitCheck ? "rm-git-check-" : "rm-software-check-").FullName;
         }
         NodeDefaults.UseDataDirectory(Path.Combine(rootDir, "client"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -115,8 +121,9 @@ internal static partial class Program
                     _ => throw new InvalidOperationException("unexpected registry write"),
                     (_, _) => Task.FromResult(true), _ => SettingsLeaveChoice.KeepEditing,
                     (message, error) => throw new Exception(message, error));
+                var updateClock = softwareCheck ? new SoftwareClock() : null;
                 window = new MainWindow(false, services, desktopIntegration: false,
-                    aiFinder: args.Contains("--delegation-mcp-only") ? new StubFinder() : null);
+                    aiFinder: args.Contains("--delegation-mcp-only") ? new StubFinder() : null, softwareClock: updateClock);
                 T Control<T>(string name) => (T)window.FindName(name);
                 Task CallAsync(string name, params object[] args) => (Task)typeof(MainWindow).GetMethod(name, Private)!.Invoke(window, args)!;
                 typeof(MainWindow).GetMethod("StartServers", Private)!.Invoke(window, null);
@@ -130,6 +137,18 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args is ["--software-checks"])
+                {
+                    await CheckSoftwareStates(rootDir, row, store);
+                    Console.WriteLine($"PASS {checks} software state checks");
+                    return;
+                }
+                if (args is ["--software-interop", var oldInstall, var signedZip])
+                {
+                    await CheckSoftwareInterop(rootDir, window, row, client, store, oldInstall, signedZip, updateClock!);
+                    Console.WriteLine($"PASS {checks} software interop checks");
+                    return;
+                }
                 if (args.Contains("--git-projects-mcp-only"))
                 {
                     await CheckGitMcp(window, row, store, other, session, rootDir);
@@ -685,7 +704,7 @@ internal static partial class Program
             }
         });
         app.Run();
-        if (gitCheck) RemoveGitFixture(rootDir);
+        if (gitCheck || softwareCheck) RemoveCheckFixture(rootDir);
         return result;
     }
     private static async Task Until(Func<bool> condition) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40)); while (!condition()) await Task.Delay(50, timeout.Token); }
