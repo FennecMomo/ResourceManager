@@ -19,7 +19,7 @@ public sealed partial class NodeStore
             using var reader = command.ExecuteReader();
             var identities = new HashSet<string>();
             while (reader.Read())
-                if (System.Text.Json.JsonSerializer.Deserialize<LibraryDownload>(reader.GetString(0)) is { } entry)
+                if (System.Text.Json.JsonSerializer.Deserialize<LibraryDownload>(reader.GetString(0)) is { Software: false } entry)
                     identities.Add(entry.ServerIdentity);
             return identities.ToArray();
         }
@@ -29,7 +29,7 @@ public sealed partial class NodeStore
     {
         // A project reference and its global original share one item. A deliberate fetch of an older
         // version must never downgrade our baseline. GetDownloads is newest first for ties.
-        var local = GetDownloads().Where(j => j.Status == "已完成" && j.Library?.ServerIdentity == serverIdentity)
+        var local = GetDownloads().Where(j => j.Status == "已完成" && j.Library is { Software: false } source && source.ServerIdentity == serverIdentity)
             .GroupBy(j => j.Library!.ItemId).Select(g => g.MaxBy(j => j.Library!.Version)!).ToArray();
         var ignored = new Dictionary<string, int>();
         lock (gate)

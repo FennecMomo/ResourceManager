@@ -31,14 +31,14 @@ public sealed partial class NodeStore
         }
     }
 
-    public DownloadJob CreateLibraryDownload(ServerBinding binding, LibraryItem item, LibraryVersion version, string destinationDirectory)
+    public DownloadJob CreateLibraryDownload(ServerBinding binding, LibraryItem item, LibraryVersion version, string destinationDirectory, bool software = false)
     {
         if (string.IsNullOrWhiteSpace(binding.ServerId) || string.IsNullOrWhiteSpace(item.Id) ||
             version.Number < 1 || !item.Versions.Contains(version))
             throw new ArgumentException("资源与所选版本不一致。");
         return CreateDownload(new(version.Author, "", 0, binding.Name, null, null),
             new(version.Storage, version.FileName, version.Kind, PublishMode.Copy, version.Bytes, version.Created, true),
-            destinationDirectory, library: new(binding.Id, binding.ServerId, binding.Name, item.Id, item.Name, version.Number, version.Note, item.Downloads != null));
+            destinationDirectory, library: new(binding.Id, binding.ServerId, binding.Name, item.Id, item.Name, version.Number, version.Note, item.Downloads != null, software));
     }
 
     internal DownloadJob CreateDownload(PeerInfo peer, RemoteResource resource, string destinationDirectory,
