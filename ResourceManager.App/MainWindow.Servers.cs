@@ -25,6 +25,7 @@ public partial class MainWindow
         foreach (var binding in store.GetServerBindings()) Servers.Add(new(binding, store.GetSettings().Profile.DeviceId));
         Sites.Initialize(Servers, workspaceClient, store.GetSettings().Profile.DeviceId);
         Projects.Initialize(store, workspaceClient, UpdateProjectControls, OpenProjectResources, updateCancellation.Token);
+        Projects.DirectoriesChanged += ProjectDirectoriesChanged;
     }
     private bool AutoConnectServers => savedSettings?.AutoConnectServer == true;
 

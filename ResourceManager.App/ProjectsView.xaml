@@ -67,7 +67,7 @@
         <Grid x:Name="Body" Grid.Row="1">
             <Grid x:Name="Overview">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-                <TextBlock x:Name="Count" Text="项目" Style="{DynamicResource CardHeading}" Margin="2,1,0,12"/>
+                <TextBlock x:Name="Count" Text="项目" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Style="{DynamicResource CardHeading}" Margin="2,1,0,12"/>
                 <ListBox Grid.Row="1" x:Name="Catalog" BorderThickness="0" Background="Transparent" Padding="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource FlatList}" AutomationProperties.Name="Git 项目">
                     <ListBox.ItemTemplate>
@@ -85,12 +85,16 @@
                                             <Border DockPanel.Dock="Right" Background="{DynamicResource SoftSurface}" Padding="9,3" CornerRadius="7" Margin="8,0,0,0">
                                                 <TextBlock Text="{Binding Role}" Foreground="#3D5B83"/>
                                             </Border>
-                                            <TextBlock Text="{Binding Project.Name}" Style="{DynamicResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Project.Name}"/>
+                                            <TextBlock Text="{Binding DisplayName}" Style="{DynamicResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Project.Name}"/>
                                         </DockPanel>
+                                        <TextBlock Text="{Binding Location}" Visibility="{Binding LocationVisible}" Foreground="#315A91" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}"/>
                                         <TextBlock Text="{Binding Info}" Foreground="#466182" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Info}"/>
                                         <TextBlock Text="{Binding Summary}" Foreground="#425675" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}"/>
                                     </StackPanel>
-                                    <Button Grid.Column="2" Content="打开项目" Style="{DynamicResource SoftAction}" Click="OpenClick" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <Button Content="打开项目" Style="{DynamicResource SoftAction}" Click="OpenClick"/>
+                                        <Button Content="整理" Visibility="{Binding OrganizeVisible}" Style="{DynamicResource SoftAction}" Click="OrganizeClick" Margin="0,6,0,0"/>
+                                    </StackPanel>
                                 </Grid>
                             </Border>
                         </DataTemplate>
@@ -107,6 +111,7 @@
                             <Button x:Name="Back" Click="BackClick" Content="‹  项目" Style="{DynamicResource SoftAction}" Padding="10,0"/>
                             <Button x:Name="Members" DockPanel.Dock="Right" Click="MembersClick" Content="成员" Style="{DynamicResource SoftAction}"/>
                             <Button x:Name="Copy" DockPanel.Dock="Right" Click="CopyClick" Content="复制编号" Style="{DynamicResource SoftAction}" Margin="6,0"/>
+                            <Button x:Name="Organize" DockPanel.Dock="Right" Click="OrganizeClick" Content="整理" Style="{DynamicResource SoftAction}"/>
                             <TextBlock x:Name="Title" Margin="10,0,2,0" VerticalAlignment="Center" Style="{DynamicResource CardHeading}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
                         </DockPanel>
                         <DockPanel x:Name="DescriptionLine" Margin="1,8,0,0">
@@ -186,6 +191,18 @@
                         <Button x:Name="Confirm" Click="ConfirmClick" DockPanel.Dock="Right" Content="保存" Style="{DynamicResource BlueAction}" Margin="8,0,0,0"/>
                         <Button x:Name="Discard" Click="DiscardClick" DockPanel.Dock="Right" Content="取消" Style="{DynamicResource SoftAction}"/>
                         <Button x:Name="Archive" Click="ArchiveClick" DockPanel.Dock="Left" Content="归档项目" Foreground="#A3353D" Style="{DynamicResource SoftAction}" HorizontalAlignment="Left"/>
+                        <Border x:Name="OrganizationPreview" Visibility="Collapsed" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock Text="本机显示" Foreground="#466182" Margin="0,0,15,0"/>
+                                    <TextBlock x:Name="PreviewName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,2,0,0">
+                                    <TextBlock Text="所在目录" Foreground="#466182" Margin="0,0,15,0"/>
+                                    <TextBlock x:Name="PreviewDirectory" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
                     </DockPanel>
                     <ScrollViewer x:Name="EditorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="1,0,5,0">
@@ -194,7 +211,7 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0.52*" MinWidth="138"/></Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="项目名称" Style="{StaticResource Label}"/>
-                                        <TextBox x:Name="ProjectName" MaxLength="80" AutomationProperties.Name="项目名称"/>
+                                        <TextBox x:Name="ProjectName" MaxLength="80" TextChanged="PreviewChanged" AutomationProperties.Name="项目名称"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1">
                                         <TextBlock Text="默认分支" Style="{StaticResource Label}"/>
@@ -217,6 +234,49 @@
                                     <Button x:Name="Browse" Content="选择目录" Style="{DynamicResource SoftAction}" DockPanel.Dock="Right" Margin="8,0,0,0" Click="BrowseClick"/>
                                     <TextBox x:Name="LocalPath" AutomationProperties.Name="本机完整目录" LostKeyboardFocus="PathFocusLost"/>
                                 </DockPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="OrganizationFields" Visibility="Collapsed">
+                                <TextBlock x:Name="OriginalName" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Foreground="#4E6482" Margin="0,6,0,0"/>
+                                <StackPanel x:Name="PersonalEdit" Margin="0,14,0,0">
+                                    <TextBlock Text="个人设置（仅本机）" FontSize="15" FontWeight="SemiBold" Foreground="#25456F"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="备注名" Style="{StaticResource Label}"/>
+                                            <TextBox x:Name="PersonalAlias" MaxLength="80" TextChanged="PreviewChanged" AutomationProperties.Name="个人备注名"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="项目目录" Style="{StaticResource Label}"/>
+                                            <ComboBox x:Name="PersonalDirectory" DisplayMemberPath="Caption" ToolTip="{Binding SelectedItem.Caption,RelativeSource={RelativeSource Self}}" SelectionChanged="DirectoryChoiceChanged" AutomationProperties.Name="个人项目目录"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="PersonalPathField" Visibility="Collapsed">
+                                        <TextBlock Text="新目录路径（用 / 分层，例如 机器人/装配）" Style="{StaticResource Label}"/>
+                                        <TextBox x:Name="PersonalPath" MaxLength="320" TextChanged="PreviewChanged" AutomationProperties.Name="个人新目录路径"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Border Height="1" Margin="0,17,0,0" Background="{DynamicResource Line}"/>
+                                <StackPanel x:Name="TeamEdit" Margin="0,14,0,0">
+                                    <TextBlock Text="团队设置（项目成员可见）" FontSize="15" FontWeight="SemiBold" Foreground="#25456F"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="备注名" Style="{StaticResource Label}"/>
+                                            <TextBox x:Name="TeamAlias" MaxLength="80" TextChanged="PreviewChanged" AutomationProperties.Name="团队备注名"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="项目目录" Style="{StaticResource Label}"/>
+                                            <ComboBox x:Name="TeamDirectory" DisplayMemberPath="Caption" ToolTip="{Binding SelectedItem.Caption,RelativeSource={RelativeSource Self}}" SelectionChanged="DirectoryChoiceChanged" AutomationProperties.Name="团队项目目录"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="TeamPathField" Visibility="Collapsed">
+                                        <TextBlock Text="新目录路径（用 / 分层，例如 机器人/装配）" Style="{StaticResource Label}"/>
+                                        <TextBox x:Name="TeamPath" MaxLength="320" TextChanged="PreviewChanged" AutomationProperties.Name="团队新目录路径"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock x:Name="TeamReadOnly" TextWrapping="Wrap" Foreground="#526983" Margin="0,12,0,0"/>
+                                <TextBlock x:Name="TeamSummary" TextWrapping="Wrap" Foreground="#345272" Margin="0,8,0,0"/>
+                                <TextBlock Text="个人备注留空时显示团队备注，两者都留空时显示原仓库名。" TextWrapping="Wrap" Foreground="#526983" Margin="0,8,0,0"/>
                             </StackPanel>
                             <StackPanel x:Name="RequestFields">
                                 <TextBlock Text="项目编号" Style="{StaticResource Label}"/>
