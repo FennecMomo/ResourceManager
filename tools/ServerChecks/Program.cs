@@ -136,6 +136,12 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated Git project MCP checks");
                     return;
                 }
+                if (args.Contains("--git-projects-organization"))
+                {
+                    await CheckProjectOrganization(window, row, client, other, session, store);
+                    Console.WriteLine($"PASS {checks} project organization checks");
+                    return;
+                }
                 if (args.Contains("--git-projects-scroll"))
                 {
                     await CheckLibraryScrolling(window, row);

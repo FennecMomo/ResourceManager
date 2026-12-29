@@ -18,7 +18,7 @@ public partial class MainWindow
     private bool gitProjects;
     private bool myLibrary;
     private bool InSkillsHub => !myLibrary && libraryScope == null && LibraryFilter.SelectedItem is LibrarySkill.Category;
-    private string? NavigationKey => gitProjects ? GitProjectsKey : myLibrary ? MineKey : InSkillsHub ? SkillsHubKey : libraryScope;
+    private string? NavigationKey => gitProjects ? ProjectKey(gitScope) : myLibrary ? MineKey : InSkillsHub ? SkillsHubKey : libraryScope;
     private static string[] AvailableLibraryCategories(ServerTabRow row) =>
         row.SupportsLibrarySkills ? LibraryItem.Categories : LibraryItem.Categories.Where(c => c != LibrarySkill.Category).ToArray();
 
@@ -63,6 +63,34 @@ public partial class MainWindow
         LibraryTagFilter.SelectedIndex = 0;
     }
 
+    private Wpf.TreeViewItem NavigationNode(string? id, string name, string glyph)
+    {
+        var header = new Wpf.StackPanel { Orientation = Wpf.Orientation.Horizontal };
+        var title = new Wpf.TextBlock { Text = name };
+        if (id?.StartsWith(ProjectPrefix, StringComparison.Ordinal) == true)
+        {
+            var icon = new System.Windows.Shapes.Path
+            {
+                Data = System.Windows.Media.Geometry.Parse("M1,2 L6,2 L8,4 L15,4 15,13 1,13 Z"),
+                StrokeThickness = 1.25, StrokeLineJoin = System.Windows.Media.PenLineJoin.Round,
+                Margin = new Thickness(0, 0, 7, 1), VerticalAlignment = VerticalAlignment.Center
+            };
+            icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,
+                new System.Windows.Data.Binding(nameof(title.Foreground)) { Source = title });
+            header.Children.Add(icon);
+        }
+        else header.Children.Add(new Wpf.TextBlock
+        {
+            Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0)
+        });
+        header.Children.Add(title);
+        var node = new Wpf.TreeViewItem { Header = header, Tag = id,
+            ToolTip = id != null && id.StartsWith(ProjectPrefix, StringComparison.Ordinal) ? ProjectCaption(id[ProjectPrefix.Length..]) :
+                id == GitProjectsKey ? "管理 Git 项目与本机工程" : id == SkillsHubKey ? "查看所有独立 Skill" : id == null ? name : libraryIndex.PathOf(id) };
+        return node;
+    }
+
     private void RefreshLibraryNavigation(ServerTabRow row, bool clearFilters, bool keepSkillsHub = false)
     {
         changingLibraryFilters = true;
@@ -92,6 +120,10 @@ public partial class MainWindow
             var offset = preserve && scroll != null ? new System.Windows.Point(scroll.HorizontalOffset, scroll.VerticalOffset) : default;
             if (scroll != null) smoothScrollTargets.Remove(scroll);
             libraryTreeServer = row;
+            if (!sameServer) projectDirectories = [];
+            var collapsedProjects = projectNodes.Where(e => sameServer && e.Value.HasItems && !e.Value.IsExpanded)
+                .Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            projectNodes.Clear();
             var collapsed = libraryNodes.Where(n => sameServer && n.Value.HasItems && !n.Value.IsExpanded).Select(n => n.Key).ToHashSet();
             libraryNodes.Clear();
             LibraryTree.Items.Clear();
@@ -100,18 +132,16 @@ public partial class MainWindow
             Wpf.TreeViewItem? selected = null;
             void Add(Wpf.ItemCollection items, string? id, string name, string glyph)
             {
-                var header = new Wpf.StackPanel { Orientation = Wpf.Orientation.Horizontal };
-                header.Children.Add(new Wpf.TextBlock
-                {
-                    Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0)
-                });
-                header.Children.Add(new Wpf.TextBlock { Text = name });
-                var node = new Wpf.TreeViewItem { Header = header, Tag = id,
-                    ToolTip = id == GitProjectsKey ? "管理 Git 项目与本机工程" : id == SkillsHubKey ? "查看所有独立 Skill" : id == null ? name : libraryIndex.PathOf(id) };
+                var node = NavigationNode(id, name, glyph);
                 items.Add(node);
                 if (NavigationKey == id) selected = node;
-                if (string.IsNullOrEmpty(id) || id is SkillsHubKey or MineKey or GitProjectsKey) return;
+                if (id == GitProjectsKey)
+                {
+                    BuildProjectGroups(node, collapsedProjects);
+                    if (gitProjects) selected = projectNodes.GetValueOrDefault(ProjectKey(gitScope), node);
+                    return;
+                }
+                if (string.IsNullOrEmpty(id) || id is SkillsHubKey or MineKey) return;
                 libraryNodes[id] = node;
                 node.IsExpanded = !collapsed.Contains(id) || libraryScope != null && libraryIndex.Includes(id, libraryScope);
                 foreach (var child in children[id]) Add(node.Items, child.Id, child.Name, "\uE8B7");
@@ -143,11 +173,17 @@ public partial class MainWindow
     private void LibraryFolderSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         if (changingLibraryFilters || e.NewValue is not Wpf.TreeViewItem node || NavigationKey == node.Tag as string) return;
-        if (node.Tag is GitProjectsKey)
+        if (node.Tag is string key && IsProjectKey(key))
         {
             choosingReference = myLibrary = false;
             libraryScope = null;
-            SetProjectMode(true);
+            gitScope = key == GitProjectsKey ? null : key[ProjectPrefix.Length..];
+            if (!gitProjects) SetProjectMode(true);
+            else
+            {
+                LibraryQuery.Clear();
+                Projects.SelectDirectory(gitScope);
+            }
             return;
         }
         if (gitProjects) SetProjectMode(false);

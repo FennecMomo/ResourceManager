@@ -107,7 +107,7 @@ internal static partial class Program
         void CheckButtons(params Button[] buttons) { foreach (var button in buttons) CheckActionStates(button); }
         void Open()
         {
-            var open = ProjectControls<Button>(v.Catalog).Single();
+            var open = ProjectControls<Button>(v.Catalog).Single(b => b.Content as string == "打开项目");
             CheckActionStates(open);
             Click(open);
         }

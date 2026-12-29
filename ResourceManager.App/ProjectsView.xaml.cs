@@ -10,7 +10,13 @@ namespace ResourceManager.App;
 
 public partial class ProjectsView : System.Windows.Controls.UserControl
 {
-    internal sealed record Card(GitProject Project, string Role, string Info, string Summary);
+    internal sealed record Card(GitProject Project, string Role, string Info, string Summary)
+    {
+        public string DisplayName { get; init; } = Project.Name;
+        public string Location { get; init; } = "";
+        public Visibility LocationVisible => Show(Location.Length > 0);
+        public Visibility OrganizeVisible => Show(!Project.Archived);
+    }
     internal sealed record FileChoice(ProjectFile File)
     {
         public bool Selected { get; set; }
@@ -68,15 +74,16 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         lifetime = token;
     }
 
-    internal void Open(ServerRow row, LibraryFolder[] catalogFolders)
+    internal void Open(ServerRow row, LibraryFolder[] catalogFolders, string? initialDirectory = null)
     {
         if (Locked) return;
-        if (server != row) Close();
+        if (server != row) { Close(); directoryScope = initialDirectory; }
         server = row;
         folders = catalogFolders.Where(f => string.IsNullOrEmpty(f.ParentId)).ToArray();
         if (!Available)
         {
             projects = [];
+            IndexDirectories();
             Display(null);
             Report(row.Status != "在线" ? "请连接服务器后刷新项目。" :
                 "服务器未启用 Git 项目。请升级到自带 Git 的 Windows 服务端 0.13.1 或更高版本，或检查服务器日志。", true);
@@ -89,6 +96,9 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     {
         work?.Cancel();
         server = null;
+        directoryScope = null;
+        personal.Clear();
+        organizing = null;
         projects = [];
         folders = [];
         query = "";
@@ -172,10 +182,13 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         if (server == null) return;
         if (selected != null && query.Length > 0 && !Locked) Display(null);
         var local = store.ProjectCheckouts(server.Binding.ServerId).ToLookup(x => x.Project);
-        var rows = projects.Where(p => new[] { p.Id, p.Name, p.DefaultBranch, p.Description, FolderName(p), MemberName(p.Owner) }
-            .Concat(p.Members.Select(m => MemberName(m.DeviceId))).Any(v => v.Contains(query, StringComparison.OrdinalIgnoreCase)))
-            .Select(p =>
+        var rows = projects.Select(Present).Where(item => item.InDirectory(directoryScope) &&
+            (item.Matches(query) || FolderName(item.Project).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             MemberName(item.Project.Owner).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             item.Project.Members.Any(m => MemberName(m.DeviceId).Contains(query, StringComparison.OrdinalIgnoreCase))))
+            .Select(item =>
             {
+                var p = item.Project;
                 var bound = local[p.Id].Count();
                 var link = bound == 0 ? "未关联本机" : $"{bound} 个本地目录";
                 var folder = FolderName(p);
@@ -184,10 +197,14 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
                     + (pending == 0 ? "" : $"   ·   {pending} 个申请");
                 var detail = p.Tip is { } tip ? $"{When(tip.Time)}   {tip.Author}   {tip.Message}" :
                     p.Description.Length != 0 ? p.Description : "暂无提交";
-                return new Card(p, p.Archived ? "已归档" : Role(p.Role(device)), info, detail);
+                var path = item.Directory == "" ? "" : Caption(item.Directory);
+                if (item.DisplayName != p.Name)
+                    path = "仓库名  " + p.Name + (path == "" ? "" : "   ·   " + path);
+                return new Card(p, p.Archived ? "已归档" : Role(p.Role(device)), info, detail)
+                    { DisplayName = item.DisplayName, Location = path };
             }).ToArray();
         Catalog.ItemsSource = rows;
-        Count.Text = $"项目  ·  {rows.Length}";
+        Count.Text = $"{Caption(directoryScope)}  ·  {rows.Length}";
         Empty.Visibility = Show(rows.Length == 0 && Available);
         Empty.Text = query.Length == 0 ? "暂无项目，可以新建项目或申请加入。" : "没有匹配的项目";
     }
@@ -196,6 +213,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     {
         projects = await client.ProjectsAsync(server!.Binding, Session, ct);
         ct.ThrowIfCancellationRequested();
+        IndexDirectories();
         var target = projects.FirstOrDefault(p => p.Id == id);
         if (target == null || target.Archived)
         {
@@ -232,7 +250,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         if (item.Project.Archived)
         {
             selected = item.Project;
-            Edit("restore", "恢复项目", "恢复", $"恢复“{item.Project.Name}”并重新开放原成员的访问权限？");
+            Edit("restore", "恢复项目", "恢复", $"恢复“{item.DisplayName}”并重新开放原成员的访问权限？");
         }
         else Run("正在打开项目…", ct => Details(item.Project, null, ct));
     }
@@ -240,12 +258,10 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     private async Task Details(GitProject p, string? path, CancellationToken ct)
     {
         Display(p);
-        Title.Text = p.Name;
-        Description.Text = p.Description;
+        UpdateTitle(p);
         var folder = FolderName(p);
         Related.Content = "资源 · " + folder;
         Related.Visibility = Show(folder != "");
-        DescriptionLine.Visibility = Show(folder != "" || p.Description.Length != 0);
         Members.Content = p.Members.Any(m => m.Role == "pending") ? "成员 · 待审批" : "成员";
         var paths = store.ProjectCheckouts(server!.Binding.ServerId, p.Id).Select(b => new LocalFolder(b)).ToArray();
         refreshing = true;
@@ -329,7 +345,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     {
         var count = choices.Count(x => x.Selected);
         bool editing = count > 0 || CommitText.Text.Length > 0;
-        Back.IsEnabled = Related.IsEnabled = Members.IsEnabled = Clone.IsEnabled = Attach.IsEnabled = Unlink.IsEnabled =
+        Back.IsEnabled = Related.IsEnabled = Organize.IsEnabled = Members.IsEnabled = Clone.IsEnabled = Attach.IsEnabled = Unlink.IsEnabled =
             Paths.IsEnabled = Page.IsEnabled = !editing;
         Fetch.IsEnabled = !editing && status != null;
         Pull.IsEnabled = !editing && status is { Clean: true, Diverged: false, Branch.Length: > 0 };
@@ -429,6 +445,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         Discard.Content = "取消";
         Explanation.Text = explanation;
         NewFields.Visibility = Show(operation == "create");
+        OrganizationPreview.Visibility = OrganizationFields.Visibility = Show(operation is "create" or "organize");
         ModeFields.Visibility = Show(operation is "create" or "attach");
         PathFields.Visibility = Show(operation == "clone");
         RequestFields.Visibility = Show(operation == "request");
@@ -443,6 +460,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         if (!Available || Locked) return;
         Edit("create", "新建 Git 项目", "创建");
         ProjectName.Clear();
+        SetupOrganization(null);
         DefaultBranch.Text = "main";
         Notes.Clear();
         LocalPath.Clear();
@@ -521,7 +539,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     {
         if (selected is not { } p) return;
         var admin = p.CanManage(device);
-        Edit("members", p.Name + " · 成员", "保存权限", admin ? "只读成员可克隆和拉取，开发成员可推送。管理员还可分配读写权限。" : "");
+        Edit("members", Present(p).DisplayName + " · 成员", "保存权限", admin ? "只读成员可克隆和拉取，开发成员可推送。管理员还可分配读写权限。" : "");
         var all = server!.Members.Select(m => m.DeviceId).Concat(p.Members.Select(m => m.DeviceId)).Append(p.Owner).Distinct()
             .Select(id => new Choice(id, $"{MemberName(id)}  ·  {id[..Math.Min(id.Length, 8)]}", Role(p.Role(id))))
             .OrderBy(m => m.Id != p.Owner).ThenBy(m => p.Role(m.Id) != "pending").ThenBy(m => m.Name).ToArray();
@@ -582,6 +600,9 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         string success = "项目已更新。";
         switch (operation)
         {
+            case "organize":
+                await SaveOrganization(ct);
+                return;
             case "request":
                 await client.RequestProjectAsync(binding, session, ProjectId.Text.Trim(), ct);
                 success = "申请已提交，请等待项目管理员处理。";
@@ -609,9 +630,14 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
                 if (operation == "create")
                 {
                     var folder = (Folder.SelectedItem as Choice)?.Id;
+                    var (mine, alias, directory) = ReadOrganization();
+                    if ((alias != "" || directory != "") && !server.SupportsProjectOrganization)
+                        throw new InvalidOperationException("服务端尚不支持团队整理，请刷新后重试。");
                     var created = await client.CreateProjectAsync(binding, session,
-                        new(ProjectName.Text, Notes.Text, branch, string.IsNullOrEmpty(folder) ? null : folder), ct);
+                        new(ProjectName.Text, Notes.Text, branch, string.IsNullOrEmpty(folder) ? null : folder, alias, directory), ct);
                     id = created.Id;
+                    if (mine != new PersonalProjectInfo()) store.SavePersonalProject(binding.ServerId, id, mine);
+                    if (directoryScope != null) directoryScope = new ProjectPresentation(created, mine).Directory;
                     success = "已创建项目。";
                 }
                 if (connect)
