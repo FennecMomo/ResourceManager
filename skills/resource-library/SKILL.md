@@ -23,7 +23,7 @@ description: 通过资源管理器的 MCP 查找、复用、上传、编辑、�
 
 Windows 1.18.0 的“资源库 → 项目”管理真实 Git 仓库。独立资源素材仍用 library_search 和 library_fetch。Git 仓库、项目资源目录和引用各有自己的 ID 和权限。不要把工程打成资源包来替代 Git 同步。下文工具名省略 resource_manager_ 前缀。
 
-1. 先查 get_capabilities(query="Git 项目") 和 list_servers，选 supportsGitProjects=true 的在线绑定。Windows 客户端 1.18.1 和 Windows 服务端 0.13.1 已内置 Git 与 Git LFS。project_list(serverId, query) 返回可访问的项目、默认分支、成员、revision、canPush、checkouts、本机 hasGit 和 hasLfs。检查 gitRuntime.source、gitVersion 和 lfsVersion，bundled 表示使用内置程序。使用项目 id 作为 projectId。按 offset 和 limit 遍历到 total。先核对仓库、目录、分支和权限，避免同名误操作。
+1. 先查 get_capabilities(query="Git 项目") 和 list_servers，选 supportsGitProjects=true 的在线绑定。Windows 客户端 1.18.1 和 Windows 服务端 0.13.1 已内置 Git 与 Git LFS。project_list(serverId, query) 返回可访问的项目、默认分支、成员、revision、canPush、checkouts、本机 hasGit 和 hasLfs。检查 gitRuntime.source、gitVersion 和 lfsVersion。Windows 1.19.1 起，starting 表示正在准备内置工具，本地 Git 操作会等待，bundled 表示使用内置程序。使用项目 id 作为 projectId。按 offset 和 limit 遍历到 total。先核对仓库、目录、分支和权限，避免同名误操作。
 2. Windows 1.18.2 起，project_list 支持备注名、原名和目录搜索。directory 省略查全部，传空串查未分类，给出完整路径查该目录和下级。name 始终是原仓库名，displayName 按 personalAlias、teamAlias、name 依次取值。personalDirectory 为空值时沿用 teamDirectory，空串表示单独放进未分类。
 3. 用 project_organize 更新备注名 alias 或目录 directory，遗漏字段保持原值。scope="personal" 仅本机保存。个人目录恢复跟随团队用 inheritDirectory=true，清空备注传 alias=""。用户明确要求全体可见时才能用 scope="team"，需 supportsProjectOrganization=true、canOrganizeTeam=true 和最新 organizationRevision。目录用 / 分层，团队整理需要服务端 0.13.3，不能把个人备注或分类自动发到团队。
 4. 创建用 project_create。已有工程先查实际分支，用它设置 defaultBranch。folderId 可指向顶层资源目录，不自动授权。project_attach 关联现有仓库并保留原远程。仅在用户要求创建本地仓库时用 initialize=true。project_clone 指定空目录或新路径，project_unlink 仅解除关联。所有本机 path 均为绝对路径，Windows 安装版不需要手动安装 Git 或 LFS。工具不可用时先核对版本和日志，重启客户端可离线恢复内置文件。

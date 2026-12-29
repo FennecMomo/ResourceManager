@@ -32,12 +32,6 @@ public partial class App : System.Windows.Application
 
     private async void App_Startup(object sender, StartupEventArgs e)
     {
-        if (e.Args.Length == 1 && e.Args[0] == "--mcp")
-        {
-            try { await ResourceManagerMcpHost.RunAsync(); Shutdown(); }
-            catch (Exception ex) { AppLog.Write("MCP 进程运行失败", ex); Shutdown(8); }
-            return;
-        }
         var background = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
         try
         {

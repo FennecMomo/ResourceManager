@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.19.0）
+# ResourceManager 本机 MCP 接入（Windows 1.19.1）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 
@@ -35,6 +35,10 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 - 文件内容与已发布模板一致时才更新，兼容 UTF-8 BOM、CRLF 和末尾换行。没有安装时不创建文件。自定义、只读、被占用或通过链接访问的副本会保留。不会修改宿主配置、其他 Skill 或 `agents/openai.yaml`，也不安装 SkillsHub 的内容。
 - 使用 `resource_manager_get_skill(name="resource-manager")` 或 `name="resource-library"` 可以直接读取当前桌面版本的内置说明，即使宿主没有安装模板。返回 `version`、`content`、规范化正文的 `sha256` 和 `lastSync`。后者记录本次启动时找到的文件，状态包括 `updated`、`current`、`custom`、`linked` 和 `skipped`。只读查询不会改写本机文件。自定义副本需要保留时，可直接参考内置说明。
 - 维护模板时保留 [历史模板摘要](../ResourceManager.App/Assets/Ai/SkillReleases.json) 并加入新正文的摘要。用 `dotnet run --project tools/ServerChecks -- --skill-sync-only` 核对新旧副本保护和重复启动。用 `tools/mcp-smoke.py` 检查打包程序，通过客户端工具清单和实际运行状态确认接入。
+
+## Windows 1.19.1 启动和连接
+
+`--mcp` 直接启动标准输入输出服务，省去 WPF 初始化。启动命令、工具名、参数和命名管道保持不变。桌面客户端启动时即可接收请求，`gitRuntime.source` 暂时为 `starting` 表示后台校验内置 Git。本地项目操作会等待工具就绪，取消单个操作不会取消其他请求的初始化。
 
 ## Windows 1.18.2 Git 项目
 
