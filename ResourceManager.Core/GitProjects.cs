@@ -4,13 +4,15 @@ namespace ResourceManager.Core;
 
 public sealed record ProjectPerson(string DeviceId, string Role);
 public sealed record ProjectCommit(string Id, string Author, DateTimeOffset Time, string Message);
-public sealed record ProjectDraft(string Name, string Description = "", string DefaultBranch = "main", string? FolderId = null);
+public sealed record ProjectDraft(string Name, string Description = "", string DefaultBranch = "main", string? FolderId = null,
+    string TeamAlias = "", string TeamDirectory = "");
 public sealed record ProjectMemberChange(string DeviceId, string Role, int Revision);
 public sealed record ProjectArchive(bool Archived, int Revision);
 public sealed record ProjectGrant(string Password);
 
 public sealed record GitProject(string Id, string Name, string Description, string DefaultBranch, string? FolderId,
-    string Owner, ProjectPerson[] Members, int Revision, bool Archived, DateTimeOffset Updated, ProjectCommit? Tip = null)
+    string Owner, ProjectPerson[] Members, int Revision, bool Archived, DateTimeOffset Updated, ProjectCommit? Tip = null,
+    string TeamAlias = "", string TeamDirectory = "", int OrganizationRevision = 0)
 {
     public const string Feature = "git-projects-v1";
     public const string Route = "/api/v1/workspace/projects";
