@@ -1,8 +1,8 @@
-# 服务器连接与部署（客户端 1.18.1 / 服务端 0.13.1）
+# 服务器连接与部署（客户端 1.18.1 / 服务端 0.13.2）
 
 ## Git 项目
 
-Windows 客户端 1.18.1 的入口为“资源库 → 项目”。Windows 服务端 0.13.1 与客户端均自带 MinGit 和 Git LFS。首次运行由程序将它们释放到各自的 `runtime` 目录，校验并执行版本自检，不修改系统 PATH。客户端运行目录位于所选资料目录，服务端使用安装根目录。业务端口的 `GET /api/v1/workspace/capabilities` 应包含 `git-projects-v1`。管理端口的 `GET /admin/api/updates/storage` 返回 `gitRuntime`，应显示 `source=bundled` 及两个版本号。启动检查失败时保留其他业务，检查目录权限、可用空间和日志后重启可离线恢复。Linux 和普通源码构建需要安装 Git，可设置 `RM_GIT_DIR`。
+Windows 客户端 1.18.1 的入口为“资源库 → 项目”。Windows 服务端 0.13.1 与客户端均自带 MinGit 和 Git LFS。首次运行由程序将它们释放到各自的 `runtime` 目录，校验并执行版本自检，不修改系统 PATH。客户端运行目录位于所选资料目录，服务端使用安装根目录。业务端口的 `GET /api/v1/workspace/capabilities` 应包含 `git-projects-v1`。管理端口的 `GET /admin/api/updates/storage` 返回 `gitRuntime`，启动期间可能短暂显示 `source=starting`。核对 `source=bundled`、`stage=ready` 和两个版本号。0.13.2 起每一步会独立重试，`lastError` 保留最近一次错误供定位。启动检查失败时保留其他业务，检查目录权限、可用空间和日志后重启可离线恢复。Linux 和普通源码构建需要安装 Git，可设置 `RM_GIT_DIR`。
 
 Git Smart HTTP 与 LFS 使用工作区的同一业务端口，默认 37644。无需额外端口。外部网络使用 HTTPS，反向代理应保留 Host、Authorization、GET、POST、PUT 和大请求流。在代理终止 TLS 时，用代理本身的协议覆盖 `X-Forwarded-Proto` 并传入 `https`，让 LFS 生成对应的 HTTPS 上传和下载地址。Git 项目的写入使用工作区审批后的仓库成员权限。单个 LFS 对象最大为 64 GiB，若服务器配置的文件上限更低则取更低值。单次 Git 推送请求上限为 64 GiB。
 
@@ -180,7 +180,7 @@ Windows 0.10.1 全新安装写入 `"upload-dir": "./uploads"`。服务端从安�
 
 ### 服务端更新
 
-**从 0.12.2 或 0.13.0 升级至 0.13.1** 可在“服务端更新”选择本地原始签名包 `ResourceManager.Server-0.13.1-win-x64.zip`，校验通过且没有进行中的传输时点“更新并重启”。启动后核对原服务器身份、上传目录、资源列表及提醒任务。工具箱的本机提醒和备忘录独立于服务器，更新客户端即可使用。
+**从 0.12.2、0.13.0 或 0.13.1 升级至 0.13.2** 可在“服务端更新”选择本地原始签名包 `ResourceManager.Server-0.13.2-win-x64.zip`，校验通过且没有进行中的传输时点“更新并重启”。启动后核对原服务器身份、上传目录、资源列表及提醒任务。工具箱的本机提醒和备忘录独立于服务器，更新客户端即可使用。
 
 **从 0.7.0 或 0.7.1 安装版升级** 时，在[服务端更新](http://127.0.0.1:37646/admin/updates.html)中点“选择本地 ZIP 包”，选择 0.10.0 原始 ZIP，无需解压、重装或先升级到中间版本。0.7.0 需在服务器本机操作，0.7.1 默认也能从内网管理页选包。浏览器读取所在电脑上的 ZIP，自动检查的更新目录位于服务器上。已有 0.7.2 的 Windows 安装版可直接按下方步骤从局域网更新。
 

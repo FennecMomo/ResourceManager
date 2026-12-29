@@ -66,6 +66,15 @@ internal static partial class Program
 
         async Task<WorkspaceSession> Reconnect(WebsiteReleaseHost host, string stage)
         {
+            if (GitTools.Runtime.Source == "bundled")
+            {
+                while (true)
+                {
+                    var state = await http.GetFromJsonAsync<JsonElement>(host.AdminAddress + "/admin/api/updates/storage", ct);
+                    if (state.GetProperty("gitRuntime").GetProperty("source").GetString() != "starting") break;
+                    await Task.Delay(250, ct);
+                }
+            }
             var info = await peer.InspectBoundAsync(binding, ct);
             Require(host.Address == binding.Address && info.ServerId == binding.ServerId && info.PublicKey == binding.PublicKey &&
                 info.Features!.Contains(GitProject.Feature), stage + " preserved server identity, key, address and Git support");

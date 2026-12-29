@@ -12,7 +12,7 @@ Uses fresh data below `dist/server-checks`, two ephemeral loopback servers, and 
 dotnet run --project tools/ServerChecks -c Release -p:BundleWindowsGit=true -- --git-projects-bundled-only
 dotnet run --project tools/ServerChecks -c Release -p:BundleWindowsGit=true -- --git-projects-only
 dotnet run --project tools/ServerChecks -c Release -p:BundleWindowsGit=true -- --git-projects-mcp-only
-dotnet run --project tools/ServerChecks -c Release -p:BundleWindowsGit=true -- --git-projects-package-only dist/ResourceManager.Server-0.13.1-win-x64.zip dist/client-staging/ResourceManager.exe
+dotnet run --project tools/ServerChecks -c Release -p:BundleWindowsGit=true -- --git-projects-package-only dist/ResourceManager.Server-0.13.2-win-x64.zip dist/client-staging/ResourceManager.exe
 ```
 
 最后一项在临时目录验签并运行服务端，用指定客户端的 `--mcp` 向隔离测试进程发出请求，检查真实 Git 和 LFS、重启、第二设备克隆与原有数据。可在最后另传先前签名包路径以验证旧库升级，先启动旧版写入测试资源、引用、网站和提醒，正常停服后替换临时目录的程序并核对身份和内容。实际用户资料、正在使用的客户端和办公室服务不参与。

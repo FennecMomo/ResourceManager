@@ -5,7 +5,8 @@ using System.Text;
 
 namespace ResourceManager.Core;
 
-public sealed record GitRuntimeInfo(string Source, string? GitVersion = null, string? LfsVersion = null);
+public sealed record GitRuntimeInfo(string Source, string? GitVersion = null, string? LfsVersion = null,
+    string? Stage = null, int Attempt = 0, string? LastError = null);
 
 internal sealed record GitPrograms(string? Git, string? Lfs, string? Root = null);
 
@@ -59,7 +60,7 @@ internal static class BundledGit
         }
     }
 
-    // Compare the cache against the embedded program resources, not a writable local marker.
+    // Verify the cache directly against embedded resources.
     private static bool Matches(string root, Dictionary<string, Entry> files)
     {
         if (!Directory.Exists(root)) return false;

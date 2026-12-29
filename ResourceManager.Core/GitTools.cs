@@ -24,40 +24,67 @@ public sealed record GitResult(int ExitCode, string Output, string Error)
 public static class GitTools
 {
     private static readonly Lazy<GitPrograms> SystemTools = new(() => new(Locate("git"), Locate("git-lfs")));
-    private static GitPrograms? bundled;
+    private static volatile GitPrograms? bundled;
+    private static volatile GitRuntimeInfo runtime = new("system");
     private static GitPrograms Tools => bundled ?? SystemTools.Value;
     public static bool Available => Tools.Git != null;
     public static bool HasLfs => Tools.Lfs != null;
-    public static GitRuntimeInfo Runtime { get; private set; } = new("system");
+    public static GitRuntimeInfo Runtime => runtime;
 
-    // Called once before accepting work. Published Windows builds never mix in an unrelated
-    // system Git, including after an extraction or self-test failure.
+    // No system fallback in a packaged build. Each check gets its own deadline and one
+    // fresh attempt. The service can already serve Git when the optional CLI LFS check runs.
     public static async Task InitializeAsync(Assembly host, string directory, Action<Exception> report)
     {
         if (!OperatingSystem.IsWindows() || !host.GetManifestResourceNames().Contains("ResourceManager.Git.MinGit.zip")) return;
-        try
+        bundled = new(null, null);
+        string? git = null, error = null;
+        int attempts = 1;
+
+        async Task<T?> Check<T>(string stage, Func<Task<T>> run) where T : class
         {
-            var installed = await Task.Run(() => BundledGit.Prepare(host, directory)).ConfigureAwait(false);
-            bundled = installed;
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-            async Task<string> Version(params string[] args)
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                var start = Command(installed.Root!, args, server: true);
-                var result = (await RunAsync(start, deadline.Token).ConfigureAwait(false)).Require();
-                return result.Split('\n')[0].Trim();
+                attempts = Math.Max(attempt, attempts);
+                runtime = new("starting", git, Stage: stage, Attempt: attempt, LastError: error);
+                try { return await run().ConfigureAwait(false); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    var reason = ex is OperationCanceledException ? "timeout" :
+                        ex is System.ComponentModel.Win32Exception win ? "Win32 " + win.NativeErrorCode :
+                        ex.GetType().Name;
+                    var message = ex.Message.Replace(directory, "<runtime-root>", StringComparison.OrdinalIgnoreCase);
+                    error = $"{stage} / {reason} / {message[..Math.Min(350, message.Length)]}";
+                    if (attempt == 1)
+                    {
+                        runtime = runtime with { LastError = error };
+                        await Task.Delay(1200).ConfigureAwait(false);
+                        continue;
+                    }
+                    runtime = new(git == null ? "unavailable" : "bundled", git, Stage: stage, Attempt: attempt, LastError: error);
+                    report(ex);
+                }
             }
-            var git = await Version("--version");
-            var lfs = await Version("lfs", "version");
-            if (!git.StartsWith("git version ") || !lfs.StartsWith("git-lfs/"))
-                throw new InvalidDataException("内置 Git 自检失败。");
-            Runtime = new("bundled", git, lfs);
+            return null;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+
+        var installed = await Check("extract", () => Task.Run(() => BundledGit.Prepare(host, directory))).ConfigureAwait(false);
+        if (installed == null) return;
+        async Task<string> Version(string prefix, params string[] args)
         {
-            bundled = new(null, null);
-            Runtime = new("unavailable");
-            report(ex);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            var start = Command(installed, installed.Root!, args, server: true);
+            var result = (await RunAsync(start, deadline.Token).ConfigureAwait(false)).Require().Split('\n')[0].Trim();
+            if (!result.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException("工具版本响应格式无效。");
+            return result;
         }
+        git = await Check("git", () => Version("git version ", "--version")).ConfigureAwait(false);
+        if (git == null) return;
+        // The server implements its own LFS endpoints. It needs only Git's native pack commands.
+        bundled = installed with { Lfs = null };
+        var lfs = await Check("git-lfs", () => Version("git-lfs/", "lfs", "version")).ConfigureAwait(false);
+        if (lfs == null) return;
+        bundled = installed;
+        runtime = new("bundled", git, lfs, "ready", attempts, error);
     }
 
     private static string? Locate(string tool)
@@ -76,9 +103,11 @@ public static class GitTools
             .Select(folder => Path.Combine(folder, file)).FirstOrDefault(File.Exists);
     }
 
-    public static ProcessStartInfo Command(string directory, IEnumerable<string> args, bool server = false)
+    public static ProcessStartInfo Command(string directory, IEnumerable<string> args, bool server = false) =>
+        Command(Tools, directory, args, server);
+
+    private static ProcessStartInfo Command(GitPrograms tools, string directory, IEnumerable<string> args, bool server)
     {
-        var tools = Tools;
         var start = new ProcessStartInfo(tools.Git ?? throw new InvalidOperationException("Git 工具不可用，请重启资源管理器并检查运行日志。"))
         {
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
@@ -103,7 +132,7 @@ public static class GitTools
             // defaults instead so a machine without Git has exactly the same LFS behavior.
             if (!server) start.Environment["GIT_CONFIG_SYSTEM"] = Path.Combine(root, "gitconfig");
             start.Environment["PATH"] = string.Join(Path.PathSeparator, Path.GetDirectoryName(tools.Git)!,
-                Path.GetDirectoryName(tools.Lfs)!, Path.Combine(root, "MinGit", "ucrt64", "bin"),
+                Path.Combine(root, "GitLfs"), Path.Combine(root, "MinGit", "ucrt64", "bin"),
                 Path.Combine(root, "MinGit", "usr", "bin"), start.Environment["PATH"]);
         }
         else if (!server && tools.Lfs != null)

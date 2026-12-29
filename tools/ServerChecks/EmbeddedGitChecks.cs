@@ -43,6 +43,17 @@ internal static partial class Program
         File.WriteAllBytes(config, new byte[original.Length]);
         await Load();
         Require(File.ReadAllBytes(config).SequenceEqual(original), "same-size modified file repaired");
+        var retry = Directory.CreateDirectory(Path.Combine(root, "cold-start")).FullName;
+        var obstruction = Path.Combine(retry, "runtime");
+        File.WriteAllText(obstruction, "temporary initialization failure");
+        var starting = GitTools.InitializeAsync(assembly, retry, ex => throw ex);
+        await Until(() => GitTools.Runtime.LastError != null);
+        Require(GitTools.Runtime is { Source: "starting", Stage: "extract" } && !GitTools.Available,
+            "temporary failure reports its stage and cannot fall back to an external Git");
+        File.Delete(obstruction);
+        await starting;
+        Require(GitTools.Runtime is { Source: "bundled", Stage: "ready", Attempt: 2 } && GitTools.Available && GitTools.HasLfs,
+            "automatic retry recovered the bundled tools");
         Require(!File.Exists(Path.Combine(home, ".gitconfig")), "self-test leaves global profile untouched");
     }
 }

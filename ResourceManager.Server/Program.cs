@@ -40,7 +40,7 @@ catch (Exception ex) when (ex is ArgumentException or JsonException or IOExcepti
 { Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, code = "CONFIG_INVALID", error = ex.Message })); Environment.ExitCode = 2; return; }
 var command = args.FirstOrDefault() is "check-config" or "doctor" or "migrate" ? args[0] : null;
 if (command is not null) { Environment.ExitCode = ServerConfiguration.RunCommand(command, options); return; }
-await GitTools.InitializeAsync(Assembly.GetExecutingAssembly(), ServerConfiguration.InstallRoot,
+var gitSetup = GitTools.InitializeAsync(Assembly.GetExecutingAssembly(), ServerConfiguration.InstallRoot,
     ex => Console.Error.WriteLine($"Git runtime unavailable: {ex.Message}"));
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -281,6 +281,9 @@ app.MapFeedbackImport();
 app.MapServerUpdates(options, serverStore, args);
 app.MapWorkspace();
 app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogInformation("Code={Code} Version={Version}", "SERVER_READY", options.Version));
+// Runtime verification may need a cold disk scan. The update supervisor only waits 45 seconds
+// for the workspace and administration listeners. Do not take unrelated services down with Git.
+await Task.WhenAny(gitSetup, Task.Delay(TimeSpan.FromSeconds(3)));
 try { app.Run(); }
 catch (Exception ex) { Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, code = "SERVER_START_OR_RUN_FAILED", error = ex.GetType().Name })); Environment.ExitCode = 3; }
 
