@@ -44,6 +44,8 @@ internal sealed class GitConnection(string url, string device, string password)
         Add("http.proxy", "");
         Add("core.hooksPath", OperatingSystem.IsWindows() ? "NUL" : "/dev/null");
         Add($"http.{url}.extraHeader", "Authorization: Basic " + basic);
+        Add("filter.lfs.process", "git-lfs filter-process");
+        Add("filter.lfs.required", "true");
         Add("lfs.url", url + "/info/lfs");
         Add("lfs.pushurl", url + "/info/lfs");
         Add("lfs.locksverify", "false");

@@ -32,6 +32,7 @@ public sealed partial class NodeStore
             CREATE TABLE IF NOT EXISTS personal_tools(id TEXT PRIMARY KEY,kind TEXT NOT NULL,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS server_uploads(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS server_favorites(server TEXT NOT NULL,owner TEXT NOT NULL,resource TEXT NOT NULL,mode INTEGER NOT NULL,json TEXT NOT NULL,PRIMARY KEY(server,owner,resource,mode));
+            CREATE TABLE IF NOT EXISTS git_worktrees(path TEXT PRIMARY KEY COLLATE NOCASE, server TEXT NOT NULL, project TEXT NOT NULL, remote TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS server_bindings(id TEXT PRIMARY KEY,json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS server_publications(server TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,enabled INTEGER NOT NULL,PRIMARY KEY(server,kind,id));
             CREATE TABLE IF NOT EXISTS server_downloads(job TEXT PRIMARY KEY,server TEXT NOT NULL,owner_name TEXT NOT NULL);
