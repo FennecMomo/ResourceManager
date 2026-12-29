@@ -20,7 +20,7 @@ internal static partial class Program
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: deadline.Token);
         var tools = await client.ListToolsAsync(cancellationToken: deadline.Token);
         Require(tools.Count(t => t.Name.StartsWith("resource_manager_library_")) == 26 &&
-            tools.Count(t => t.Name.StartsWith("resource_manager_project_")) == 14, "stdio exposes resource and Git tools separately");
+            tools.Count(t => t.Name.StartsWith("resource_manager_project_")) == 15, "stdio exposes resource and Git tools separately");
         async Task<JsonElement> Call(string name, object args)
         {
             var values = JsonSerializer.SerializeToElement(args).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);

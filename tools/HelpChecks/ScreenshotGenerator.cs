@@ -208,11 +208,13 @@ internal static class ScreenshotGenerator
         {
             var row = window.Servers.Single();
             row.SupportsLibraryFolders = row.SupportsLibrarySkills = row.SupportsGitProjects = true;
-            row.ServerVersion = "0.13.0";
+            row.ServerVersion = "0.13.3";
+            row.SupportsProjectOrganization = true;
             window.LibraryServer.SelectedItem = row;
             var folder = new LibraryFolder("cell", "", "工站配套资源", "example");
             window.ApplyLibraryCatalog(row, new LibraryIndex(new([], [folder], [], true)), null, null, true);
             window.LibraryTree.Items.OfType<TreeViewItem>().Single(n => n.Tag is MainWindow.GitProjectsKey).IsSelected = true;
+            window.ProjectDirectoriesChanged(["机器人", "机器人/装配", "视觉", "视觉/检测", ""], null);
             window.LibraryNew.IsEnabled = window.LibraryJoinGit.IsEnabled = true;
             window.LibraryFeedback.Clear();
             v.Notice.Visibility = v.Empty.Visibility = Visibility.Collapsed;
@@ -221,18 +223,19 @@ internal static class ScreenshotGenerator
                     DateTimeOffset.UnixEpoch), role, "main   ·   " + location, summary);
             v.Catalog.ItemsSource = new[]
             {
-                Card("装配实训工作站", "所有者", "1 个本地目录   ·   工站配套资源", "2026-12-28 15:30   示例用户   更新夹具定位与装配工序"),
-                Card("视觉检测工具", "开发成员", "1 个本地目录", "2026-12-27 10:12   示例同事   支持导出检测结果"),
+                Card("AssemblyStation", "所有者", "1 个本地目录   ·   工站配套资源", "2026-12-28 15:30   示例用户   更新夹具定位与装配工序") with
+                    { DisplayName = "装配实训工作站", Location = "仓库名  AssemblyStation   ·   机器人 / 装配" },
+                Card("视觉检测工具", "开发成员", "1 个本地目录", "2026-12-27 10:12   示例同事   支持导出检测结果") with { Location = "视觉 / 检测" },
                 Card("设备调试手册", "只读成员", "未关联本机", "2026-12-26 14:00   示例同事   补充相机标定步骤")
             };
-            v.Count.Text = "项目  ·  3";
+            v.Count.Text = "全部项目  ·  3";
             return window;
         }
         v.Overview.Visibility = v.NoPath.Visibility = v.Clean.Visibility = v.NoHistory.Visibility = Visibility.Collapsed;
         v.Detail.Visibility = v.Paths.Visibility = v.Unlink.Visibility = v.SyncBar.Visibility = Visibility.Visible;
         v.Title.Text = "装配实训工作站";
         v.Related.Content = "资源 · 工站配套资源";
-        v.Description.Text = "工位装配、调试与实训项目";
+        v.Description.Text = "仓库名  AssemblyStation   ·   机器人 / 装配   ·   工位装配、调试与实训项目";
         v.Paths.ItemsSource = new[] { new { Name = "装配工程", Full = @"D:\团队项目\装配工程" } };
         v.Paths.SelectedIndex = 0;
         v.Page.ItemsSource = new[] { "本地修改", "本机历史", "服务器历史" };
@@ -269,7 +272,7 @@ internal static class ScreenshotGenerator
         v.Fetch.IsEnabled = !changes;
         v.Push.IsEnabled = false;
         v.Pull.IsEnabled = !changes;
-        v.Page.IsEnabled = v.Paths.IsEnabled = v.Members.IsEnabled = v.Related.IsEnabled = v.Back.IsEnabled =
+        v.Organize.IsEnabled = v.Page.IsEnabled = v.Paths.IsEnabled = v.Members.IsEnabled = v.Related.IsEnabled = v.Back.IsEnabled =
             v.Attach.IsEnabled = v.Clone.IsEnabled = v.Unlink.IsEnabled = !changes;
         window.LibraryTree.IsEnabled = window.LibraryServer.IsEnabled = window.LibraryQuery.IsEnabled = !changes;
         window.LibraryNew.IsEnabled = window.LibraryJoinGit.IsEnabled = window.LibraryReload.IsEnabled = !changes;

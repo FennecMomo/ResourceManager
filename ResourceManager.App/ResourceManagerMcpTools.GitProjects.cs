@@ -6,16 +6,22 @@ namespace ResourceManager.App;
 public static partial class ResourceManagerMcpTools
 {
     [McpServerTool(Name = "resource_manager_project_list", ReadOnly = true, OpenWorld = true),
-     Description("列出当前设备可见的 Git 项目、成员权限、默认分支、最新提交、修订号和本机工作目录。serverId 使用 list_servers 的绑定 id。按项目编号、名称、说明、分支或成员筛选。")]
+     Description("列出当前设备可见的 Git 项目、成员权限、默认分支、最新提交、修订号和本机工作目录。serverId 使用 list_servers 的绑定 id。支持原名、个人和团队备注、目录、分支或成员检索。directory 精确筛选本机生效目录及下级，空串仅未分类，省略查全部。")]
     public static Task<string> ProjectList(string serverId, string query = "", int offset = 0, int limit = 20,
-        CancellationToken cancellationToken = default) =>
-        Call("project_list", new { serverId, query, offset, limit }, cancellationToken);
+        string? directory = null, CancellationToken cancellationToken = default) =>
+        Call("project_list", new { serverId, query, offset, limit, directory }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_project_create", Destructive = false, OpenWorld = true),
-     Description("新建仅所有者可见的服务器 Git 仓库。可用顶层资源目录 folderId 关联资源，权限独立。接入已有工程时先核对当前分支，再用 project_attach。创建本身不会上传工程。")]
+     Description("新建仅所有者可见的服务器 Git 仓库。可用顶层资源目录 folderId 关联资源，权限独立。接入已有工程时先核对当前分支，再用 project_attach。创建本身不会上传工程。teamAlias、teamDirectory 是共享备注和分类，与关联资源目录 folderId 独立。")]
     public static Task<string> ProjectCreate(string serverId, string name, string description = "", string defaultBranch = "main", string? folderId = null,
-        CancellationToken cancellationToken = default) =>
-        Call("project_create", new { serverId, name, description, defaultBranch, folderId }, cancellationToken);
+        string? teamAlias = null, string? teamDirectory = null, CancellationToken cancellationToken = default) =>
+        Call("project_create", new { serverId, name, description, defaultBranch, folderId, teamAlias, teamDirectory }, cancellationToken);
+
+    [McpServerTool(Name = "resource_manager_project_organize", Destructive = true, OpenWorld = true),
+     Description("设置 Git 项目备注名或分类。scope 必填 personal 仅本机、team 全体成员可见。团队更改需最新 organizationRevision 和项目管理权限。遗漏字段保留，alias 空串清除，directory 用 / 分级、空串设为未分类，个人目录传 inheritDirectory=true 恢复跟随团队。原仓库名和远程不变。")]
+    public static Task<string> ProjectOrganize(string serverId, string projectId, string scope, string? alias = null,
+        string? directory = null, bool inheritDirectory = false, int? organizationRevision = null, CancellationToken cancellationToken = default) =>
+        Call("project_organize", new { serverId, projectId, scope, alias, directory, inheritDirectory, organizationRevision }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_project_request_access", Destructive = false, OpenWorld = true),
      Description("按成员提供的 Git 项目编号向管理员申请加入。申请成功仍须等待授权。")]

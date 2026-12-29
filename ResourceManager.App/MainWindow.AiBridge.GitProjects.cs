@@ -22,9 +22,16 @@ public partial class MainWindow
         int Revision() => RequiredInt(args, "revision", 1, int.MaxValue);
         string? Nickname(string member) => row.Members.FirstOrDefault(m => m.DeviceId == member)?.Nickname;
 
+        Dictionary<string, PersonalProjectInfo>? preferences = null;
+        ProjectPresentation Present(GitProject p) => new(p,
+            (preferences ??= store.PersonalProjects(binding.ServerId)).GetValueOrDefault(p.Id) ?? new());
         object Info(GitProject p, IEnumerable<ProjectCheckout> checkouts) => new
         {
             p.Id, p.Name, p.Description, p.DefaultBranch, p.FolderId, p.Owner, p.Archived, p.Revision, p.Updated, p.Tip,
+            p.TeamAlias, p.TeamDirectory, p.OrganizationRevision,
+            personalAlias = Present(p).Personal.Alias, personalDirectory = Present(p).Personal.Directory,
+            displayName = Present(p).DisplayName, directory = Present(p).Directory,
+            canOrganizeTeam = row.SupportsProjectOrganization && !p.Archived && p.CanManage(device),
             role = p.Role(device), canManage = !p.Archived && p.CanManage(device), canPush = p.CanPush(device),
             canArchive = p.Owner == device,
             members = p.Members.Prepend(new ProjectPerson(p.Owner, "owner")).Select(m =>
@@ -49,13 +56,15 @@ public partial class MainWindow
             var all = await client.ProjectsAsync(binding, session, token);
             var local = store.ProjectCheckouts(binding.ServerId).ToLookup(c => c.Project);
             bool Matches(string? value) => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
-            var matches = all.Where(p => Matches(p.Id) || Matches(p.Name) || Matches(p.DefaultBranch) ||
-                Matches(p.Description) || Matches(p.Owner) || Matches(Nickname(p.Owner)) ||
-                p.Members.Any(m => Matches(m.DeviceId) || Matches(Nickname(m.DeviceId)))).ToArray();
+            var scope = Optional(args, "directory", ProjectOrganization.MaxPath);
+            if (scope != null) scope = ProjectOrganization.Directory(scope);
+            var matches = all.Where(p => Present(p).InDirectory(scope) && (Present(p).Matches(query) ||
+                Matches(p.Owner) || Matches(Nickname(p.Owner)) ||
+                p.Members.Any(m => Matches(m.DeviceId) || Matches(Nickname(m.DeviceId))))).ToArray();
             return new(true, Data: new
             {
                 serverId, hasGit = GitTools.Available, hasLfs = GitTools.HasLfs, gitRuntime = GitTools.Runtime,
-                total = matches.Length,
+                total = matches.Length, directories = ProjectOrganization.Paths(all.Select(p => Present(p).Directory)),
                 projects = matches.Skip(start).Take(limit).Select(p => Info(p, local[p.Id])).ToArray()
             });
         }
@@ -81,9 +90,38 @@ public partial class MainWindow
             switch (command)
             {
                 case "project_create":
+                    var teamAlias = ProjectOrganization.Alias(Optional(args, "teamAlias", 80));
+                    var teamDirectory = ProjectOrganization.Directory(Optional(args, "teamDirectory", ProjectOrganization.MaxPath));
+                    if ((teamAlias != "" || teamDirectory != "") && !row.SupportsProjectOrganization)
+                        return new(false, "team_organization_requires_server_0.13.3");
                     var draft = new ProjectDraft(Required(args, "name", 80), Optional(args, "description", 500) ?? "",
-                        Required(args, "defaultBranch", 200), Optional(args, "folderId", 32));
+                        Required(args, "defaultBranch", 200), Optional(args, "folderId", 32), teamAlias, teamDirectory);
                     return Result(await client.CreateProjectAsync(binding, session, draft, ct));
+                case "project_organize":
+                {
+                    var scope = Required(args, "scope", 12);
+                    var alias = Optional(args, "alias", 80);
+                    var directory = Optional(args, "directory", ProjectOrganization.MaxPath);
+                    var inherit = OptionalBool(args, "inheritDirectory") == true;
+                    if (scope is not ("team" or "personal") || inherit && (scope != "personal" || directory != null) ||
+                        !inherit && alias == null && directory == null)
+                        return new(false, "invalid_organization_fields");
+                    var p = (await client.ProjectsAsync(binding, session, ct)).SingleOrDefault(p => p.Id == id);
+                    if (p == null || p.Archived) return new(false, "project_unavailable");
+                    if (scope == "personal")
+                    {
+                        var previous = Present(p).Personal;
+                        store.SavePersonalProject(binding.ServerId, p.Id,
+                            new(alias ?? previous.Alias, inherit ? null : directory ?? previous.Directory));
+                        preferences = null;
+                        return Result(p);
+                    }
+                    if (!row.SupportsProjectOrganization) return new(false, "team_organization_requires_server_0.13.3");
+                    if (!p.CanManage(device)) return new(false, "无权修改团队备注或目录。");
+                    var edit = new ProjectTeamEdit(alias ?? p.TeamAlias, directory ?? p.TeamDirectory,
+                        RequiredInt(args, "organizationRevision", 0, int.MaxValue));
+                    return Result(await client.OrganizeProjectAsync(binding, session, p.Id, edit, ct));
+                }
                 case "project_request_access":
                     var requested = await client.RequestProjectAsync(binding, session, id, ct);
                     return new(true, Data: new { serverId, projectId = id, requested });

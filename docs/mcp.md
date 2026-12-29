@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.18.1）
+# ResourceManager 本机 MCP 接入（Windows 1.18.2）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 
@@ -36,16 +36,17 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 - 使用 `resource_manager_get_skill(name="resource-manager")` 或 `name="resource-library"` 可以直接读取当前桌面版本的内置说明，即使宿主没有安装模板。返回 `version`、`content`、规范化正文的 `sha256` 和 `lastSync`。后者记录本次启动时找到的文件，状态包括 `updated`、`current`、`custom`、`linked` 和 `skipped`。只读查询不会改写本机文件。自定义副本需要保留时，可直接参考内置说明。
 - 维护模板时保留 [历史模板摘要](../ResourceManager.App/Assets/Ai/SkillReleases.json) 并加入新正文的摘要。用 `dotnet run --project tools/ServerChecks -- --skill-sync-only` 核对新旧副本保护和重复启动。用 `tools/mcp-smoke.py` 检查打包程序，通过客户端工具清单和实际运行状态确认接入。
 
-## Windows 1.18.0 Git 项目
+## Windows 1.18.2 Git 项目
 
-共 172 个客户端工具。资源包和目录仍使用 26 个 `library_*` 工具。新增 14 个 `project_*` 工具专门操作 Git 项目。用 `get_capabilities(query="Git 项目")` 查找。下表省略 `resource_manager_` 前缀。
+共 173 个客户端工具。资源包和目录仍使用 26 个 `library_*` 工具。另有 15 个 `project_*` 工具专门操作 Git 项目。用 `get_capabilities(query="Git 项目")` 查找。下表省略 `resource_manager_` 前缀。
 
 先查 `list_servers`，选择 `supportsGitProjects=true` 的在线绑定，将 `id` 传作 `serverId`。服务端需 0.13.0 及以上。Windows 客户端 1.18.1 与 Windows 服务端 0.13.1 已内置 Git 和 Git LFS。工作目录必须是本机绝对路径。项目编号为 `projectId`，与资源目录 ID 分开。操作使用客户端当前设备权限。协议不会将临时 Git 密码交给工具调用者。
 
 | 工具 | 用途和核对项 |
 | --- | --- |
-| `project_list` | 按名称、编号、说明、分支或成员搜索可见项目。返回 hasGit、hasLfs、gitRuntime（source、gitVersion、lfsVersion）、checkouts、角色和权限、revision 与默认分支最近一次提交。分页传 offset、limit。 |
-| `project_create` | 新建空仓库。name 必填，defaultBranch 默认 main，folderId 可关联顶层资源目录。 |
+| `project_list` | 按原名、个人或团队备注、分类目录、编号、说明、分支或成员搜索可见项目。directory 省略查全部，指定路径查该目录及下级，传空串只查未分类。返回 hasGit、hasLfs、gitRuntime（source、gitVersion、lfsVersion）、checkouts、角色和权限、revision 与默认分支最近一次提交。分页传 offset、limit。 |
+| `project_create` | 新建空仓库。name 必填，defaultBranch 默认 main，folderId 可关联顶层资源目录。teamAlias 和 teamDirectory 可设置团队备注与多级分类。 |
+| `project_organize` | scope 必选 personal 或 team，按需传 alias、directory。空串清空备注或设为未分类，遗漏字段保留。个人目录传 inheritDirectory=true 跟随团队。团队编辑需服务端 0.13.3、canOrganizeTeam 和最新 organizationRevision。 |
 | `project_request_access` | 用项目编号提交申请。获批前不能读取项目。 |
 | `project_set_member` | 传 deviceId、最新 revision 和 role。可用 read、write、admin、none、owner。后三种分别涉及管理、撤权或拒绝、转交。 |
 | `project_archive` | 所有者传 archived 和 revision 归档或恢复。 |

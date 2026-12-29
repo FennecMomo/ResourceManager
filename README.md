@@ -4,9 +4,9 @@ ResourceManager 用于设备之间的文件共享、聊天和资源管理。Wind
 
 | 组件 | 当前版本 | 运行环境与定位 |
 | --- | --- | --- |
-| Windows 客户端 | **1.18.1 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
+| Windows 客户端 | **1.18.2 测试版** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
 | Android 客户端 | **0.1.2 测试版** | Android 10 及以上，以会话和发送文件为主，目前限局域网互通 |
-| 独立服务器 | **0.13.1** | Windows / Linux x64，提供反馈、资源库、[Git 项目](docs/git-projects.md)、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64，托管网站可按办公网段一次设置访问。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
+| 独立服务器 | **0.13.3** | Windows / Linux x64，提供反馈、资源库、[Git 项目](docs/git-projects.md)、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64，托管网站可按办公网段一次设置访问。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
 
 各端独立版本。Windows 1.0.0 发布不表示 Android 已达到正式版；手机熄屏通信仍有已知问题，详见下文。
 
@@ -16,7 +16,7 @@ ResourceManager 用于设备之间的文件共享、聊天和资源管理。Wind
 
 ## Git 项目
 
-在 Windows 客户端打开 **资源库 → 项目**。新建空仓库、关联现有 Git 工程或克隆已有项目。可以选择文件提交、推送、检查更新、快进拉取、查阅历史和分配成员权限。原有“项目目录”继续管理资源包和引用。Windows 客户端和服务端均自带 Git 和 Git LFS，无需用户额外安装，详见[项目指南](docs/git-projects.md)。
+在 Windows 客户端打开 **资源库 → 项目**。新建空仓库、关联现有 Git 工程或克隆已有项目。可以选择文件提交、推送、检查更新、快进拉取、查阅历史和分配成员权限。在项目卡片或详情点“整理”设置个人或团队备注、多级分类。原有“项目目录”继续管理资源包和引用。Windows 客户端和服务端均自带 Git 和 Git LFS，无需用户额外安装，详见[项目指南](docs/git-projects.md)。
 
 ## 下载与开始使用
 
@@ -125,7 +125,7 @@ Windows 1.9.0 起，选择立即更新会先显示进度，安装完成后等新
 
 ## AI / MCP 接入
 
-Windows 1.18.1 提供 [172 个本机 MCP 工具](docs/mcp.md)，其中 26 个用于资源管理，14 个用于 [Git 项目](docs/git-projects.md)。Agent 可用 `resource_manager_get_capabilities` 按关键词查找工具。可操作范围沿用当前客户端身份与权限，涵盖设备与服务器连接、发布与传输、聊天、收藏、项目协作与版本、网站部署和访问检查、本机定时提醒和备忘录、个人反馈、服务器提醒、AI 请求、设置和客户端更新。独立服务端管理网页不在 MCP 范围内。
+Windows 1.18.2 提供 [173 个本机 MCP 工具](docs/mcp.md)，其中 26 个用于资源管理，15 个用于 [Git 项目](docs/git-projects.md)。Agent 可用 `resource_manager_get_capabilities` 按关键词查找工具。可操作范围沿用当前客户端身份与权限，涵盖设备与服务器连接、发布与传输、聊天、收藏、项目协作与版本、网站部署和访问检查、本机定时提醒和备忘录、个人反馈、服务器提醒、AI 请求、设置和客户端更新。独立服务端管理网页不在 MCP 范围内。
 
 在每台电脑上运行 Windows 客户端，点主窗口顶部的 **复制 AI 接入提示词**，粘贴给同一台电脑上的 Agent。**帮助 → MCP 与 AI** 也提供完整指令。提示词含当前程序的绝对路径、MCP 配置示例和两个 Skill 模板。只支持本地 stdio MCP 的宿主可以跳过 Skill 安装。无法访问本机程序的云端 AI 需要另行接入。
 
