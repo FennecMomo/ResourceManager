@@ -29,7 +29,7 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "library_reference", "library_unreference", "library_set_editor",
         "library_rename_folder", "library_delete_folder", "library_delete", "library_list_trash",
         "library_restore", "library_purge", "library_ignore_update",
-        "project_list", "project_create", "project_request_access", "project_set_member",
+        "project_list", "project_create", "project_organize", "project_request_access", "project_set_member",
         "project_archive", "project_attach", "project_clone", "project_unlink",
         "project_status", "project_commit", "project_fetch", "project_pull",
         "project_push", "project_history",

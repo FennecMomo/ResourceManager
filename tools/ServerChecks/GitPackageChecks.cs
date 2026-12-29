@@ -143,6 +143,8 @@ internal static partial class Program
         await using var restarted = await WebsiteReleaseHost.Start(directory, archive, reuseConfig: true);
         var active = await Reconnect(restarted, "restart");
         var retained = (await peer.ProjectsAsync(binding, active, ct)).Single();
+        Require(retained.TeamAlias == "共享装配" && retained.TeamDirectory == "实训/装配" &&
+            user.PersonalProjects(binding.ServerId).Count == 0, "second device sees shared labels only after restart");
         Require(retained.Id == id && retained.FolderId == folder.Id && retained.Tip?.Id == head &&
             retained.Role(reader) == "read" && !retained.CanPush(reader), "restart preserved project tip, folder and permissions");
         var dest = Path.Combine(root, "新工作目录");
@@ -194,7 +196,7 @@ internal static partial class Program
         var advertised = (await Call("get_capabilities", new { })).GetProperty("tools").EnumerateArray()
             .Select(x => x.GetProperty("name").GetString()).Order().ToArray();
         Require(tools.Select(x => x.Name).Order().SequenceEqual(advertised) &&
-            tools.Count(t => t.Name.StartsWith("resource_manager_project_")) == 14, "stdio catalog matches help including all 14 Git tools");
+            tools.Count(t => t.Name.StartsWith("resource_manager_project_")) == 15, "stdio catalog matches help including all 15 Git tools");
         foreach (var skill in new[] { ClientSkills.Manager, ClientSkills.Library })
         {
             var current = await Call("get_skill", new { name = skill.Name });
@@ -204,6 +206,13 @@ internal static partial class Program
         var project = (await Call("project_create", new { serverId, name = "装配工程", folderId })).GetProperty("project");
         var projectId = project.GetProperty("id").GetString()!;
         var revision = project.GetProperty("revision").GetInt32();
+        var org = (await Call("project_organize", new { serverId, projectId, scope = "team", alias = "共享装配",
+            directory = "实训/装配", organizationRevision = 0 })).GetProperty("project");
+        Require(org.GetProperty("organizationRevision").GetInt32() == 1 && org.GetProperty("name").GetString() == "装配工程",
+            "signed server accepts team organization without rewriting the repository");
+        await Call("project_organize", new { serverId, projectId, scope = "personal", alias = "测试个人", directory = "试用/装配" });
+        var match = (await Call("project_list", new { serverId, directory = "试用" })).GetProperty("projects")[0];
+        Require(match.GetProperty("displayName").GetString() == "测试个人", "packaged MCP prefers the local name");
         await Call("project_set_member", new { serverId, projectId, deviceId, revision, role = "read" });
         await Call("project_attach", new { serverId, projectId, path, initialize = true });
         var local = await Call("project_status", new { serverId, projectId, path });

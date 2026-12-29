@@ -40,7 +40,7 @@ public partial class MainWindow
         AddChildren(root, GitProjectsKey);
     }
 
-    private void ProjectDirectoriesChanged(string[] directories, string? scope)
+    internal void ProjectDirectoriesChanged(string[] directories, string? scope)
     {
         if (!gitProjects || LibraryServer.SelectedItem is not ServerTabRow row) return;
         if (directories.SequenceEqual(projectDirectories) && gitScope == scope) return;
