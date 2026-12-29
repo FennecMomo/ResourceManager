@@ -31,6 +31,12 @@ internal static partial class Program
         }
         var libraryOnly = args.Contains("--library-only");
         var rootDir = Path.Combine(Output, (libraryOnly ? "library-" : "data-") + Guid.NewGuid().ToString("N"));
+        var gitCheck = args.FirstOrDefault()?.StartsWith("--git-projects-", StringComparison.Ordinal) == true;
+        if (gitCheck)
+        {
+            Directory.CreateDirectory(Output);
+            rootDir = Directory.CreateTempSubdirectory("rm-git-check-").FullName;
+        }
         NodeDefaults.UseDataDirectory(Path.Combine(rootDir, "client"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
@@ -108,6 +114,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args.Contains("--git-projects-only"))
+                {
+                    await CheckGitView(window, row, client, other, session, rootDir);
+                    Console.WriteLine($"PASS {checks} isolated Git project UI checks");
+                    return;
+                }
                 if (args.Contains("--websites-mcp-only"))
                 {
                     await CheckWebsitesMcp(window, row, other, session, rootDir, args.ElementAtOrDefault(1));
@@ -650,7 +662,9 @@ internal static partial class Program
                 if (window is not null) await (Task)typeof(MainWindow).GetMethod("ExitAsync", Private)!.Invoke(window, null)!; else app.Shutdown();
             }
         });
-        app.Run(); return result;
+        app.Run();
+        if (gitCheck) RemoveGitFixture(rootDir);
+        return result;
     }
     private static async Task Until(Func<bool> condition) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40)); while (!condition()) await Task.Delay(50, timeout.Token); }
     private static void Require(bool value, string message) { if (!value) throw new Exception(message); checks++; Console.WriteLine("PASS " + message); }

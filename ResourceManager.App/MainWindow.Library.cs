@@ -141,6 +141,16 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
+        if (gitProjects)
+        {
+            if (Projects.Locked) return;
+            if (libraryUpdateTarget == null && LibraryServer.SelectedItem is ServerTabRow row)
+            {
+                Projects.Open(row, libraryIndex.Catalog.Folders);
+                return;
+            }
+            SetProjectMode(false);
+        }
         QueueLibraryPictures();
         if (libraryBusy || libraryEditing || libraryNaming || libraryManaging || LibraryTrashPanel.Visibility == Visibility.Visible) return;
         if (Servers.Count == 0) DisplayLibrary();
@@ -179,6 +189,7 @@ public partial class MainWindow
     private void LibraryServerChanged(object sender, RoutedEventArgs e)
     {
         if (LibraryList == null) return;
+        if (gitProjects) SetProjectMode(false);
         coverLoad?.Cancel();
         lastLibraryLoad = null;
         cards = [];
@@ -196,7 +207,11 @@ public partial class MainWindow
         ReloadLibrary();
     }
 
-    private void RefreshLibrary(object sender, RoutedEventArgs e) => ReloadLibrary();
+    private void RefreshLibrary(object sender, RoutedEventArgs e)
+    {
+        if (gitProjects && LibraryServer.SelectedItem is ServerTabRow row) Projects.Open(row, libraryIndex.Catalog.Folders);
+        else ReloadLibrary();
+    }
     private void ReloadLibrary() => RunLibrary(async row =>
     {
         if (LibraryTrashPanel.Visibility == Visibility.Visible)
@@ -234,7 +249,7 @@ public partial class MainWindow
         coverLoad?.Cancel();
         coverLoad?.Dispose();
         coverLoad = null;
-        if (libraryManaging || Tabs.SelectedItem != LibraryTab || LibraryServer.SelectedItem is not ServerTabRow row ||
+        if (gitProjects || libraryManaging || Tabs.SelectedItem != LibraryTab || LibraryServer.SelectedItem is not ServerTabRow row ||
             row.Session is not { } session || exiting) return;
         coverLoad = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
         var token = coverLoad.Token;
@@ -282,6 +297,12 @@ public partial class MainWindow
 
     private void ShowLibrary(string? id)
     {
+        if (gitProjects)
+        {
+            Projects.Filter(LibraryQuery.Text);
+            UpdateProjectControls();
+            return;
+        }
         var scope = choosingReference ? "" : libraryScope;
         var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
         var category = LibraryFilter.SelectedIndex > 0 ? LibraryFilter.SelectedItem as string : null;
@@ -343,7 +364,11 @@ public partial class MainWindow
         }
     }
 
-    private void NewLibraryItem(object sender, RoutedEventArgs e) => BeginEditing(null);
+    private void NewLibraryItem(object sender, RoutedEventArgs e)
+    {
+        if (gitProjects) Projects.Create();
+        else BeginEditing(null);
+    }
     private void EditLibraryItem(object sender, RoutedEventArgs e)
     {
         if (SelectedLibrary is { } item) BeginEditing(item);

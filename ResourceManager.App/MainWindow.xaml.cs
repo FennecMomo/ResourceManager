@@ -2394,6 +2394,7 @@ public partial class MainWindow : Window
     private async Task<bool> CanStartExitAsync()
     {
         if (exiting) return false;
+        if (Projects.Busy) { SetStatus("正在处理 Git 项目，请等操作结束后再退出。"); return false; }
         if (Sites.Saving) { SetStatus("正在保存网站，请等操作结束后再退出。"); return false; }
         if (editingServer || changingServer) { SetStatus("请先完成服务器编辑或连接操作，再退出。"); return false; }
         return await CanExitWithSettingsAsync();

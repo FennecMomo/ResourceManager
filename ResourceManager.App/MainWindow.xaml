@@ -1143,12 +1143,13 @@
                             <DockPanel Margin="0,0,0,14">
                                 <ComboBox x:Name="LibraryServer" Width="146" ItemsSource="{Binding Servers}" DisplayMemberPath="Name" SelectionChanged="LibraryServerChanged"/>
                                 <Button x:Name="LibraryNew" DockPanel.Dock="Right" Content="＋  新建资源" Click="NewLibraryItem" Padding="12,0" Margin="8,0,0,0"/>
-                                <Button DockPanel.Dock="Right" Content="刷新" Padding="12,0" Style="{StaticResource SecondaryButton}" Click="RefreshLibrary"/>
+                                <Button x:Name="LibraryReload" DockPanel.Dock="Right" Content="刷新" Padding="12,0" Style="{StaticResource SecondaryButton}" Click="RefreshLibrary"/>
+                                <Button x:Name="LibraryJoinGit" DockPanel.Dock="Right" Content="申请加入" Padding="12,0" Margin="8,0" Visibility="Collapsed" Style="{StaticResource SecondaryButton}" Click="RequestGitProject"/>
                                 <ComboBox x:Name="LibraryFilter" Width="106" Margin="8,0,0,0" SelectionChanged="FilterLibrary"/>
                                 <ComboBox x:Name="LibraryTagFilter" Width="116" Visibility="Collapsed" Margin="8,0,0,0" SelectionChanged="FilterLibrary" AutomationProperties.Name="标签筛选"/>
                                 <Grid Margin="10,0">
                                     <TextBox x:Name="LibraryQuery" TextChanged="FilterLibrary"/>
-                                    <TextBlock Text="搜索资源或标签" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0" Foreground="{StaticResource Muted}">
+                                    <TextBlock x:Name="LibraryHint" Text="搜索资源或标签" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0" Foreground="{StaticResource Muted}">
                                         <TextBlock.Style><Style TargetType="TextBlock">
                                             <Setter Property="Visibility" Value="Collapsed"/>
                                             <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=LibraryQuery}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
@@ -1161,7 +1162,7 @@
                                 <Border x:Name="LibraryNavigation" Style="{StaticResource Card}" Background="{StaticResource PaperSurface}" Width="232" Padding="9,12" Visibility="Collapsed">
                                     <DockPanel>
                                         <DockPanel DockPanel.Dock="Top" Margin="4,0,0,10">
-                                            <Button x:Name="LibraryAddProject" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Content="＋ 新建项目" Click="BeginLibraryFolder" Tag="project" Height="31" Padding="6,0"/>
+                                            <Button x:Name="LibraryAddProject" DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Content="＋ 项目目录" ToolTip="新建资源目录。要创建 Git 仓库，请选择下方的项目。" Click="BeginLibraryFolder" Tag="project" Height="31" Padding="6,0"/>
                                             <TextBlock Text="目录" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                         </DockPanel>
                                         <Button x:Name="LibraryOpenTrash" DockPanel.Dock="Bottom" Content="我的回收站" Click="OpenLibraryTrash"
@@ -1176,6 +1177,18 @@
                                             </UniformGrid>
                                         </StackPanel>
                                         <TreeView x:Name="LibraryTree" BorderThickness="0" Background="Transparent" SelectedItemChanged="LibraryFolderSelected" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="项目目录">
+                                            <TreeView.Template>
+                                                <ControlTemplate TargetType="TreeView">
+                                                    <ScrollViewer x:Name="TreeScroll" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                                                  VerticalScrollBarVisibility="Auto" Focusable="False" CanContentScroll="True">
+                                                        <ItemsPresenter/>
+                                                    </ScrollViewer>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="TreeScroll" Property="Opacity" Value=".52"/></Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </TreeView.Template>
                                             <TreeView.Resources>
                                                 <Style TargetType="TreeViewItem">
                                                     <Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -1224,7 +1237,8 @@
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate></Thumb.Template>
                                 </Thumb>
-                                <Grid Grid.Column="2">
+                                <local:ProjectsView x:Name="Projects" Grid.Column="2" Visibility="Collapsed"/>
+                                <Grid Grid.Column="2" x:Name="LibraryResources">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                                 <DockPanel x:Name="LibraryScopeBar" Visibility="Collapsed" Margin="0,0,0,10">
                                     <Button DockPanel.Dock="Right" x:Name="LibraryPickGlobal" Content="引用全局资源" Click="PickGlobalLibrary" Style="{StaticResource SecondaryButton}" Padding="12,0" Height="34"/>

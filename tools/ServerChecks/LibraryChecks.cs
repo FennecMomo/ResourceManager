@@ -71,7 +71,8 @@ internal static partial class Program
         var legacy = JsonSerializer.Deserialize<LibraryItem>(
             """{"id":"original","name":"旧数据","category":"其他","owner":"owner","editors":[],"versions":[]}""", WorkspaceProtocol.Json)!;
         Require(legacy.FolderId == "" && (legacy.Tags?.Length ?? 0) == 0, "pre-0.8 records default to global with no tags");
-        Require(tree.Items.Count == 4 && Control<Border>("LibraryNavigation").Visibility == Visibility.Visible,
+        Require(tree.Items.Count == 5 && tree.Items.OfType<TreeViewItem>().Any(n => n.Tag is MainWindow.GitProjectsKey) &&
+            Control<Border>("LibraryNavigation").Visibility == Visibility.Visible,
             "new server enables the full library navigation");
         Control<TextBox>("LibraryQuery").Clear();
         Click("LibraryModify");

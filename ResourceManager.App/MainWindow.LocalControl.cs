@@ -4,7 +4,7 @@ namespace ResourceManager.App;
 
 public partial class MainWindow
 {
-    private bool HasLibraryEdits => libraryEditing || libraryNaming || !string.IsNullOrWhiteSpace(LibraryMessage.Text);
+    private bool HasLibraryEdits => Projects.Locked || libraryEditing || libraryNaming || !string.IsNullOrWhiteSpace(LibraryMessage.Text);
     private bool HasPendingClientEdits => HasLibraryEdits || Sites.HasDraft || Tools.HasDrafts || HasUnsavedSettings || savingSettings || resolvingSettingsNavigation;
 
     internal Task<LocalControlResponse> HandleLocalControlAsync(LocalControlRequest request, CancellationToken token) =>
@@ -76,7 +76,7 @@ public partial class MainWindow
             unreadChatMessages = chatUnreadCount,
             chatTrayFlashing = chatFlashing,
             preparingPrivateResource = preparingChatResource || preparingChatClipboardImage,
-            publishingResources = publishing || Sites.Saving || libraryTransfers > 0,
+            publishingResources = publishing || Sites.Saving || Projects.Busy || libraryTransfers > 0,
             editingServer = editingServer || changingServer,
             servers = Servers.Count,
             connectedServers = Servers.Count(s => s.Status == "在线"),

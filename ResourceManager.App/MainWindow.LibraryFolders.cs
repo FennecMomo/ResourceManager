@@ -13,9 +13,11 @@ public partial class MainWindow
     // This shortcut is a category filter across the catalog, never a stored folder id.
     private const string SkillsHubKey = ":skills";
     private const string MineKey = ":mine";
+    internal const string GitProjectsKey = ":git-projects";
+    private bool gitProjects;
     private bool myLibrary;
     private bool InSkillsHub => !myLibrary && libraryScope == null && LibraryFilter.SelectedItem is LibrarySkill.Category;
-    private string? NavigationKey => myLibrary ? MineKey : InSkillsHub ? SkillsHubKey : libraryScope;
+    private string? NavigationKey => gitProjects ? GitProjectsKey : myLibrary ? MineKey : InSkillsHub ? SkillsHubKey : libraryScope;
     private static string[] AvailableLibraryCategories(ServerTabRow row) =>
         row.SupportsLibrarySkills ? LibraryItem.Categories : LibraryItem.Categories.Where(c => c != LibrarySkill.Category).ToArray();
 
@@ -96,10 +98,10 @@ public partial class MainWindow
                 });
                 header.Children.Add(new Wpf.TextBlock { Text = name });
                 var node = new Wpf.TreeViewItem { Header = header, Tag = id,
-                    ToolTip = id == SkillsHubKey ? "查看所有独立 Skill" : id == null ? name : libraryIndex.PathOf(id) };
+                    ToolTip = id == GitProjectsKey ? "管理 Git 项目与本机工程" : id == SkillsHubKey ? "查看所有独立 Skill" : id == null ? name : libraryIndex.PathOf(id) };
                 items.Add(node);
                 if (NavigationKey == id) selected = node;
-                if (string.IsNullOrEmpty(id) || id is SkillsHubKey or MineKey) return;
+                if (string.IsNullOrEmpty(id) || id is SkillsHubKey or MineKey or GitProjectsKey) return;
                 libraryNodes[id] = node;
                 node.IsExpanded = !collapsed.Contains(id) || libraryScope != null && libraryIndex.Includes(id, libraryScope);
                 foreach (var child in children[id]) Add(node.Items, child.Id, child.Name, "\uE8B7");
@@ -107,6 +109,7 @@ public partial class MainWindow
             Add(LibraryTree.Items, null, "全部资源", "\uE80A");
             Add(LibraryTree.Items, MineKey, "我的资源", "\uE77B");
             if (row.SupportsLibrarySkills) Add(LibraryTree.Items, SkillsHubKey, "SkillsHub", "\uE734");
+            Add(LibraryTree.Items, GitProjectsKey, "项目", "\uE8F1");
             Add(LibraryTree.Items, "", LibraryCatalog.GlobalName, "\uE774");
             foreach (var project in children[""]) Add(LibraryTree.Items, project.Id, project.Name, "\uE821");
             if (selected != null)
@@ -121,6 +124,14 @@ public partial class MainWindow
     private void LibraryFolderSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         if (changingLibraryFilters || e.NewValue is not Wpf.TreeViewItem node || NavigationKey == node.Tag as string) return;
+        if (node.Tag is GitProjectsKey)
+        {
+            choosingReference = myLibrary = false;
+            libraryScope = null;
+            SetProjectMode(true);
+            return;
+        }
+        if (gitProjects) SetProjectMode(false);
         bool hub = node.Tag is SkillsHubKey;
         myLibrary = node.Tag is MineKey;
         libraryScope = hub || myLibrary ? null : node.Tag as string;
@@ -254,7 +265,7 @@ public partial class MainWindow
         var type = current?.ParentId == "" ? "项目" : "目录";
         LibraryFolderTitle.Text = action switch
         {
-            "project" => "新建项目", "child" => "新建子目录", "rename" => "重命名" + type, _ => "删除" + type
+            "project" => "新建项目资源目录", "child" => "新建子目录", "rename" => "重命名" + type, _ => "删除" + type
         };
         LibraryFolderParent.Text = action switch
         {
