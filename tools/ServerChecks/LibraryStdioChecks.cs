@@ -19,7 +19,8 @@ internal static partial class Program
         });
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: deadline.Token);
         var tools = await client.ListToolsAsync(cancellationToken: deadline.Token);
-        Require(tools.Count(t => t.Name.StartsWith("resource_manager_library_")) == 21, "stdio exposes 21 resource library tools");
+        Require(tools.Count(t => t.Name.StartsWith("resource_manager_library_")) == 26 &&
+            tools.Count(t => t.Name.StartsWith("resource_manager_project_")) == 14, "stdio exposes resource and Git tools separately");
         async Task<JsonElement> Call(string name, object args)
         {
             var values = JsonSerializer.SerializeToElement(args).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
@@ -93,7 +94,8 @@ internal static partial class Program
         }, cancellationToken: deadline.Token);
         Require(conflict.IsError == true && ((TextContentBlock)conflict.Content.First()).Text.Contains("资料已更改"),
             "agent receives a useful conflict error over stdio");
-        var fetch = await Call("library_fetch", new { serverId, itemId });
+        var targetDirectory = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(source)!, "downloads")).FullName;
+        var fetch = await Call("library_fetch", new { serverId, itemId, targetDirectory });
         var commit = await Call("library_commit", new { serverId, itemId, baseVersion = 1, path = source, note = "第二版" });
         var updates = (await Call("library_check_updates", new { serverId })).GetProperty("updates");
         Require(File.Exists(fetch.GetProperty("path").GetString()) && commit.GetProperty("currentVersion").GetInt32() == 2 &&

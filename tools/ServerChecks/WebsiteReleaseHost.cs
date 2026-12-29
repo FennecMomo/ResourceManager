@@ -13,10 +13,11 @@ internal static partial class Program
     private sealed class WebsiteReleaseHost(Process process, string address, string admin) : IWebsiteHost
     {
         public string Address => address;
+        internal string AdminAddress => admin;
         private readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
         private string? identity;
 
-        internal static async Task<WebsiteReleaseHost> Start(string directory, string archive)
+        internal static async Task<WebsiteReleaseHost> Start(string directory, string archive, bool reuseConfig = false)
         {
             var payload = Path.Combine(directory, "current");
             var manifest = Directory.Exists(payload) ? ServerPackage.VerifyDirectory(payload, true) :
@@ -29,14 +30,28 @@ internal static partial class Program
                 listener.Start();
                 return ((IPEndPoint)listener.LocalEndpoint).Port;
             }
-            int api = Port(), admin = Port();
-            while (admin == api) admin = Port();
-            File.WriteAllText(config, JsonSerializer.Serialize(new Dictionary<string, object>
+            int api, admin;
+            if (reuseConfig)
             {
-                ["data-dir"] = data, ["server-name"] = "网站测试", ["api-address"] = "127.0.0.1", ["api-port"] = api,
-                ["admin-lan"] = false, ["admin-port"] = admin, ["discovery-enabled"] = false, ["upload-dir"] = "./uploads"
-            }));
-            File.WriteAllText(Path.Combine(directory, "managed-v1"), config);
+                using var saved = JsonDocument.Parse(File.ReadAllText(config));
+                var settings = saved.RootElement;
+                Require(settings.GetProperty("api-address").GetString() == "127.0.0.1" &&
+                    settings.GetProperty("data-dir").GetString() == data && !settings.GetProperty("admin-lan").GetBoolean() &&
+                    !settings.GetProperty("discovery-enabled").GetBoolean(), "restart uses the isolated loopback configuration");
+                api = settings.GetProperty("api-port").GetInt32();
+                admin = settings.GetProperty("admin-port").GetInt32();
+            }
+            else
+            {
+                api = Port();
+                do { admin = Port(); } while (admin == api);
+                File.WriteAllText(config, JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["data-dir"] = data, ["server-name"] = "隔离测试", ["api-address"] = "127.0.0.1", ["api-port"] = api,
+                    ["admin-lan"] = false, ["admin-port"] = admin, ["discovery-enabled"] = false, ["upload-dir"] = "./uploads"
+                }));
+                File.WriteAllText(Path.Combine(directory, "managed-v1"), config);
+            }
             var start = new ProcessStartInfo(Path.Combine(payload, "ResourceManager.Server.exe"))
             {
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = payload,

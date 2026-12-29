@@ -52,6 +52,12 @@ internal static partial class Program
                     Console.WriteLine($"PASS {checks} isolated skill sync checks");
                     return;
                 }
+                if (args is ["--git-projects-package-only", var gitArchive, var clientExe, ..] && args.Length <= 4)
+                {
+                    await CheckGitPackage(rootDir, gitArchive, clientExe, args.ElementAtOrDefault(3), w => window = w);
+                    Console.WriteLine($"PASS {checks} isolated Git release checks");
+                    return;
+                }
                 if (args is ["--website-package-only", var package, ..] && args.Length <= 3)
                 {
                     await CheckWebsitePackage(rootDir, package, args.ElementAtOrDefault(2));
