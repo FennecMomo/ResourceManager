@@ -247,6 +247,14 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- An expanded node can be taller than the entire viewport. Scroll its actual
+             content, never one logical top-level item at a time. -->
+        <Style TargetType="TreeView">
+            <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+        </Style>
         <Style TargetType="ListBox">
             <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
@@ -1181,7 +1189,8 @@
                                                 <ControlTemplate TargetType="TreeView">
                                                     <ScrollViewer x:Name="TreeScroll" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
                                                                   HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
-                                                                  VerticalScrollBarVisibility="Auto" Focusable="False" CanContentScroll="True">
+                                                                  VerticalScrollBarVisibility="Auto" Focusable="False"
+                                                                  CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
                                                         <ItemsPresenter/>
                                                     </ScrollViewer>
                                                     <ControlTemplate.Triggers>

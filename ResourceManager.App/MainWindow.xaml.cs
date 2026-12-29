@@ -116,6 +116,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         if (desktopIntegration) InitializeStorage();
         PreviewMouseWheel += MainWindow_PreviewMouseWheel;
+        AddHandler(System.Windows.Controls.Primitives.ScrollBar.ScrollEvent, new RoutedEventHandler(InterruptWheel), true);
+        AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent, new RoutedEventHandler(InterruptWheel), true);
         if (startedWithWindows)
         {
             ShowActivated = false;
@@ -204,16 +206,46 @@ public partial class MainWindow : Window
     private void MainWindow_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (e.OriginalSource is not DependencyObject source) return;
-        var viewer = FindScrollableViewer(source, e.Delta);
-        if (viewer is null) return;
+        e.Handled = ScrollWheel(source, e.Delta, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
+
+    // A thumb or scroll-bar command takes over immediately from an unfinished wheel animation.
+    private void InterruptWheel(object sender, RoutedEventArgs args)
+    {
+        for (var current = args.OriginalSource as DependencyObject; current != null; current = ParentOf(current))
+            if (current is ScrollViewer viewer) { smoothScrollTargets.Remove(viewer); return; }
+    }
+
+    internal bool ScrollWheel(DependencyObject source, int delta, bool shift)
+    {
+        if (delta == 0) return false;
+        bool horizontal = shift;
+        for (DependencyObject? current = source; current != null; current = ParentOf(current))
+        {
+            if (current is System.Windows.Controls.Primitives.ScrollBar { Orientation: System.Windows.Controls.Orientation.Horizontal })
+                horizontal = true;
+            if (current is not ScrollViewer candidate) continue;
+            if (candidate.TemplatedParent is System.Windows.Controls.TreeView && candidate.ScrollableWidth > 0 &&
+                (horizontal || candidate.ScrollableHeight <= 0))
+            {
+                smoothScrollTargets.Remove(candidate);
+                candidate.ScrollToHorizontalOffset(Math.Clamp(candidate.HorizontalOffset - delta * .68, 0, candidate.ScrollableWidth));
+                return true;
+            }
+            break;
+        }
+        var viewer = FindScrollableViewer(source, delta);
+        if (viewer is null) return false;
         var currentTarget = smoothScrollTargets.TryGetValue(viewer, out var target) ? target : viewer.VerticalOffset;
-        smoothScrollTargets[viewer] = Math.Clamp(currentTarget - e.Delta * 0.68, 0, viewer.ScrollableHeight);
+        // Reversing direction should start at the visible position, not a queued destination.
+        if ((currentTarget - viewer.VerticalOffset) * delta > 0) currentTarget = viewer.VerticalOffset;
+        smoothScrollTargets[viewer] = Math.Clamp(currentTarget - delta * 0.68, 0, viewer.ScrollableHeight);
         if (!smoothScrollRendering)
         {
             CompositionTarget.Rendering += SmoothScroll_Rendering;
             smoothScrollRendering = true;
         }
-        e.Handled = true;
+        return true;
     }
 
     private ScrollViewer? FindScrollableViewer(DependencyObject source, int delta)
@@ -245,7 +277,7 @@ public partial class MainWindow : Window
             }
             var target = Math.Clamp(item.Value, 0, item.Key.ScrollableHeight);
             var remaining = target - item.Key.VerticalOffset;
-            if (Math.Abs(remaining) < 0.45)
+            if (Math.Abs(remaining) < 2.5)
             {
                 item.Key.ScrollToVerticalOffset(target);
                 smoothScrollTargets.Remove(item.Key);

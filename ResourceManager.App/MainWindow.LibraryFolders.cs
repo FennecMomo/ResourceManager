@@ -10,6 +10,7 @@ public partial class MainWindow
     private bool choosingReference, changingLibraryFilters, libraryNaming;
     private sealed record LibraryFolderChoice(string Id, string Label);
     private readonly Dictionary<string, Wpf.TreeViewItem> libraryNodes = [];
+    private ServerTabRow? libraryTreeServer;
     // This shortcut is a category filter across the catalog, never a stored folder id.
     private const string SkillsHubKey = ":skills";
     private const string MineKey = ":mine";
@@ -82,7 +83,16 @@ public partial class MainWindow
             LibraryTagFilter.SelectedIndex = 1 + tags.FindIndex(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase));
             if (clearFilters) ResetLibraryFilters(keepSkillsHub);
 
-            var collapsed = libraryNodes.Where(n => n.Value.HasItems && !n.Value.IsExpanded).Select(n => n.Key).ToHashSet();
+            // Rebuilding the same server's directory must not pull the view back to the
+            // selected row when the user has scrolled away to browse other folders.
+            var sameServer = libraryTreeServer == row;
+            var preserve = sameServer && LibraryTree.SelectedItem is Wpf.TreeViewItem previous &&
+                Equals(previous.Tag, NavigationKey);
+            var scroll = LibraryTree.Template?.FindName("TreeScroll", LibraryTree) as Wpf.ScrollViewer;
+            var offset = preserve && scroll != null ? new System.Windows.Point(scroll.HorizontalOffset, scroll.VerticalOffset) : default;
+            if (scroll != null) smoothScrollTargets.Remove(scroll);
+            libraryTreeServer = row;
+            var collapsed = libraryNodes.Where(n => sameServer && n.Value.HasItems && !n.Value.IsExpanded).Select(n => n.Key).ToHashSet();
             libraryNodes.Clear();
             LibraryTree.Items.Clear();
             if (!supported) return;
@@ -115,7 +125,16 @@ public partial class MainWindow
             if (selected != null)
             {
                 selected.IsSelected = true;
-                selected.BringIntoView();
+                if (scroll != null && preserve)
+                {
+                    scroll.ScrollToHorizontalOffset(offset.X);
+                    scroll.ScrollToVerticalOffset(offset.Y);
+                }
+                else
+                {
+                    if (selected.Tag == null) scroll?.ScrollToHome();
+                    else selected.BringIntoView(new Rect(0, 0, 1, 34));
+                }
             }
         }
         finally { changingLibraryFilters = false; }
