@@ -68,6 +68,7 @@ public partial class MainWindow
         row.SupportsLibraryCollaboration = capabilities.Features?.Contains(LibraryRequest.Feature) == true;
         row.SupportsWebsites = capabilities.Features?.Contains(Website.Feature) == true;
         row.SupportsGitProjects = capabilities.Features?.Contains(GitProject.Feature) == true;
+        row.SupportsProjectOrganization = capabilities.Features?.Contains(ProjectOrganization.Feature) == true;
         row.SupportsLibraryTrash = capabilities.Features?.Contains(LibraryTrashEntry.Feature) == true;
         row.SupportsLibrary = capabilities.Features?.Contains("library-v1") == true;
         row.SupportsStorage = capabilities.Features?.Contains("stored-resources-v1") == true;
@@ -384,6 +385,7 @@ public partial class MainWindow
                 SupportsLibraryCollaboration = info.Features?.Contains(LibraryRequest.Feature) == true,
                 SupportsWebsites = info.Features?.Contains(Website.Feature) == true,
                 SupportsGitProjects = info.Features?.Contains(GitProject.Feature) == true,
+                SupportsProjectOrganization = info.Features?.Contains(ProjectOrganization.Feature) == true,
                 SupportsLibraryTrash = info.Features?.Contains(LibraryTrashEntry.Feature) == true,
                 SupportsNotices = info.Features?.Contains("notices-v1") == true,
                 SupportsStorage = info.Features?.Contains("stored-resources-v1") == true,
@@ -421,10 +423,11 @@ public partial class MainWindow
         internal bool SupportsLibrarySkills;
         internal bool SupportsWebsites;
         internal bool SupportsGitProjects;
+        internal bool SupportsProjectOrganization;
         internal bool SupportsLibraryTrash;
         internal bool SupportsLibraryCollaboration;
-        internal (bool, bool, bool, bool, bool, bool, bool) LibraryFeatures =>
-            (SupportsLibrary, SupportsLibraryEditing, SupportsLibraryFolders, SupportsLibrarySkills, SupportsLibraryTrash, SupportsLibraryCollaboration, SupportsGitProjects);
+        internal (bool, bool, bool, bool, bool, bool, bool, bool) LibraryFeatures =>
+            (SupportsLibrary, SupportsLibraryEditing, SupportsLibraryFolders, SupportsLibrarySkills, SupportsLibraryTrash, SupportsLibraryCollaboration, SupportsGitProjects, SupportsProjectOrganization);
         internal bool SupportsNotices;
         internal Task? NoticeWorker;
         internal readonly SemaphoreSlim NoticeWake = new(0, 1);

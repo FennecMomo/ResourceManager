@@ -62,7 +62,8 @@ public sealed partial class WorkspaceHub
             draft.DefaultBranch.Any(char.IsControl) || draft.DefaultBranch == "HEAD")
             throw new ArgumentException("请核对项目名称、说明和默认分支。");
         var next = new GitProject(Guid.NewGuid().ToString("N"), draft.Name.Trim(), draft.Description.Trim(),
-            draft.DefaultBranch, draft.FolderId, device, [], 1, false, DateTimeOffset.UtcNow);
+            draft.DefaultBranch, draft.FolderId, device, [], 1, false, DateTimeOffset.UtcNow,
+            TeamAlias: ProjectOrganization.Alias(draft.TeamAlias), TeamDirectory: ProjectOrganization.Directory(draft.TeamDirectory));
         void Validate(SqliteConnection db)
         {
             Authenticate(token, device, false);
@@ -122,6 +123,31 @@ public sealed partial class WorkspaceHub
             SaveProject(db, next);
             Audit(operation, device, id, "OK");
             return VisibleProject(next, device);
+        }
+    }
+
+    // Organizing a repository must not invalidate active pack/LFS grants or change its remote.
+    internal GitProject OrganizeProject(string token, string device, string id, ProjectTeamEdit edit)
+    {
+        lock (gate)
+        {
+            Authenticate(token, device, false);
+            using var db = Open();
+            var current = Project(db, id);
+            if (current.Archived || !current.CanManage(device)) throw GitDenied();
+            if (edit.Revision != current.OrganizationRevision)
+                throw new WorkspaceException("团队备注或目录已更新，请刷新项目后再修改。", HttpStatusCode.Conflict);
+            var alias = ProjectOrganization.Alias(edit.Alias);
+            var directory = ProjectOrganization.Directory(edit.Directory);
+            if (current.TeamAlias == alias && current.TeamDirectory == directory) return current;
+            var changed = current with
+            {
+                TeamAlias = alias, TeamDirectory = directory,
+                OrganizationRevision = current.OrganizationRevision + 1, Updated = DateTimeOffset.UtcNow
+            };
+            SaveProject(db, changed);
+            Audit("project.organize", device, id, "OK");
+            return VisibleProject(changed, device);
         }
     }
 
@@ -225,6 +251,8 @@ public static partial class WorkspaceEndpoints
         app.MapGet(path, (HttpContext c, WorkspaceHub h) => GitJson(() => Task.FromResult(h.ListProjects(Token(c), Device(c)))));
         app.MapPost(path, (HttpContext c, WorkspaceHub h, ProjectDraft draft, CancellationToken ct) =>
             GitJson(() => h.CreateProjectAsync(Token(c), Device(c), draft, ct)));
+        app.MapPut(path + "/{id}/organization", (HttpContext c, WorkspaceHub h, string id, ProjectTeamEdit edit) =>
+            GitJson(() => Task.FromResult(h.OrganizeProject(Token(c), Device(c), id, edit))));
         app.MapPut(path + "/{id}/members", (HttpContext c, WorkspaceHub h, string id, ProjectMemberChange change) =>
             GitJson(() => Task.FromResult(h.ChangeProjectMember(Token(c), Device(c), id, change))));
         app.MapPut(path + "/{id}/archive", (HttpContext c, WorkspaceHub h, string id, ProjectArchive change) =>
