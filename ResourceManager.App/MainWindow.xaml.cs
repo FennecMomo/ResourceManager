@@ -1634,8 +1634,8 @@ public partial class MainWindow : Window
         SetSidebarUpdateState(UpdateIndicatorState.Checking);
         if (!IsPackaged)
         {
-            UpdateStatusText.Text = $"当前版本 v{AppVersion}；请使用打包后的 EXE 检查更新。";
-            SetSidebarUpdateState(UpdateIndicatorState.DevelopmentBuild);
+            UpdateStatusText.Text = $"当前版本 v{AppVersion}。请使用打包后的 EXE 检查更新。";
+            SetSidebarUpdateState(UpdateIndicatorState.Unpackaged);
             checkingUpdate = false;
             CheckUpdateButton.IsEnabled = true;
             return;
@@ -1846,7 +1846,7 @@ public partial class MainWindow : Window
                 BrushFromRgb(233, 248, 241), BrushFromRgb(150, 213, 188), BrushFromRgb(24, 118, 90), System.Windows.Media.Brushes.White),
             UpdateIndicatorState.Failed => ("更新检查失败", "点击重试", true,
                 BrushFromRgb(255, 246, 232), BrushFromRgb(238, 205, 150), BrushFromRgb(155, 106, 18), System.Windows.Media.Brushes.White),
-            _ => ("开发版本", "请使用打包后的 EXE", false,
+            _ => (current, "请使用打包后的 EXE", false,
                 BrushFromRgb(244, 248, 254), BrushFromRgb(221, 232, 246), BrushFromRgb(229, 238, 249), BrushFromRgb(78, 111, 156))
         };
         SidebarUpdateChevron.Visibility = SidebarUpdateButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
@@ -2557,7 +2557,7 @@ internal sealed record LocalUpdateCandidate(PeerInfo Peer, SharedUpdatePackage P
 {
     public string SourceName => ServerBindingId is null ? $"“{Peer.Nickname}”的本地源" : $"服务器“{ServerName}” / {Peer.Nickname}";
 }
-internal enum UpdateIndicatorState { Checking, Latest, Available, Downloading, Ready, Failed, DevelopmentBuild }
+internal enum UpdateIndicatorState { Checking, Latest, Available, Downloading, Ready, Failed, Unpackaged }
 
 internal sealed class ActiveDownload(CancellationTokenSource cancellation, long order)
 {
