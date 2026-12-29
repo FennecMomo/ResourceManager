@@ -33,13 +33,21 @@ public sealed partial class WorkspaceHub
     internal async Task<TransferResult> MigrateUploadsAsync(string root, string config, CancellationToken ct)
     {
         await siteChanges.WaitAsync(ct);
-        try { return await MigrateWithoutWebsitesAsync(root, config, ct); }
+        try
+        {
+            await projectCreation.WaitAsync(ct);
+            try { return await MigrateWithoutWebsitesAsync(root, config, ct); }
+            finally { projectCreation.Release(); }
+        }
         finally { siteChanges.Release(); }
     }
 
     private async Task<TransferResult> MigrateWithoutWebsitesAsync(string root, string config, CancellationToken ct)
     {
         var source = UploadRoot;
+        var projects = StoredPaths.Resolve(source, "git");
+        if (Directory.Exists(projects) && Directory.EnumerateFileSystemEntries(projects).Any())
+            throw new IOException("当前目录含 Git 项目。请停服后连同仓库和 LFS 对象一起迁移完整上传目录。");
         var sites = StoredPaths.Resolve(source, "websites");
         if (SiteRows().Any(r => r.Release != null) || Directory.Exists(sites) && Directory.EnumerateFileSystemEntries(sites).Any())
             throw new IOException("当前目录含托管网站。请停服后连同网站数据一起迁移完整上传目录。");

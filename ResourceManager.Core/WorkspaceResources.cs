@@ -53,7 +53,8 @@ public sealed partial class WorkspaceClient
     private static async Task<T> ReadWorkspaceJsonAsync<T>(HttpResponseMessage response, string path, CancellationToken token)
     {
         if (!response.IsSuccessStatusCode && (path == "library" || path.StartsWith("library/", StringComparison.Ordinal) ||
-            path == "websites" || path.StartsWith("websites/", StringComparison.Ordinal)) &&
+            path == "websites" || path.StartsWith("websites/", StringComparison.Ordinal) ||
+            path == "projects" || path.StartsWith("projects/", StringComparison.Ordinal)) &&
             response.Content.Headers.ContentType?.MediaType == "application/json")
         {
             try

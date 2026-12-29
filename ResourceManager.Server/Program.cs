@@ -102,9 +102,13 @@ app.Use(async (context, next) =>
     if (context.Request.Path.StartsWithSegments("/api/v1/workspace"))
     {
         var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        var max = context.Request.Method == "POST" && context.Request.Path.StartsWithSegments("/api/v1/workspace/relay") && context.Request.Path.Value!.Count(c => c == '/') == 5 ? 9 * 1024 * 1024 : 1024 * 1024;
+        long max = context.Request.Method == "POST" && context.Request.Path.StartsWithSegments("/api/v1/workspace/relay") && context.Request.Path.Value!.Count(c => c == '/') == 5 ? 9 * 1024 * 1024 : 1024 * 1024;
         if (context.Request.Method == "POST" && context.Request.Path == "/api/v1/workspace/websites/package")
             max = (int)Website.PackageLimit;
+        if (context.Request.Path.StartsWithSegments(GitProject.Route) &&
+            (HttpMethods.IsPost(context.Request.Method) && context.Request.Path.Value!.EndsWith(".git/git-receive-pack", StringComparison.Ordinal) ||
+             HttpMethods.IsPut(context.Request.Method) && context.Request.Path.Value!.Contains(".git/info/lfs/objects/", StringComparison.Ordinal)))
+            max = 64L * 1024 * 1024 * 1024;
         if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = max;
         if (context.Request.ContentLength > max) { context.Response.StatusCode = 413; return; }
     }

@@ -47,6 +47,7 @@ public sealed partial class WorkspaceHub : BackgroundService
             CREATE TABLE IF NOT EXISTS library_requests(id TEXT PRIMARY KEY,item TEXT NOT NULL,author TEXT NOT NULL,name TEXT NOT NULL,ip TEXT NOT NULL,
                 permission INTEGER NOT NULL,message TEXT NOT NULL,created INTEGER NOT NULL,approved INTEGER);
             CREATE INDEX IF NOT EXISTS library_requests_item ON library_requests(item,author);
+            CREATE TABLE IF NOT EXISTS git_projects(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS websites(id TEXT PRIMARY KEY, json TEXT NOT NULL);
             -- Earlier versions copied the registrant's nickname into every external link.
             UPDATE websites SET json=json_set(json,'$.site.publisher','')
@@ -63,7 +64,7 @@ public sealed partial class WorkspaceHub : BackgroundService
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, LibraryTrashEntry.Feature, LibraryRequest.Feature, "notices-v1", Website.Feature]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, LibraryTrashEntry.Feature, LibraryRequest.Feature, "notices-v1", Website.Feature, .. GitTools.Available ? new[] { GitProject.Feature } : Array.Empty<string>()]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {
@@ -195,6 +196,7 @@ public static partial class WorkspaceEndpoints
         MapLibraryAdmin(app);
         app.MapNotices();
         app.MapWebsites();
+        app.MapGitProjects();
         app.MapGet("/api/v1/workspace/capabilities", (WorkspaceHub hub) => Results.Ok(hub.Capabilities));
         app.MapPost("/api/v1/workspace/join", (WorkspaceRegistration request, HttpContext context, WorkspaceHub hub) =>
             Execute(() => { try { return Results.Ok(hub.Join(request, context.Connection.RemoteIpAddress?.ToString() ?? "unknown")); } catch (WorkspaceException ex) { hub.Audit("session.denied", request.Profile?.DeviceId ?? "", "", ((int)ex.Code).ToString()); throw; } }));
