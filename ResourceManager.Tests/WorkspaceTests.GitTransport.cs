@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
 using ResourceManager.Core;
@@ -64,6 +66,20 @@ public sealed partial class WorkspaceTests
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(refs, ct)).StatusCode);
         var lfs = source.Url + "/info/lfs/objects/";
         var invalidOid = new string('a', 64);
+        async Task<string> ObjectLink(string? forwarded)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, lfs + "batch");
+            request.Content = JsonContent.Create(new { operation = "upload", objects = new[] { new { oid = invalidOid, size = 3 } } });
+            if (forwarded != null) request.Headers.Add("X-Forwarded-Proto", forwarded);
+            using var reply = await http.SendAsync(request, ct);
+            reply.EnsureSuccessStatusCode();
+            var batch = await reply.Content.ReadFromJsonAsync<JsonElement>(ct);
+            return batch.GetProperty("objects")[0].GetProperty("actions").GetProperty("upload").GetProperty("href").GetString()!;
+        }
+        var target = lfs + invalidOid + "?size=3";
+        Assert.Equal(target, await ObjectLink(null));
+        Assert.Equal(target.Replace("http://", "https://"), await ObjectLink("https"));
+        Assert.Equal(target, await ObjectLink("other"));
         using var invalid = new ByteArrayContent([1, 2, 3]);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.PutAsync(lfs + invalidOid + "?size=3", invalid, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(lfs + invalidOid, ct)).StatusCode);

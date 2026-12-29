@@ -4,7 +4,7 @@
 
 Windows 客户端 1.18.0 的入口为“资源库 → 项目”。在服务端 0.13.0 的实际运行账号下检查 `git --version`。需要 Git 2.30 或更高版本，安装后重启服务端。自定义位置可设置 `RM_GIT_DIR` 为包含 Git 可执行文件的绝对目录。检查业务端口的 `GET /api/v1/workspace/capabilities`，应包含 `git-projects-v1`。缺少 Git 时其他业务继续使用。操作本机工程的设备还需能运行 `git lfs version`。
 
-Git Smart HTTP 与 LFS 使用工作区的同一业务端口，默认 37644。无需额外端口。外部网络使用 HTTPS，反向代理应保留 Host、请求协议、Authorization、GET、POST、PUT 和大请求流。Git 项目的写入使用工作区审批后的仓库成员权限。单个 LFS 对象最大为 64 GiB，若服务器配置的文件上限更低则取更低值。单次 Git 推送请求上限为 64 GiB。
+Git Smart HTTP 与 LFS 使用工作区的同一业务端口，默认 37644。无需额外端口。外部网络使用 HTTPS，反向代理应保留 Host、Authorization、GET、POST、PUT 和大请求流。在代理终止 TLS 时，用代理本身的协议覆盖 `X-Forwarded-Proto` 并传入 `https`，让 LFS 生成对应的 HTTPS 上传和下载地址。Git 项目的写入使用工作区审批后的仓库成员权限。单个 LFS 对象最大为 64 GiB，若服务器配置的文件上限更低则取更低值。单次 Git 推送请求上限为 64 GiB。
 
 - 仓库在上传根目录下的 `git/repositories/<项目编号>.git`，LFS 在 `git/lfs/<项目编号>`。沿用安装目录相对路径 `./uploads` 时，两者都在安装盘，独立于 `current`。权限和目录索引在数据目录的 `workspace.db`。
 - 升级时保留配置、数据目录和完整上传目录。自动升级的数据库快照不含仓库文件，完整备份须另行停服复制数据目录和上传根目录。存在 Git 仓库后不要只按普通资源清单迁移。归档保留仓库及所有 LFS 文件。

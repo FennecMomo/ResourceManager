@@ -110,6 +110,10 @@ public sealed partial class WorkspaceHub
             throw new ArgumentException("仅支持 Git LFS basic 传输。");
         var upload = batch.Operation == "upload";
         AuthorizeGit(c, id, upload);
+        // A TLS-terminating proxy forwards the original HTTPS scheme to a plain HTTP listener.
+        // Only allow an upgrade here. Do not consume a forwarded host or affect authorization.
+        var scheme = c.Request.IsHttps || string.Equals(c.Request.Headers["X-Forwarded-Proto"], Uri.UriSchemeHttps,
+            StringComparison.OrdinalIgnoreCase) ? Uri.UriSchemeHttps : Uri.UriSchemeHttp;
         var objects = new List<object>();
         foreach (var obj in batch.Objects)
         {
@@ -127,7 +131,7 @@ public sealed partial class WorkspaceHub
                 objects.Add(new { oid, size, error = new { code = 404, message = "此项目缺少 LFS 对象。" } });
             else
             {
-                var href = $"{c.Request.Scheme}://{c.Request.Host}{GitProject.Route}/{id}.git/info/lfs/objects/{oid}?size={size}";
+                var href = $"{scheme}://{c.Request.Host}{GitProject.Route}/{id}.git/info/lfs/objects/{oid}?size={size}";
                 var action = new { href };
                 objects.Add(new { oid, size, authenticated = true, actions = new Dictionary<string, object> { [batch.Operation] = action } });
             }
