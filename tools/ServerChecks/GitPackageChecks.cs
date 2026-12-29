@@ -22,7 +22,7 @@ internal static partial class Program
         var uploads = Path.Combine(directory, "uploads");
         var user = new NodeStore(Path.Combine(root, "reader"));
         var reader = user.GetSettings().Profile.DeviceId;
-        using var peer = new WorkspaceClient(user, "1.18.0");
+        using var peer = new WorkspaceClient(user, typeof(MainWindow).Assembly.GetName().Version!.ToString(3));
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
         ServerBinding binding;
         LibraryFolder folder;
@@ -37,7 +37,7 @@ internal static partial class Program
             var info = await peer.InspectAsync(initial.Address, ct);
             previousVersion = info.Version;
             Require(new Uri(initial.Address).IsLoopback && new Uri(initial.AdminAddress).IsLoopback &&
-                (prior == null || !info.Features!.Contains(GitProject.Feature)), "isolated baseline, no live workspace used");
+                (Version.Parse(info.Version) >= new Version(0, 13, 0) || !info.Features!.Contains(GitProject.Feature)), "isolated baseline, no live workspace used");
             binding = new ServerBinding(Guid.NewGuid().ToString("N"), info.Name, initial.Address, info.ServerId,
                 info.PublicKey, "测试", null, null);
             var session = await peer.JoinAsync(binding, ct);
@@ -69,6 +69,16 @@ internal static partial class Program
             var info = await peer.InspectBoundAsync(binding, ct);
             Require(host.Address == binding.Address && info.ServerId == binding.ServerId && info.PublicKey == binding.PublicKey &&
                 info.Features!.Contains(GitProject.Feature), stage + " preserved server identity, key, address and Git support");
+            if (GitTools.Runtime.Source == "bundled")
+            {
+                var storage = await http.GetFromJsonAsync<JsonElement>(host.AdminAddress + "/admin/api/updates/storage", ct);
+                var runtime = storage.GetProperty("gitRuntime");
+                Require(runtime.GetProperty("source").GetString() == "bundled" &&
+                    runtime.GetProperty("gitVersion").GetString() == GitTools.Runtime.GitVersion &&
+                    runtime.GetProperty("lfsVersion").GetString() == GitTools.Runtime.LfsVersion &&
+                    Directory.Exists(Path.Combine(directory, "runtime")) && !Directory.Exists(Path.Combine(profile, "runtime")),
+                    stage + " uses installation-local, bundled Git and LFS");
+            }
             var session = await peer.JoinAsync(binding, ct);
             var catalog = await peer.LibraryCatalogAsync(binding, session, ct);
             Require(catalog.Items.Single().Id == resource.Id &&

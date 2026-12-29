@@ -119,6 +119,8 @@ public partial class App : System.Windows.Application
             catch (Exception ex) { AppLog.Write("后台启动资料检查失败", ex); Shutdown(7); return; }
         }
         else if (!await StorageBootstrap.PrepareAsync()) { Shutdown(); return; }
+        await GitTools.InitializeAsync(typeof(App).Assembly, NodeDefaults.DataDirectory,
+            ex => AppLog.Write("内置 Git 工具初始化失败", ex));
         var startup = background || arguments.Contains("--startup", StringComparer.OrdinalIgnoreCase);
         var window = new MainWindow(startup);
         var storage = StorageBootstrap.Locations.Read()!;

@@ -40,6 +40,8 @@ catch (Exception ex) when (ex is ArgumentException or JsonException or IOExcepti
 { Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, code = "CONFIG_INVALID", error = ex.Message })); Environment.ExitCode = 2; return; }
 var command = args.FirstOrDefault() is "check-config" or "doctor" or "migrate" ? args[0] : null;
 if (command is not null) { Environment.ExitCode = ServerConfiguration.RunCommand(command, options); return; }
+await GitTools.InitializeAsync(Assembly.GetExecutingAssembly(), ServerConfiguration.InstallRoot,
+    ex => Console.Error.WriteLine($"Git runtime unavailable: {ex.Message}"));
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,

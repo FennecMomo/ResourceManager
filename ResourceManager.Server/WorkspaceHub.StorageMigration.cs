@@ -18,6 +18,7 @@ public sealed partial class WorkspaceHub
         rows.Read();
         return new
         {
+            gitRuntime = GitTools.Runtime,
             installRoot = root, dataDirectory = store.DataDirectory, uploadDirectory = UploadRoot,
             destination = Path.Combine(root, "uploads"),
             availableBytes = new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace,

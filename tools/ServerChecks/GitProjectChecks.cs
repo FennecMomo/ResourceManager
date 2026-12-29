@@ -129,7 +129,7 @@ internal static partial class Program
         Require(rowSurface.Background == normal, "project tree hover restored");
         row.SupportsGitProjects = false;
         node.IsSelected = true;
-        await Ready("0.13.0");
+        await Ready("0.13.1");
         Require(rowSurface.Background is GradientBrush && rowSurface.Background != normal, "project tree selection");
         Require(!window.LibraryNew.IsEnabled && !window.LibraryJoinGit.IsEnabled, "unavailable server prevents project mutation");
         Render("unavailable", true);

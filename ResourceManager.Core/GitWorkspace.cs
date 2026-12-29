@@ -78,8 +78,8 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
 
     private static void RequireGit()
     {
-        if (!GitTools.Available) throw new InvalidOperationException("请安装 Git 后重启客户端。");
-        if (!GitTools.HasLfs) throw new InvalidOperationException("请安装 Git LFS 后重启客户端，防止工程大文件缺失。");
+        if (!GitTools.Available) throw new InvalidOperationException("内置 Git 未就绪，请重启客户端并检查运行日志。");
+        if (!GitTools.HasLfs) throw new InvalidOperationException("内置 Git LFS 未就绪，为避免大文件缺失，请重启客户端并检查运行日志。");
     }
 
     private static async Task RequireRoot(string path, CancellationToken ct)

@@ -1,0 +1,48 @@
+using System.IO;
+using ResourceManager.App;
+using ResourceManager.Core;
+
+internal static partial class Program
+{
+    private static async Task CheckEmbeddedGit(string root, bool recovery)
+    {
+        var home = Directory.CreateDirectory(Path.Combine(root, "empty-profile")).FullName;
+        var install = Path.Combine(root, "便携 工具");
+        Environment.SetEnvironmentVariable("PATH", Environment.GetFolderPath(Environment.SpecialFolder.System));
+        Environment.SetEnvironmentVariable("RM_GIT_DIR", null);
+        Environment.SetEnvironmentVariable("HOME", home);
+        Environment.SetEnvironmentVariable("USERPROFILE", home);
+        var assembly = typeof(MainWindow).Assembly;
+        async Task Load()
+        {
+            await GitTools.InitializeAsync(assembly, install, ex => throw new IOException("Embedded Git failed", ex));
+            Require(GitTools.Runtime.Source == "bundled" && GitTools.Available && GitTools.HasLfs,
+                $"embedded {GitTools.Runtime.GitVersion} and {GitTools.Runtime.LfsVersion}");
+        }
+        await Load();
+        var runtime = Directory.GetDirectories(Path.Combine(install, "runtime")).Single();
+        var git = GitTools.Command(install, ["--exec-path"]);
+        var result = (await GitTools.RunAsync(git, default)).Require();
+        Require(git.FileName == Path.Combine(runtime, "MinGit", "cmd", "git.exe") &&
+            Path.GetFullPath(result).StartsWith(runtime + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+            !git.Environment["PATH"]!.Contains("Program Files", StringComparison.OrdinalIgnoreCase),
+            "embedded git, helpers and LFS are resolved without system Git in PATH");
+        Require(File.Exists(Path.Combine(runtime, "NOTICE.md")) && File.Exists(Path.Combine(runtime, "GitLfs.LICENSE.md")) &&
+            File.Exists(Path.Combine(runtime, "MinGit", "LICENSE.txt")), "third-party license notices extracted");
+        if (!recovery) return;
+        var lfs = Path.Combine(runtime, "GitLfs", "git-lfs.exe");
+        var stamp = File.GetLastWriteTimeUtc(lfs);
+        await Load();
+        Require(File.GetLastWriteTimeUtc(lfs) == stamp && Directory.GetDirectories(Path.Combine(install, "runtime")).Length == 1,
+            "healthy runtime reused without rewriting files");
+        File.Delete(lfs);
+        await Load();
+        Require(File.Exists(lfs), "missing LFS repaired offline from embedded package");
+        var config = Path.Combine(runtime, "gitconfig");
+        var original = File.ReadAllBytes(config);
+        File.WriteAllBytes(config, new byte[original.Length]);
+        await Load();
+        Require(File.ReadAllBytes(config).SequenceEqual(original), "same-size modified file repaired");
+        Require(!File.Exists(Path.Combine(home, ".gitconfig")), "self-test leaves global profile untouched");
+    }
+}

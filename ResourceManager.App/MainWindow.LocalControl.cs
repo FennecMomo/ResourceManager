@@ -67,6 +67,7 @@ public partial class MainWindow
             processId = Environment.ProcessId,
             executable = Environment.ProcessPath,
             version = AppVersion,
+            gitRuntime = GitTools.Runtime,
             dataDirectory = store.DataDirectory,
             ready = node.IsRunning,
             exiting,

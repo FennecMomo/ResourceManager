@@ -1,0 +1,35 @@
+<Project>
+  <!-- Windows publish builds are self-contained. Normal source builds and Linux can use system Git. -->
+  <PropertyGroup>
+    <BundleWindowsGit Condition="'$(BundleWindowsGit)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">true</BundleWindowsGit>
+    <WindowsGitCache Condition="'$(WindowsGitCache)' == ''">$(MSBuildThisFileDirectory)../../.tools/windows-git</WindowsGitCache>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BundleWindowsGit)' == 'true'">
+    <_WindowsGitAsset Include="MinGit-2.56.1.2-64-bit.zip">
+      <Url>https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip</Url>
+      <Hash>e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28</Hash>
+      <Key>MinGit</Key>
+    </_WindowsGitAsset>
+    <_WindowsGitAsset Include="git-lfs-windows-amd64-v3.8.1.zip">
+      <Url>https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-windows-amd64-v3.8.1.zip</Url>
+      <Hash>5bb771c12b3dacc535e912d0270a010c209d4da2e63819c5918e3547c2defed9</Hash>
+      <Key>GitLfs</Key>
+    </_WindowsGitAsset>
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)GitLfs.LICENSE.md" LogicalName="ResourceManager.Git.GitLfs.LICENSE.md" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)NOTICE.md" LogicalName="ResourceManager.Git.NOTICE.md" />
+  </ItemGroup>
+
+  <Target Name="PrepareWindowsGit" BeforeTargets="PrepareForBuild"
+          Condition="'$(BundleWindowsGit)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(WindowsGitCache)" />
+    <DownloadFile SourceUrl="%(_WindowsGitAsset.Url)" DestinationFolder="$(WindowsGitCache)"
+                  DestinationFileName="%(_WindowsGitAsset.Identity)" Retries="2" RetryDelayMilliseconds="2000" Timeout="600000"
+                  Condition="!Exists('$(WindowsGitCache)/%(_WindowsGitAsset.Identity)')" />
+    <VerifyFileHash File="$(WindowsGitCache)/%(_WindowsGitAsset.Identity)" Algorithm="SHA256" Hash="%(_WindowsGitAsset.Hash)" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(WindowsGitCache)/%(_WindowsGitAsset.Identity)"
+                        LogicalName="ResourceManager.Git.%(_WindowsGitAsset.Key).zip" />
+      <AssemblyMetadata Include="Bundled%(_WindowsGitAsset.Key)Hash" Value="%(_WindowsGitAsset.Hash)" />
+    </ItemGroup>
+  </Target>
+</Project>

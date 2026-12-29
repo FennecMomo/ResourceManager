@@ -240,7 +240,7 @@ public static partial class WorkspaceEndpoints
 
     private static async Task<IResult> GitJson<T>(Func<Task<T>> action)
     {
-        if (!GitTools.Available) return Results.Json(new { error = "服务器未检测到 Git，请安装后重启服务端。" }, statusCode: 503);
+        if (!GitTools.Available) return Results.Json(new { error = "服务器 Git 工具未就绪，请检查服务端运行日志。" }, statusCode: 503);
         try { return Results.Ok(await action()); }
         catch (WorkspaceException ex) { return Results.Json(new { error = ex.Message }, statusCode: (int)ex.Code); }
         catch (ArgumentException ex) { return Results.Json(new { error = ex.Message }, statusCode: 400); }

@@ -54,7 +54,8 @@ public partial class MainWindow
                 p.Members.Any(m => Matches(m.DeviceId) || Matches(Nickname(m.DeviceId)))).ToArray();
             return new(true, Data: new
             {
-                serverId, hasGit = GitTools.Available, hasLfs = GitTools.HasLfs, total = matches.Length,
+                serverId, hasGit = GitTools.Available, hasLfs = GitTools.HasLfs, gitRuntime = GitTools.Runtime,
+                total = matches.Length,
                 projects = matches.Skip(start).Take(limit).Select(p => Info(p, local[p.Id])).ToArray()
             });
         }

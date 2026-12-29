@@ -46,6 +46,16 @@ internal static partial class Program
             MainWindow? window = null; Host? one = null; Host? two = null;
             try
             {
+                if (gitCheck && (args.Contains("--git-projects-bundled-only") ||
+                    typeof(MainWindow).Assembly.GetManifestResourceNames().Contains("ResourceManager.Git.MinGit.zip")))
+                {
+                    await CheckEmbeddedGit(rootDir, args.Contains("--git-projects-bundled-only"));
+                    if (args.Contains("--git-projects-bundled-only"))
+                    {
+                        Console.WriteLine($"PASS {checks} embedded Windows Git checks");
+                        return;
+                    }
+                }
                 if (args is ["--skill-sync-only", ..] && args.Length <= 2)
                 {
                     CheckClientSkills(rootDir, args.ElementAtOrDefault(1));

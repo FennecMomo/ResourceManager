@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.13.0</Version>
+    <Version>0.13.1</Version>
     <AssemblyName>ResourceManager.Server</AssemblyName>
   </PropertyGroup>
 
@@ -21,4 +21,5 @@
     <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Import Project="..\tools\embedded-git\WindowsGit.targets" />
 </Project>

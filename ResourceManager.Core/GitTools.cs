@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 
 namespace ResourceManager.Core;
@@ -22,10 +23,42 @@ public sealed record GitResult(int ExitCode, string Output, string Error)
 // No shell, interactive password prompts, inherited trace files, or ambient repository overrides.
 public static class GitTools
 {
-    private static readonly string? Executable = Locate("git");
-    private static readonly string? LfsExecutable = Locate("git-lfs");
-    public static bool Available => Executable != null;
-    public static bool HasLfs => LfsExecutable != null;
+    private static readonly Lazy<GitPrograms> SystemTools = new(() => new(Locate("git"), Locate("git-lfs")));
+    private static GitPrograms? bundled;
+    private static GitPrograms Tools => bundled ?? SystemTools.Value;
+    public static bool Available => Tools.Git != null;
+    public static bool HasLfs => Tools.Lfs != null;
+    public static GitRuntimeInfo Runtime { get; private set; } = new("system");
+
+    // Called once before accepting work. Published Windows builds never mix in an unrelated
+    // system Git, including after an extraction or self-test failure.
+    public static async Task InitializeAsync(Assembly host, string directory, Action<Exception> report)
+    {
+        if (!OperatingSystem.IsWindows() || !host.GetManifestResourceNames().Contains("ResourceManager.Git.MinGit.zip")) return;
+        try
+        {
+            var installed = await Task.Run(() => BundledGit.Prepare(host, directory)).ConfigureAwait(false);
+            bundled = installed;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            async Task<string> Version(params string[] args)
+            {
+                var start = Command(installed.Root!, args, server: true);
+                var result = (await RunAsync(start, deadline.Token).ConfigureAwait(false)).Require();
+                return result.Split('\n')[0].Trim();
+            }
+            var git = await Version("--version");
+            var lfs = await Version("lfs", "version");
+            if (!git.StartsWith("git version ") || !lfs.StartsWith("git-lfs/"))
+                throw new InvalidDataException("内置 Git 自检失败。");
+            Runtime = new("bundled", git, lfs);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            bundled = new(null, null);
+            Runtime = new("unavailable");
+            report(ex);
+        }
+    }
 
     private static string? Locate(string tool)
     {
@@ -45,7 +78,8 @@ public static class GitTools
 
     public static ProcessStartInfo Command(string directory, IEnumerable<string> args, bool server = false)
     {
-        var start = new ProcessStartInfo(Executable ?? throw new InvalidOperationException("未找到 Git，请安装 Git 后重启程序。"))
+        var tools = Tools;
+        var start = new ProcessStartInfo(tools.Git ?? throw new InvalidOperationException("Git 工具不可用，请重启资源管理器并检查运行日志。"))
         {
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
             RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
@@ -63,8 +97,17 @@ public static class GitTools
             start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
             start.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
         }
-        else if (LfsExecutable != null)
-            start.Environment["PATH"] = Path.GetDirectoryName(LfsExecutable) + Path.PathSeparator + start.Environment["PATH"];
+        if (tools.Root is { } root)
+        {
+            // The upstream MinGit config includes Program Files. Use our own process-local
+            // defaults instead so a machine without Git has exactly the same LFS behavior.
+            if (!server) start.Environment["GIT_CONFIG_SYSTEM"] = Path.Combine(root, "gitconfig");
+            start.Environment["PATH"] = string.Join(Path.PathSeparator, Path.GetDirectoryName(tools.Git)!,
+                Path.GetDirectoryName(tools.Lfs)!, Path.Combine(root, "MinGit", "ucrt64", "bin"),
+                Path.Combine(root, "MinGit", "usr", "bin"), start.Environment["PATH"]);
+        }
+        else if (!server && tools.Lfs != null)
+            start.Environment["PATH"] = Path.GetDirectoryName(tools.Lfs) + Path.PathSeparator + start.Environment["PATH"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         return start;
     }

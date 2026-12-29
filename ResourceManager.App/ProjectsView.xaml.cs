@@ -79,7 +79,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
             projects = [];
             Display(null);
             Report(row.Status != "在线" ? "请连接服务器后刷新项目。" :
-                "项目需要 0.13.0 或更高版本的服务端，并在服务器安装 Git。", true);
+                "服务器未启用 Git 项目。请升级到自带 Git 的 Windows 服务端 0.13.1 或更高版本，或检查服务器日志。", true);
             return;
         }
         Run("正在读取项目…", ct => Reload(selected?.Id, Local?.Path, ct));
