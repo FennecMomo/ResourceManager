@@ -1,8 +1,8 @@
-# ResourceManager.Server 0.13.0
+# ResourceManager.Server 0.13.1
 
 ## Git 项目
 
-服务端运行账号需要可执行的 Git 2.30 或更新版本。使用系统 PATH 或设置 `RM_GIT_DIR` 为含 git.exe 的绝对目录，重启后在工作区能力中检查 `git-projects-v1`。缺少 Git 不影响原有资源和网站服务。客户端需要 Git 及 Git LFS。LFS 对象由服务端直接收发和校验，无需单独架设 LFS 服务。
+Windows x64 发布包自带 Git 与 Git LFS，无需在服务器额外安装。工具自动释放到安装目录的 `runtime`，重启会修复损坏的工具。检查工作区能力中的 `git-projects-v1` 和管理接口 `GET /admin/api/updates/storage` 返回的 `gitRuntime`，内置工具的 source 为 bundled。客户端使用 Windows 1.18.1 或更高版本即可免安装。Linux 与普通源码构建需要在运行账号下提供 Git 2.30 或更新版本，可设置 `RM_GIT_DIR`。
 
 使用同一工作区业务端口，通过 Git Smart HTTP 协议传输。每个项目有独立访问名单，关联资源目录不会向该目录的读者授权。仅通过已连接客户端获取临时项目凭据，请勿公开匿名仓库或把凭据存进远程地址。公网访问应在现有 HTTPS 入口上保持请求主机和协议一致，允许 Git 与 LFS 大文件流式传输。
 

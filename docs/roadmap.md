@@ -1,10 +1,11 @@
 # ResourceManager 开发待办与版本路线
 
-最近更新于 2026-12-29。Windows 客户端 1.18.0 测试版，Android 0.1.2 测试版，独立服务端 0.13.0。
+最近更新于 2026-12-29。Windows 客户端 1.18.1 测试版，Android 0.1.2 测试版，独立服务端 0.13.1。
 
 ## 当前状态
 
-- Windows 1.18.0 与 Server 0.13.0 开发版已实现[Git 项目第一阶段](git-projects.md)，包括仓库托管、成员、LFS、客户端协作和 14 个 MCP 工具。尚未部署到办公室。
+- Windows 1.18.1 与 Server 0.13.1 已内置 Git 和 Git LFS，首次启动自动准备，无需额外安装。
+- Windows 1.18.0 与 Server 0.13.0 已实现[Git 项目第一阶段](git-projects.md)，包括仓库托管、成员、LFS、客户端协作和 14 个 MCP 工具。
 - Windows 1.17.1 和 Server 0.12.2 修复已有网址误署名，保留链接管理权限和托管网站的发布者。
 - Windows 1.17.0 将网站、工具箱和资源库协作接入 MCP。已安装的原版配套 Skill 随客户端更新，可直接读取内置说明。
 

@@ -1,8 +1,8 @@
-# 服务器连接与部署（客户端 1.18.0 / 服务端 0.13.0）
+# 服务器连接与部署（客户端 1.18.1 / 服务端 0.13.1）
 
 ## Git 项目
 
-Windows 客户端 1.18.0 的入口为“资源库 → 项目”。在服务端 0.13.0 的实际运行账号下检查 `git --version`。需要 Git 2.30 或更高版本，安装后重启服务端。自定义位置可设置 `RM_GIT_DIR` 为包含 Git 可执行文件的绝对目录。检查业务端口的 `GET /api/v1/workspace/capabilities`，应包含 `git-projects-v1`。缺少 Git 时其他业务继续使用。操作本机工程的设备还需能运行 `git lfs version`。
+Windows 客户端 1.18.1 的入口为“资源库 → 项目”。Windows 服务端 0.13.1 与客户端均自带 MinGit 和 Git LFS。首次运行由程序将它们释放到各自的 `runtime` 目录，校验并执行版本自检，不修改系统 PATH。客户端运行目录位于所选资料目录，服务端使用安装根目录。业务端口的 `GET /api/v1/workspace/capabilities` 应包含 `git-projects-v1`。管理端口的 `GET /admin/api/updates/storage` 返回 `gitRuntime`，应显示 `source=bundled` 及两个版本号。启动检查失败时保留其他业务，检查目录权限、可用空间和日志后重启可离线恢复。Linux 和普通源码构建需要安装 Git，可设置 `RM_GIT_DIR`。
 
 Git Smart HTTP 与 LFS 使用工作区的同一业务端口，默认 37644。无需额外端口。外部网络使用 HTTPS，反向代理应保留 Host、Authorization、GET、POST、PUT 和大请求流。在代理终止 TLS 时，用代理本身的协议覆盖 `X-Forwarded-Proto` 并传入 `https`，让 LFS 生成对应的 HTTPS 上传和下载地址。Git 项目的写入使用工作区审批后的仓库成员权限。单个 LFS 对象最大为 64 GiB，若服务器配置的文件上限更低则取更低值。单次 Git 推送请求上限为 64 GiB。
 
@@ -180,7 +180,7 @@ Windows 0.10.1 全新安装写入 `"upload-dir": "./uploads"`。服务端从安�
 
 ### 服务端更新
 
-**从 0.11.0、0.12.0 或 0.12.1 升级至 0.12.2** 可在“服务端更新”选择本地原始签名包 `ResourceManager.Server-0.12.2-win-x64.zip`，校验通过且没有进行中的传输时点“更新并重启”。启动后核对原服务器身份、上传目录、资源列表及提醒任务。工具箱的本机提醒和备忘录独立于服务器，更新客户端即可使用。
+**从 0.12.2 或 0.13.0 升级至 0.13.1** 可在“服务端更新”选择本地原始签名包 `ResourceManager.Server-0.13.1-win-x64.zip`，校验通过且没有进行中的传输时点“更新并重启”。启动后核对原服务器身份、上传目录、资源列表及提醒任务。工具箱的本机提醒和备忘录独立于服务器，更新客户端即可使用。
 
 **从 0.7.0 或 0.7.1 安装版升级** 时，在[服务端更新](http://127.0.0.1:37646/admin/updates.html)中点“选择本地 ZIP 包”，选择 0.10.0 原始 ZIP，无需解压、重装或先升级到中间版本。0.7.0 需在服务器本机操作，0.7.1 默认也能从内网管理页选包。浏览器读取所在电脑上的 ZIP，自动检查的更新目录位于服务器上。已有 0.7.2 的 Windows 安装版可直接按下方步骤从局域网更新。
 
@@ -201,6 +201,8 @@ Windows 0.10.1 全新安装写入 `"upload-dir": "./uploads"`。服务端从安�
 - 结果见管理页，或安装目录的 `updates\status.json`。最近一次成功更新前的程序在 `updates\<编号>\previous`，数据库和配置在同级 `snapshot`。异常断电或自动恢复失败时先停服，备份当前数据和更新现场，核对版本后成套恢复。更新快照不包含上传文件和附件，请保留常规备份。
 
 ### 构建签名包
+
+发布 Windows x64 版本时，MSBuild 按 `tools/embedded-git/WindowsGit.targets` 下载已固定版本的官方 MinGit 和 Git LFS ZIP，逐个核对 SHA-256 后嵌入单文件程序。默认缓存位于 `.tools/windows-git`，离线构建可预先放好同名且校验值一致的原始包。缓存只供构建使用，运行时不再下载。程序同时保留原许可文件和源代码链接。无需改变签名包清单。
 
 用 PowerShell 7.2 以上执行以下命令。发布者使用与 `ResourceManager.Server/ReleaseKey.pub` 配对的 Windows 当前用户 DPAPI 密钥 `%LOCALAPPDATA%\ResourceManager.Publisher\release-key.dpapi`，或通过受保护的 `RM_SERVER_SIGNING_KEY` 提供 Base64 编码的 PKCS#8 私钥。私钥不进入仓库、安装包或日志。迁移发布机前需单独安全备份签名密钥。
 

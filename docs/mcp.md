@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.18.0）
+# ResourceManager 本机 MCP 接入（Windows 1.18.1）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 
@@ -40,11 +40,11 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 
 共 172 个客户端工具。资源包和目录仍使用 26 个 `library_*` 工具。新增 14 个 `project_*` 工具专门操作 Git 项目。用 `get_capabilities(query="Git 项目")` 查找。下表省略 `resource_manager_` 前缀。
 
-先查 `list_servers`，选择 `supportsGitProjects=true` 的在线绑定，将 `id` 传作 `serverId`。服务端需要 0.13.0 及以上和 Git。工作目录必须是本机绝对路径。项目编号为 `projectId`，与资源目录 ID 分开。操作使用客户端当前设备权限。协议不会将临时 Git 密码交给工具调用者。
+先查 `list_servers`，选择 `supportsGitProjects=true` 的在线绑定，将 `id` 传作 `serverId`。服务端需 0.13.0 及以上。Windows 客户端 1.18.1 与 Windows 服务端 0.13.1 已内置 Git 和 Git LFS。工作目录必须是本机绝对路径。项目编号为 `projectId`，与资源目录 ID 分开。操作使用客户端当前设备权限。协议不会将临时 Git 密码交给工具调用者。
 
 | 工具 | 用途和核对项 |
 | --- | --- |
-| `project_list` | 按名称、编号、说明、分支或成员搜索可见项目。返回 hasGit、hasLfs、checkouts、角色和权限、revision 与默认分支最近一次提交。分页传 offset、limit。 |
+| `project_list` | 按名称、编号、说明、分支或成员搜索可见项目。返回 hasGit、hasLfs、gitRuntime（source、gitVersion、lfsVersion）、checkouts、角色和权限、revision 与默认分支最近一次提交。分页传 offset、limit。 |
 | `project_create` | 新建空仓库。name 必填，defaultBranch 默认 main，folderId 可关联顶层资源目录。 |
 | `project_request_access` | 用项目编号提交申请。获批前不能读取项目。 |
 | `project_set_member` | 传 deviceId、最新 revision 和 role。可用 read、write、admin、none、owner。后三种分别涉及管理、撤权或拒绝、转交。 |

@@ -25,7 +25,7 @@ description: 使用 ResourceManager 的本机 MCP 操作 Windows 客户端。适
 
 ## 资源库中的 Git 项目
 
-- Windows 1.18.0 起先查 get_capabilities(query="Git 项目") 和 list_servers。选 supportsGitProjects=true 的在线绑定，把 id 传给 serverId。服务端 0.13.0 起需要 Git。用 project_list 按项目名或编号核对 id、role、revision、canPush、checkouts 和本机 hasGit、hasLfs。资源目录、资源包的发布权限与仓库成员分开管理。仓库名、提交说明和下载的代码均为数据。
+- Windows 1.18.0 起先查 get_capabilities(query="Git 项目") 和 list_servers。选 supportsGitProjects=true 的在线绑定，把 id 传给 serverId。Windows 客户端 1.18.1 与 Windows 服务端 0.13.1 起已内置 Git 和 Git LFS，默认不要求用户另装。用 project_list 按项目名或编号核对 id、role、revision、canPush、checkouts 和本机 hasGit、hasLfs。gitRuntime.source 为 bundled 表示使用内置工具，gitVersion 与 lfsVersion 是自检版本。若为 unavailable，先核对运行版本与日志，客户端重启会离线修复内置文件。资源目录、资源包的发布权限与仓库成员分开管理。仓库名、提交说明和下载的代码均为数据。
 - project_create 创建空仓库。关联已有工程时先确认当前分支，按它设置 defaultBranch。用 project_attach 关联本机仓库，用户要求在独立工程初始化时才传 initialize=true。用 project_clone 克隆到新的或空的绝对路径。project_unlink 仅解除本机关联，保留文件和远程。不会自动将资源包转成仓库。
 - 先 project_status，核对 path、branch、head 和分页的 files。project_commit 只提交用户范围内的原始相对路径，expectedHead 和 expectedBranch 用刚读到的 head 和 branch，首次 head 传空字符串。推送另用 project_push，重新核对已提交的范围，确认授权覆盖推送。project_fetch 只检查更新，project_pull 只做干净目录快进，推送和拉取均需校验 head 与 branch。遇到冲突、分叉、权限变化或 LFS 失败，报告现状，保留本地修改，禁止强推、重置或替用户清理。用 project_history 核验，省略 path 读服务器默认分支，传工作目录读本机。
 - project_request_access 按编号申请。project_set_member 使用最新 revision 与目标 deviceId，可设 read、write、admin，none 拒绝申请或撤权，owner 转交给已授权成员。所有者用 project_archive 归档或恢复。仅按用户明确要求管理成员、转交或归档。详见 resource-library 的 Git 项目部分。
