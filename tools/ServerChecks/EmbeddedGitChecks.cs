@@ -30,14 +30,31 @@ internal static partial class Program
         Require(File.Exists(Path.Combine(runtime, "NOTICE.md")) && File.Exists(Path.Combine(runtime, "GitLfs.LICENSE.md")) &&
             File.Exists(Path.Combine(runtime, "MinGit", "LICENSE.txt")), "third-party license notices extracted");
         if (!recovery) return;
+        Require(BundledGit.MatchesInventory(assembly, runtime), "the embedded file inventory matches a fresh installation");
         var lfs = Path.Combine(runtime, "GitLfs", "git-lfs.exe");
         var stamp = File.GetLastWriteTimeUtc(lfs);
         await Load();
         Require(File.GetLastWriteTimeUtc(lfs) == stamp && Directory.GetDirectories(Path.Combine(install, "runtime")).Length == 1,
             "healthy runtime reused without rewriting files");
         File.Delete(lfs);
+        Require(!BundledGit.MatchesInventory(assembly, runtime), "missing LFS invalidates inventory");
         await Load();
         Require(File.Exists(lfs), "missing LFS repaired offline from embedded package");
+        var license = Path.Combine(runtime, "MinGit", "LICENSE.txt");
+        var expected = File.ReadAllBytes(license);
+        var modified = expected.ToArray();
+        modified[^1] ^= 1;
+        var originalStamp = File.GetLastWriteTimeUtc(license);
+        File.WriteAllBytes(license, modified);
+        File.SetLastWriteTimeUtc(license, originalStamp);
+        Require(!BundledGit.MatchesInventory(assembly, runtime), "same length and timestamp do not skip file verification");
+        await Load();
+        Require(File.ReadAllBytes(license).SequenceEqual(expected) && BundledGit.MatchesInventory(assembly, runtime),
+            "modified archive member repaired offline before use");
+        var unexpected = Path.Combine(runtime, "unlisted.txt");
+        File.WriteAllText(unexpected, "unknown");
+        Require(!BundledGit.MatchesInventory(assembly, runtime), "unexpected files invalidate inventory");
+        File.Delete(unexpected);
         var config = Path.Combine(runtime, "gitconfig");
         var original = File.ReadAllBytes(config);
         File.WriteAllBytes(config, new byte[original.Length]);

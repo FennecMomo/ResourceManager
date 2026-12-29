@@ -19,6 +19,36 @@
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)NOTICE.md" LogicalName="ResourceManager.Git.NOTICE.md" />
   </ItemGroup>
 
+  <!-- Pin the per-file hashes inside the same executable as the verified archives.
+       Healthy installations can check the extracted files without touching the large archives. -->
+  <UsingTask TaskName="WriteWindowsGitInventory" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Archive ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using (var stream = File.OpenRead(Archive))
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
+        using (var hash = SHA256.Create())
+        using (var writer = new BinaryWriter(File.Create(Destination)))
+        {
+            foreach (var file in zip.Entries)
+            {
+                if (file.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+                writer.Write(file.FullName);
+                writer.Write(file.Length);
+                using (var source = file.Open()) writer.Write(hash.ComputeHash(source));
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
   <Target Name="PrepareWindowsGit" BeforeTargets="PrepareForBuild"
           Condition="'$(BundleWindowsGit)' == 'true' and '$(DesignTimeBuild)' != 'true'">
     <MakeDir Directories="$(WindowsGitCache)" />
@@ -26,6 +56,15 @@
                   DestinationFileName="%(_WindowsGitAsset.Identity)" Retries="2" RetryDelayMilliseconds="2000" Timeout="600000"
                   Condition="!Exists('$(WindowsGitCache)/%(_WindowsGitAsset.Identity)')" />
     <VerifyFileHash File="$(WindowsGitCache)/%(_WindowsGitAsset.Identity)" Algorithm="SHA256" Hash="%(_WindowsGitAsset.Hash)" />
+    <MakeDir Directories="$(IntermediateOutputPath)" Condition="'$(BundleWindowsGitInventory)' == 'true'" />
+    <WriteWindowsGitInventory Condition="'$(BundleWindowsGitInventory)' == 'true'"
+                              Archive="$(WindowsGitCache)/%(_WindowsGitAsset.Identity)"
+                              Destination="$(IntermediateOutputPath)%(_WindowsGitAsset.Key).inventory" />
+    <ItemGroup Condition="'$(BundleWindowsGitInventory)' == 'true'">
+      <EmbeddedResource Include="$(IntermediateOutputPath)%(_WindowsGitAsset.Key).inventory"
+                        LogicalName="ResourceManager.Git.%(_WindowsGitAsset.Key).inventory" />
+      <FileWrites Include="$(IntermediateOutputPath)%(_WindowsGitAsset.Key).inventory" />
+    </ItemGroup>
     <ItemGroup>
       <EmbeddedResource Include="$(WindowsGitCache)/%(_WindowsGitAsset.Identity)"
                         LogicalName="ResourceManager.Git.%(_WindowsGitAsset.Key).zip" />

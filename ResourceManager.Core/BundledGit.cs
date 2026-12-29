@@ -43,21 +43,52 @@ internal static class BundledGit
         catch { stream.Dispose(); throw; }
     }
 
-    private sealed record Entry(long Length, Func<Stream> Open);
-
-    private static void AddArchive(Dictionary<string, Entry> files, ZipArchive zip, string prefix, string strip = "")
+    private sealed record Entry(long Length, Func<Stream>? Source, byte[]? Digest = null)
     {
-        foreach (var file in zip.Entries)
+        public Stream Open() => Source?.Invoke() ?? throw new InvalidDataException("内置 Git 文件来源缺失。");
+
+        public bool Matches(Stream actual)
         {
-            if (file.FullName.EndsWith('/')) continue;
-            if (!file.FullName.StartsWith(strip, StringComparison.Ordinal))
-                throw new InvalidDataException("内置 Git 目录格式无效。");
-            var name = file.FullName[strip.Length..];
+            var bytes = SHA256.HashData(actual);
+            if (Digest != null) return Digest.AsSpan().SequenceEqual(bytes);
+            using var source = Open();
+            return SHA256.HashData(source).AsSpan().SequenceEqual(bytes);
+        }
+    }
+
+    private static void AddEntries(Dictionary<string, Entry> files, Dictionary<string, Entry> entries, string prefix)
+    {
+        var strip = prefix == "GitLfs"
+            ? entries.Keys.Single(path => path.EndsWith("/git-lfs.exe", StringComparison.Ordinal))[..^"git-lfs.exe".Length]
+            : "";
+        foreach (var (path, entry) in entries)
+        {
+            if (!path.StartsWith(strip, StringComparison.Ordinal)) throw new InvalidDataException("内置 Git 目录格式无效。");
+            var name = path[strip.Length..];
             if (name.Contains('\\') || name.Contains(':') || name.Split('/').Any(p => p is "." or ".." or ""))
                 throw new InvalidDataException("内置 Git 含无效路径。");
-            var relative = Path.Combine(prefix, name.Replace('/', Path.DirectorySeparatorChar));
-            files.Add(relative, new(file.Length, file.Open));
+            files.Add(Path.Combine(prefix, name.Replace('/', Path.DirectorySeparatorChar)), entry);
         }
+    }
+
+    private static Dictionary<string, Entry> Contents(ZipArchive zip) =>
+        zip.Entries.Where(e => !e.FullName.EndsWith('/')).ToDictionary(e => e.FullName, e => new Entry(e.Length, e.Open));
+
+    private static Dictionary<string, Entry> Inventory(Assembly assembly, string prefix)
+    {
+        using var input = Asset(assembly, prefix + ".inventory");
+        using var reader = new BinaryReader(input);
+        var result = new Dictionary<string, Entry>();
+        while (input.Position < input.Length)
+        {
+            var name = reader.ReadString();
+            var length = reader.ReadInt64();
+            var digest = reader.ReadBytes(32);
+            if (length < 0 || digest.Length != 32) throw new InvalidDataException("内置 Git 清单无效。");
+            result.Add(name, new(length, null, digest));
+        }
+        if (result.Count == 0) throw new InvalidDataException("内置 Git 清单为空。");
+        return result;
     }
 
     // Verify the cache directly against embedded resources.
@@ -77,8 +108,7 @@ internal static class BundledGit
                 if (!files.TryGetValue(Path.GetRelativePath(root, item.FullName), out var expected) ||
                     item is not FileInfo file || file.Length != expected.Length) return false;
                 using var actual = file.OpenRead();
-                using var source = expected.Open();
-                if (!SHA256.HashData(source).AsSpan().SequenceEqual(SHA256.HashData(actual))) return false;
+                if (!expected.Matches(actual)) return false;
                 found++;
             }
         }
@@ -115,18 +145,9 @@ internal static class BundledGit
         }
     }
 
-    internal static GitPrograms Prepare(Assembly assembly, string directory)
+    private static Dictionary<string, Entry> SupportFiles(Assembly assembly)
     {
-        var meta = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Where(a =>
-            a.Key is "BundledMinGitHash" or "BundledGitLfsHash").ToDictionary(a => a.Key, a => a.Value!);
-        if (!meta.TryGetValue("BundledMinGitHash", out var gitHash) || !meta.TryGetValue("BundledGitLfsHash", out var lfsHash))
-            throw new InvalidDataException("内置 Git 版本信息缺失。");
-        using var minGit = Verified(assembly, "MinGit", gitHash);
-        using var gitLfs = Verified(assembly, "GitLfs", lfsHash);
         var files = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-        AddArchive(files, minGit, "MinGit");
-        var lfsName = gitLfs.Entries.Single(f => f.FullName.EndsWith("/git-lfs.exe", StringComparison.Ordinal)).FullName;
-        AddArchive(files, gitLfs, "GitLfs", lfsName[..^"git-lfs.exe".Length]);
         foreach (var name in new[] { "NOTICE.md", "GitLfs.LICENSE.md" })
         {
             using var source = Asset(assembly, name);
@@ -134,11 +155,39 @@ internal static class BundledGit
         }
         var config = Encoding.UTF8.GetBytes(DefaultConfig + "\n");
         files.Add("gitconfig", new(config.Length, () => new MemoryStream(config, writable: false)));
+        return files;
+    }
+
+    // Read the checksums from the program, never from the writable installation.
+    // Keep the original archive verification path for cold starts, repair and older hosts.
+    internal static bool MatchesInventory(Assembly assembly, string root)
+    {
+        if (!Directory.Exists(root) || !assembly.GetManifestResourceNames().Contains(Prefix + "MinGit.inventory")) return false;
+        var files = SupportFiles(assembly);
+        AddEntries(files, Inventory(assembly, "MinGit"), "MinGit");
+        AddEntries(files, Inventory(assembly, "GitLfs"), "GitLfs");
+        return Matches(root, files);
+    }
+
+    internal static GitPrograms Prepare(Assembly assembly, string directory)
+    {
+        var meta = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Where(a =>
+            a.Key is "BundledMinGitHash" or "BundledGitLfsHash").ToDictionary(a => a.Key, a => a.Value!);
+        if (!meta.TryGetValue("BundledMinGitHash", out var gitHash) || !meta.TryGetValue("BundledGitLfsHash", out var lfsHash))
+            throw new InvalidDataException("内置 Git 版本信息缺失。");
         var runtime = Directory.CreateDirectory(Path.Combine(directory, "runtime")).FullName;
         if (File.GetAttributes(runtime).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("不支持链接的 Git 工具目录。");
         var root = Path.Combine(runtime, $"git-{gitHash[..12]}-{lfsHash[..12]}");
+        var programs = new GitPrograms(Path.Combine(root, "MinGit", "cmd", "git.exe"), Path.Combine(root, "GitLfs", "git-lfs.exe"), root);
+        if (MatchesInventory(assembly, root)) return programs;
+
+        var files = SupportFiles(assembly);
+        using var minGit = Verified(assembly, "MinGit", gitHash);
+        using var gitLfs = Verified(assembly, "GitLfs", lfsHash);
+        AddEntries(files, Contents(minGit), "MinGit");
+        AddEntries(files, Contents(gitLfs), "GitLfs");
         Install(root, files);
-        return new(Path.Combine(root, "MinGit", "cmd", "git.exe"), Path.Combine(root, "GitLfs", "git-lfs.exe"), root);
+        return programs;
     }
 }
