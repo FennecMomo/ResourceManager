@@ -114,7 +114,13 @@ public partial class MainWindow : Window
         this.startedWithWindows = startedWithWindows;
         feedbackSecrets = new FeedbackSecretStore(NodeDefaults.DataDirectory);
         InitializeComponent();
-        if (desktopIntegration) InitializeStorage();
+        if (desktopIntegration)
+        {
+            // Start verification in parallel with the first layout. Only local Git operations wait for it.
+            _ = GitTools.InitializeAsync(typeof(App).Assembly, store.DataDirectory,
+                ex => AppLog.Write("内置 Git 工具初始化失败", ex), updateCancellation.Token);
+            InitializeStorage();
+        }
         PreviewMouseWheel += MainWindow_PreviewMouseWheel;
         AddHandler(System.Windows.Controls.Primitives.ScrollBar.ScrollEvent, new RoutedEventHandler(InterruptWheel), true);
         AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent, new RoutedEventHandler(InterruptWheel), true);
@@ -158,8 +164,8 @@ public partial class MainWindow : Window
         SetSidebarUpdateState(UpdateIndicatorState.Checking);
         pendingAvatar = settings.Profile.Avatar;
         AvatarPreview.Source = AvatarImage(pendingAvatar);
-        InitializeSettingsEditor();
-        UpdateIdentity();
+        InitializeSettingsEditor(settings);
+        UpdateIdentity(settings);
         using var source = Assembly.GetExecutingAssembly().GetManifestResourceStream("ResourceManager.AppIcon.ico")
             ?? throw new InvalidOperationException("缺少应用图标资源。");
         using var iconBytes = new MemoryStream();
@@ -187,7 +193,8 @@ public partial class MainWindow : Window
             feedbackDraftTimer.Stop();
             SaveFeedbackDraft();
         };
-        RefreshLocalView();
+        // File metadata can wait on disconnected shares. The publication page reads it when opened.
+        if (!desktopIntegration) RefreshLocalView();
         RefreshPeersView();
         RefreshGatewaysView();
         RefreshFavoritesView();
@@ -352,14 +359,22 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateIdentity()
+    private int addressQuery;
+    private async void UpdateIdentity(AppSettings? settings = null)
     {
-        var settings = store.GetSettings();
+        settings ??= store.GetSettings();
         IdentityText.Text = settings.Profile.Nickname;
-        var ips = Dns.GetHostAddresses(Dns.GetHostName())
-            .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a))
-            .Select(a => a.ToString()).Take(3).ToArray();
-        AddressText.Text = (ips.Length == 0 ? "本机 IP 未找到" : string.Join(" / ", ips)) + $" : {settings.ListenPort}";
+        var query = ++addressQuery;
+        string[] ips = [];
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync(Dns.GetHostName(), AddressFamily.InterNetwork, updateCancellation.Token);
+            ips = addresses.Where(a => !IPAddress.IsLoopback(a)).Select(a => a.ToString()).Take(3).ToArray();
+        }
+        catch (OperationCanceledException) when (updateCancellation.IsCancellationRequested) { return; }
+        catch (SocketException ex) { AppLog.Write("本机地址查询失败", ex); }
+        if (!exiting && query == addressQuery)
+            AddressText.Text = (ips.Length == 0 ? "本机 IP 未找到" : string.Join(" / ", ips)) + $" : {settings.ListenPort}";
     }
 
     private void SetStatus(string text) => StatusText.Text = text;
@@ -802,7 +817,11 @@ public partial class MainWindow : Window
         UpdatePageHeader();
         var navigation = ++pageGeneration;
         Sites?.SetActive(Tabs.SelectedItem == WebsitesTab);
-        if (Tabs.SelectedItem != LibraryTab) coverLoad?.Cancel();
+        if (Tabs.SelectedItem != LibraryTab)
+        {
+            CancelLibraryRefresh();
+            coverLoad?.Cancel();
+        }
         if (IsLoaded)
         {
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
@@ -2545,6 +2564,8 @@ public partial class MainWindow : Window
         aiRequestWindow?.Close();
         await aiRequests.DisposeAsync();
         updateCancellation.Cancel();
+        pendingPeerRefresh?.Stop();
+        if (chatDesktopIntegration) await GitTools.Initialization;
         chatResourceCancellation?.Cancel();
         try { await ChatClipboardPreparationTask; }
         catch (Exception ex) { AppLog.Write("退出时等待聊天图片准备失败", ex); }

@@ -43,6 +43,21 @@ internal static partial class Program
         Layout();
         await Until(() => Control<Image>("LibraryPicture").Source is BitmapSource { IsFrozen: true });
         Require(true, "visible cover decoded and ready for cross-thread use");
+        var original = LibraryArtwork.Decode(artwork);
+        var reduced = LibraryArtwork.Decode(artwork, 320);
+        Require(reduced.PixelWidth <= 320 && reduced.PixelHeight <= 200 && reduced.PixelWidth <= original.PixelWidth &&
+            reduced.IsFrozen && reduced is WriteableBitmap, "bounded, detached gallery pixels");
+        var reload = (Task)typeof(MainWindow).GetMethod("RefreshWarmLibraryAsync", Private)!.Invoke(window, [row])!;
+        var searchWhileLoading = Control<TextBox>("LibraryQuery");
+        searchWhileLoading.Text = "此内容不存在";
+        Require(tab.IsEnabled && list.Items.Count == 0 && !reload.IsCompleted, "warm refresh keeps the search field active");
+        await reload;
+        Require(searchWhileLoading.Text == "此内容不存在" && list.Items.Count == 0, "response respects the newer search");
+        searchWhileLoading.Clear();
+        Layout();
+        var warm = list.ItemsSource;
+        await (Task)typeof(MainWindow).GetMethod("RefreshWarmLibraryAsync", Private)!.Invoke(window, [row])!;
+        Require(ReferenceEquals(warm, list.ItemsSource), "fresh server response reuses unchanged gallery");
         var batch = Enumerable.Range(1, 299).Select(i => item with { Name = $"部件 {i:D3}", Id = $"unit{i:D3}" });
         window.ApplyLibraryCatalog(row, new(new([covered, ..batch], [], [])), null, null, true);
         Layout();
@@ -65,11 +80,33 @@ internal static partial class Program
         Layout(1010);
         Require(panel.End == 300 && panel.Children.Count < 25, "compact window reaches end");
         var search = Control<TextBox>("LibraryQuery");
+        void VerifyCards(string reason)
+        {
+            Layout();
+            Require(panel.Children.Count == panel.End - panel.First && Enumerable.Range(panel.First, panel.Children.Count)
+                .All(i => list.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem container &&
+                    ReferenceEquals(container.Content, list.Items[i]) && ReferenceEquals(container.DataContext, list.Items[i]) &&
+                    container.IsSelected == (i == list.SelectedIndex)), reason);
+        }
+        var beforeTyping = list.ItemsSource;
+        SetVisualState(search, UIElement.IsFocusedProperty, true);
+        search.Text = "部件 1";
+        search.Text = "部件 2";
+        search.Text = "部件 29";
+        Require(ReferenceEquals(beforeTyping, list.ItemsSource) && list.Items.Count == 300, "rapid text input avoids intermediate list rebuilds");
+        await Until(() => list.Items.Count == 10);
+        Require(Control<TextBlock>("LibraryTitle").Text.StartsWith("部件 29"), "latest search wins while typing");
+        VerifyCards("filtered cards keep the correct item, template context and selection");
+        SetVisualState(search, UIElement.IsFocusedProperty, false);
         search.Text = "部件 296";
         Layout();
         Require(list.Items.Count == 1 && panel.VerticalOffset == 0 && panel.Children.Count == 1, "filter resets offset and containers");
         search.Clear();
-        Layout();
+        VerifyCards("clearing a filter restores the right visible rows");
+        search.Text = "部件 29";
+        VerifyCards("replacing the visible result set rebinds every card");
+        search.Clear();
+        VerifyCards("second clear leaves no recycled selection or old content");
         var items = list.ItemsSource;
         for (int i = 0; i < 5; i++) { tabs.SelectedIndex = 0; tabs.SelectedItem = tab; Layout(); }
         Require(ReferenceEquals(items, list.ItemsSource) && list.Items.Count == 300 && Panel().Children.Count < 25,

@@ -73,6 +73,7 @@ public partial class MainWindow
 
     private void SetProjectMode(bool enabled)
     {
+        CancelLibraryRefresh();
         gitProjects = enabled;
         coverLoad?.Cancel();
         LibraryFeedback.Clear();

@@ -25,23 +25,39 @@ public partial class MainWindow
         var previous = StorageBootstrap.Locations.Read()?.PreviousDirectory;
         OldStorageButton.Visibility = previous is null ? Visibility.Collapsed : Visibility.Visible;
         storageTimer.Tick += async (_, _) => await RefreshStorageUsageAsync();
-        storageTimer.Start();
         storageWatcher = new FileSystemWatcher(store.DataDirectory)
         {
-            IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size,
-            EnableRaisingEvents = true
+            IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size
         };
         storageWatcher.Changed += (_, _) => storageDirty = true;
         storageWatcher.Created += (_, _) => storageDirty = true;
         storageWatcher.Deleted += (_, _) => storageDirty = true;
         storageWatcher.Renamed += (_, _) => storageDirty = true;
         storageWatcher.Error += (_, _) => storageDirty = true;
-        _ = RefreshStorageUsageAsync();
+        IsVisibleChanged += (_, _) => UpdateStorageMonitoring();
+        StateChanged += (_, _) => UpdateStorageMonitoring();
+        Loaded += (_, _) => UpdateStorageMonitoring();
+    }
+
+    private void UpdateStorageMonitoring()
+    {
+        if (exiting || !IsLoaded || storageWatcher == null) return;
+        var visible = IsVisible && WindowState != WindowState.Minimized;
+        if (storageTimer.IsEnabled == visible) return;
+        storageWatcher.EnableRaisingEvents = visible;
+        if (!visible)
+        {
+            storageTimer.Stop();
+            storageDirty = true;
+            return;
+        }
+        storageTimer.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => _ = RefreshStorageUsageAsync());
     }
 
     private async Task RefreshStorageUsageAsync()
     {
-        if (measuringStorage || exiting) return;
+        if (measuringStorage || exiting || !storageTimer.IsEnabled) return;
         // Disk availability is refreshed every minute; full scans are limited to once per five minutes.
         measuringStorage = true;
         try

@@ -13,16 +13,17 @@ namespace ResourceManager.App;
 
 internal static class LibraryArtwork
 {
-    internal static BitmapSource Decode(byte[] bytes)
+    internal static BitmapSource Decode(byte[] bytes, int maxWidth = 640)
     {
-        using var stream = new MemoryStream(bytes);
-        var bitmap = new BitmapImage();
-        bitmap.BeginInit();
-        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.StreamSource = stream;
-        bitmap.DecodePixelWidth = 640;
-        bitmap.EndInit();
-        if (bitmap.PixelHeight > 4096) throw new InvalidDataException("图片过高。");
+        using var stream = new MemoryStream(bytes, writable: false);
+        var source = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        if ((long)source.PixelWidth * source.PixelHeight > 80_000_000)
+            throw new InvalidDataException("图片过大。");
+        var width = Math.Clamp(maxWidth, 1, 640);
+        var scale = Math.Min(1, Math.Min((double)width / source.PixelWidth, width * .625 / source.PixelHeight));
+        BitmapSource pixels = scale < 1 ? new TransformedBitmap(source, new ScaleTransform(scale, scale)) : source;
+        // Detach the decoded pixels so the image does not keep the input byte[] or decoder alive.
+        var bitmap = new WriteableBitmap(pixels);
         bitmap.Freeze();
         return bitmap;
     }

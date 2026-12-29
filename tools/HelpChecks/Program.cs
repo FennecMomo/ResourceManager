@@ -391,14 +391,17 @@ internal static class Program
         var tabs = main.Tabs;
         var down = MainWindow.CreatePageTransition(tabs, true);
         down.Begin(tabs, true);
-        down.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(120), TimeSeekOrigin.BeginTime);
-        Require(tabs.RenderTransform.Value.OffsetY > 60 && tabs.Opacity is > .4 and < .6,
+        down.SeekAlignedToLastTick(tabs, TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        Require(tabs.Opacity >= .75 && tabs.RenderTransform.Value.M11 == 1 && tabs.RenderTransform.Value.M22 == 1,
+            "first frame remains readable at native scale");
+        down.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(40), TimeSeekOrigin.BeginTime);
+        Require(tabs.RenderTransform.Value.OffsetY is > 12 and < 30 && tabs.Opacity is > .8 and < 1,
             "forward transition travels visibly before settling");
         var up = MainWindow.CreatePageTransition(tabs, false);
         up.Begin(tabs, true);
-        up.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(120), TimeSeekOrigin.BeginTime);
-        Require(tabs.RenderTransform.Value.OffsetY < -60, "reversing midway replaces the previous transition");
-        up.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(400), TimeSeekOrigin.BeginTime);
+        up.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(40), TimeSeekOrigin.BeginTime);
+        Require(tabs.RenderTransform.Value.OffsetY is < -12 and > -30, "reversing midway replaces the previous transition");
+        up.SeekAlignedToLastTick(tabs, TimeSpan.FromMilliseconds(190), TimeSeekOrigin.BeginTime);
         Require(tabs.RenderTransform.Value.IsIdentity && tabs.Opacity == 1, "pages settle fully opaque at their own position");
         up.Remove(tabs);
         down.Remove(tabs);

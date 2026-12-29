@@ -97,19 +97,32 @@ public sealed class LibraryIndex
     public bool CanTrash(LibraryItem item, string device) => item.VisibleTo(device) &&
         (item.Owner == device || CanWork(item.FolderId, device)) && !References(item.Id).Any();
 
-    public bool Includes(string? scope, string folderId) => scope == null || folderId == scope ||
-        scope != "" && paths.TryGetValue(scope, out var path) &&
-        PathOf(folderId).StartsWith(path + "/", StringComparison.Ordinal);
+    public bool Includes(string? scope, string folderId)
+    {
+        if (scope == null || folderId == scope) return true;
+        if (scope == "" || !paths.TryGetValue(scope, out var path)) return false;
+        var candidate = PathOf(folderId);
+        return candidate.Length > path.Length && candidate[path.Length] == '/' && candidate.StartsWith(path, StringComparison.Ordinal);
+    }
 
     public bool Matches(LibraryItem item, string? scope, string query, string? tag, string? category = null)
     {
         if (!string.IsNullOrEmpty(category) && !item.Category.Equals(category, StringComparison.OrdinalIgnoreCase)) return false;
         if (!string.IsNullOrWhiteSpace(tag) && !(item.Tags ?? []).Contains(tag.Trim().TrimStart('#', '＃'), StringComparer.OrdinalIgnoreCase))
             return false;
-        var links = References(item.Id);
-        if (!Includes(scope, item.FolderId) && !links.Any(r => Includes(scope, r.FolderId))) return false;
-        return item.Matches(query) || PathOf(item.FolderId).Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) ||
-               links.Any(r => PathOf(r.FolderId).Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (!Includes(scope, item.FolderId))
+        {
+            var included = false;
+            foreach (var link in References(item.Id))
+                if (Includes(scope, link.FolderId)) { included = true; break; }
+            if (!included) return false;
+        }
+        if (item.Matches(query)) return true;
+        var text = query.AsSpan().Trim();
+        if (PathOf(item.FolderId).AsSpan().Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (var link in References(item.Id))
+            if (PathOf(link.FolderId).AsSpan().Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 }
 

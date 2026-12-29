@@ -55,6 +55,7 @@ public partial class MainWindow
 
     private void ShowLibraryManagement(Wpf.Panel panel, string title)
     {
+        CancelLibraryRefresh();
         libraryManaging = true;
         coverLoad?.Cancel();
         LibraryBrowse.Visibility = Visibility.Collapsed;

@@ -43,8 +43,11 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
         return root;
     }
 
-    private static async Task<GitResult> Exec(string path, CancellationToken ct, params string[] args) =>
-        await GitTools.RunAsync(GitTools.Command(path, args), ct).ConfigureAwait(false);
+    private static async Task<GitResult> Exec(string path, CancellationToken ct, params string[] args)
+    {
+        await GitTools.Initialization.WaitAsync(ct).ConfigureAwait(false);
+        return await GitTools.RunAsync(GitTools.Command(path, args), ct).ConfigureAwait(false);
+    }
     private static async Task<string> Git(string path, CancellationToken ct, params string[] args) =>
         (await Exec(path, ct, args).ConfigureAwait(false)).Require();
     private string CurrentDevice => store.DeviceId;
@@ -76,8 +79,9 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
         return branch.ExitCode == 1 ? "" : branch.Require();
     }
 
-    private static void RequireGit()
+    private static async Task RequireGitAsync(CancellationToken ct)
     {
+        await GitTools.Initialization.WaitAsync(ct).ConfigureAwait(false);
         if (!GitTools.Available) throw new InvalidOperationException("内置 Git 未就绪，请重启客户端并检查运行日志。");
         if (!GitTools.HasLfs) throw new InvalidOperationException("内置 Git LFS 未就绪，为避免大文件缺失，请重启客户端并检查运行日志。");
     }
@@ -103,7 +107,7 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
     public Task<ProjectStatus> AttachAsync(string id, string directory, bool initialize, CancellationToken ct) =>
         Locked(async () =>
         {
-            RequireGit();
+            await RequireGitAsync(ct).ConfigureAwait(false);
             var p = await Accessible(id, ct);
             var path = FullPath(directory);
             if (store.IsCheckout(path)) throw new InvalidOperationException("该路径已关联项目。");
@@ -136,7 +140,7 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
 
     public Task<ProjectStatus> CloneAsync(string id, string directory, CancellationToken ct) => Locked(async () =>
     {
-        RequireGit();
+        await RequireGitAsync(ct).ConfigureAwait(false);
         var project = await Accessible(id, ct);
         var path = FullPath(directory);
         if (store.IsCheckout(path) || File.Exists(path) || Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any())
@@ -252,7 +256,7 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
     public Task<ProjectStatus> CommitAsync(string id, string path, string[] files, string message,
         string expectedHead, string expectedBranch, CancellationToken ct) => Locked(async () =>
     {
-        RequireGit();
+        await RequireGitAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(message) || message.Length > 2000 || message.Contains('\0'))
             throw new ArgumentException("请填写不超过 2000 字的提交说明。");
         if (files is not { Length: > 0 }) throw new ArgumentException("请选择要提交的文件。");
@@ -309,7 +313,7 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
     private Task<ProjectStatus> Synchronize(string id, string path, string action, string? expectedHead, string? branch,
         CancellationToken ct) => Locked(async () =>
     {
-        RequireGit();
+        await RequireGitAsync(ct).ConfigureAwait(false);
         var project = await Accessible(id, ct, action == "push");
         var item = Checkout(id, path);
         var before = await ReadStatus(item, ct);

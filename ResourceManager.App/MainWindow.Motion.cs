@@ -35,29 +35,29 @@ public partial class MainWindow
         NavList.ScrollIntoView(NavList.Items[page]);
         if (previous < 0 || !CanAnimate) return;
 
-        // Start after the new page has been measured. Heavy pages should not
-        // spend their animation time building their initial list of items.
-        var generation = ++transitionGeneration;
+        // Keep the incoming page readable throughout layout. A rapid second click should
+        // settle immediately rather than replaying a full-page animation for each tab.
+        var now = Environment.TickCount64;
+        var successive = lastTransition != 0 && now - lastTransition < 180;
+        lastTransition = now;
         Tabs.BeginAnimation(OpacityProperty, null);
-        Tabs.Opacity = 0;
-        Dispatcher.InvokeAsync(() =>
+        if (successive)
         {
-            if (generation != transitionGeneration) return;
-            Tabs.Opacity = 1;
-            if (!CanAnimate || NavList.SelectedIndex != page) return;
-            CreatePageTransition(Tabs, page > previous).Begin(Tabs);
-            if (NavList.Items[page] is ListBoxItem item &&
-                item.Template?.FindName("NavMarker", item) is Border marker)
-            {
-                var slide = new TranslateTransform();
-                marker.RenderTransform = slide;
-                var distance = (previous - page) * (item.ActualHeight + item.Margin.Bottom);
-                slide.BeginAnimation(TranslateTransform.YProperty, Move(distance, 0, 300));
-            }
-        }, DispatcherPriority.Loaded);
+            Tabs.RenderTransform = Transform.Identity;
+            return;
+        }
+        CreatePageTransition(Tabs, page > previous).Begin(Tabs);
+        if (NavList.Items[page] is ListBoxItem item &&
+            item.Template?.FindName("NavMarker", item) is Border marker)
+        {
+            var slide = new TranslateTransform();
+            marker.RenderTransform = slide;
+            var distance = (previous - page) * (item.ActualHeight + item.Margin.Bottom);
+            slide.BeginAnimation(TranslateTransform.YProperty, Move(distance, 0, 180));
+        }
     }
 
-    private int transitionGeneration;
+    private long lastTransition;
 
     private static DoubleAnimation Move(double from, double to, int milliseconds) =>
         new(from, to, TimeSpan.FromMilliseconds(milliseconds))
@@ -68,19 +68,12 @@ public partial class MainWindow
 
     internal static Storyboard CreatePageTransition(TabControl tabs, bool forward)
     {
-        tabs.RenderTransformOrigin = new Point(.5, .5);
-        tabs.RenderTransform = new TransformGroup { Children = { new ScaleTransform(), new TranslateTransform() } };
+        tabs.RenderTransform = new TranslateTransform();
         var timeline = new Storyboard();
-        // Hold the initial offset through the first part of the fade, so the
-        // directional travel is visible even on a slow first render.
-        var slide = new DoubleAnimation(forward ? 96 : -96, 0, TimeSpan.FromMilliseconds(380))
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }, FillBehavior = FillBehavior.Stop
-        };
-        AddTransform(timeline, slide, 1, TranslateTransform.YProperty);
-        AddTransform(timeline, Move(.955, 1, 380), 0, ScaleTransform.ScaleXProperty);
-        AddTransform(timeline, Move(.955, 1, 380), 0, ScaleTransform.ScaleYProperty);
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(245)) { FillBehavior = FillBehavior.Stop };
+        var slide = Move(forward ? 40 : -40, 0, 180);
+        Storyboard.SetTargetProperty(slide, new PropertyPath("(0).(1)", RenderTransformProperty, TranslateTransform.YProperty));
+        timeline.Children.Add(slide);
+        var fade = new DoubleAnimation(.78, 1, TimeSpan.FromMilliseconds(100)) { FillBehavior = FillBehavior.Stop };
         Storyboard.SetTargetProperty(fade, new PropertyPath(OpacityProperty));
         timeline.Children.Add(fade);
         return timeline;

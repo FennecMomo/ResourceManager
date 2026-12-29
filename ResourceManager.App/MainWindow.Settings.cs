@@ -57,9 +57,11 @@ public partial class MainWindow
     private bool resolvingSettingsNavigation;
     private int currentPageIndex;
 
-    private void InitializeSettingsEditor()
+    private void InitializeSettingsEditor(AppSettings settings)
     {
-        CaptureSavedSettings();
+        savedSettings = settings;
+        savedAutoStart = AutoStartBox.IsChecked == true;
+        UpdateSettingsSaveHint();
         NicknameBox.TextChanged += (_, _) => UpdateSettingsSaveHint();
         ListenPortBox.TextChanged += (_, _) => UpdateSettingsSaveHint();
         CloseToTrayBox.Checked += (_, _) => UpdateSettingsSaveHint();

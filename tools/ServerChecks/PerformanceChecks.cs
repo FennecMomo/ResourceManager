@@ -108,12 +108,47 @@ internal static partial class Program
         Load(catalog);
         Layout();
         Require(window.LibraryList.Items.Count == 313, "full gallery present");
-        Measure("same-catalog", _ => { Load(catalog); Layout(); });
+        var json = System.Text.Json.JsonSerializer.Serialize(catalog, WorkspaceProtocol.Json);
+        var fresh = Enumerable.Range(0, 8).Select(_ => System.Text.Json.JsonSerializer.Deserialize<LibraryCatalog>(json, WorkspaceProtocol.Json)!).ToArray();
+        var originalItems = window.LibraryList.ItemsSource;
+        var originalRoot = window.LibraryTree.Items[0];
+        Measure("same-catalog", i => { Load(fresh[i]); Layout(); });
+        Require(ReferenceEquals(originalItems, window.LibraryList.ItemsSource) && ReferenceEquals(originalRoot, window.LibraryTree.Items[0]),
+            "re-deserialized catalog retains gallery containers and directory nodes");
         Measure("search", i => { window.LibraryQuery.Text = i % 2 == 0 ? "工作站" : "工作站 01"; Layout(); }, 10);
+        Measure("same-results", i => { window.LibraryQuery.Text = i % 2 == 0 ? "工作" : "工作站"; Layout(); }, 10);
         window.LibraryQuery.Clear();
         Layout();
+        window.LibraryList.SelectedIndex = 0;
+        Layout();
         var panel = (LibraryTilePanel)typeof(MainWindow).GetField("libraryPanel", Private)!.GetValue(window)!;
+        Measure("pixel-scroll", i => { panel.SetVerticalOffset(4 * i); Layout(); }, 15);
         Measure("scroll", i => { panel.SetVerticalOffset(230 * i); Layout(); }, 15);
+        var offset = panel.VerticalOffset;
+        var selected = window.LibraryList.SelectedItem;
+        Load(fresh[2]);
+        Layout();
+        Require(panel.VerticalOffset == offset && ReferenceEquals(selected, window.LibraryList.SelectedItem),
+            "unchanged refresh preserves the current viewport and selection");
+        var revised = fresh[4];
+        revised.Items[^1] = revised.Items[^1] with { Downloads = 400, Name = "已更新的工作站", AdminHidden = true };
+        Load(revised);
+        Layout();
+        Require(window.LibraryTitle.Text == "已更新的工作站" && panel.VerticalOffset == offset &&
+            ReferenceEquals(originalRoot, window.LibraryTree.Items[0]), $"same-revision metadata updates without rebuilding directories or resetting scroll ({window.LibraryTitle.Text}, {panel.VerticalOffset})");
+        var removed = fresh[6] with { Items = fresh[6].Items[..^1] };
+        Load(removed);
+        Layout();
+        Require(window.LibraryList.Items.Count == 312 && window.LibraryTitle.Text != "已更新的工作站" && panel.VerticalOffset == offset,
+            "a removed resource disappears and selection falls back without jumping to the top");
+        var reordered = fresh[3];
+        reordered.Items[0] = reordered.Items[0] with { Downloads = 1000 };
+        Load(reordered);
+        Layout();
+        Require(window.LibraryList.SelectedIndex == 2 && window.LibraryTitle.Text == "工作站 311" &&
+            panel.VerticalOffset == offset, $"changed download ranking moves the retained selection to its new index ({window.LibraryList.SelectedIndex}, {window.LibraryTitle.Text}, {panel.VerticalOffset})");
+        Load(catalog);
+        Layout();
         Measure("switch-roundtrip", _ =>
         {
             window.Tabs.SelectedIndex = 0;
@@ -123,6 +158,13 @@ internal static partial class Program
         });
         Require(window.LibraryList.Items.Count == 313 && !window.IsVisible && !window.IsLoaded, "offscreen sample remains isolated");
         await Dispatcher.Yield(DispatcherPriority.Background);
+        using var buffer = new MemoryStream();
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(640, 400, 96, 96, PixelFormats.Bgra32, null, new byte[640 * 400 * 4], 640 * 4)));
+        png.Save(buffer);
+        var thumbnail = LibraryArtwork.Decode(buffer.ToArray(), 320);
+        Console.WriteLine($"METRIC thumbnail width={thumbnail.PixelWidth} height={thumbnail.PixelHeight} bits={thumbnail.Format.BitsPerPixel}");
+        Require(thumbnail.PixelWidth == 320 && thumbnail.PixelHeight == 200 && thumbnail.IsFrozen, "standard 640 by 400 cover uses quarter resolution on a 1x card");
         return window;
     }
 }

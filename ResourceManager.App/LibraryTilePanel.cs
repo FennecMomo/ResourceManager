@@ -17,6 +17,10 @@ public sealed class LibraryTilePanel : VirtualizingPanel, IScrollInfo
     public int First => first;
     public int End => end;
 
+    private (int First, int End) Range(int count) => (
+        Math.Max(0, (int)(VerticalOffset / RowHeight) - 1) * columns,
+        Math.Min(count, ((int)Math.Ceiling((VerticalOffset + ViewportHeight) / RowHeight) + 1) * columns));
+
     protected override Size MeasureOverride(Size available)
     {
         var owner = ItemsControl.GetItemsOwner(this);
@@ -36,8 +40,7 @@ public sealed class LibraryTilePanel : VirtualizingPanel, IScrollInfo
             ScrollOwner?.InvalidateScrollInfo();
         }
 
-        int start = Math.Max(0, (int)(VerticalOffset / RowHeight) - 1) * columns;
-        int stop = Math.Min(count, ((int)Math.Ceiling((VerticalOffset + height) / RowHeight) + 1) * columns);
+        var (start, stop) = Range(count);
         var children = InternalChildren;
         var generator = ItemContainerGenerator;
         for (int i = children.Count - 1; i >= 0; i--)
@@ -92,7 +95,7 @@ public sealed class LibraryTilePanel : VirtualizingPanel, IScrollInfo
             first = end = 0;
             SetVerticalOffset(0);
         }
-        else if (args.ItemUICount > 0)
+        else if (args.ItemUICount > 0 && args.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Replace)
         {
             var position = args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Move
                 ? args.OldPosition : args.Position;
@@ -124,7 +127,9 @@ public sealed class LibraryTilePanel : VirtualizingPanel, IScrollInfo
         if (VerticalOffset == value || double.IsNaN(value)) return;
         VerticalOffset = value;
         ScrollOwner?.InvalidateScrollInfo();
-        InvalidateMeasure();
+        if (IsMeasureValid && ItemsControl.GetItemsOwner(this) is { } owner && Range(owner.Items.Count) == (first, end))
+            InvalidateArrange();
+        else InvalidateMeasure();
     }
 
     public ScrollViewer? ScrollOwner { get; set; }

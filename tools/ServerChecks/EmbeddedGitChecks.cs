@@ -43,6 +43,8 @@ internal static partial class Program
         File.WriteAllBytes(config, new byte[original.Length]);
         await Load();
         Require(File.ReadAllBytes(config).SequenceEqual(original), "same-size modified file repaired");
+        var checkout = Directory.CreateDirectory(Path.Combine(root, "queued-git-operation")).FullName;
+        (await GitTools.RunAsync(GitTools.Command(checkout, ["init", "-b", "startup-test"]), default)).Require();
         var retry = Directory.CreateDirectory(Path.Combine(root, "cold-start")).FullName;
         var obstruction = Path.Combine(retry, "runtime");
         File.WriteAllText(obstruction, "temporary initialization failure");
@@ -50,8 +52,18 @@ internal static partial class Program
         await Until(() => GitTools.Runtime.LastError != null);
         Require(GitTools.Runtime is { Source: "starting", Stage: "extract" } && !GitTools.Available,
             "temporary failure reports its stage and cannot fall back to an external Git");
+        var queued = GitWorkspace.CurrentBranchAsync(checkout, default);
+        Require(!queued.IsCompleted, "local Git command waits while embedded tools are unavailable");
+        using (var stop = new CancellationTokenSource())
+        {
+            var cancelled = GitWorkspace.CurrentBranchAsync(checkout, stop.Token);
+            stop.Cancel();
+            try { await cancelled; throw new Exception("cancelled operation ran"); }
+            catch (OperationCanceledException) { Require(!starting.IsCompleted, "cancelled command does not cancel shared initialization"); }
+        }
         File.Delete(obstruction);
         await starting;
+        Require(await queued == "startup-test", "queued branch lookup continues after verification");
         Require(GitTools.Runtime is { Source: "bundled", Stage: "ready", Attempt: 2 } && GitTools.Available && GitTools.HasLfs,
             "automatic retry recovered the bundled tools");
         Require(!File.Exists(Path.Combine(home, ".gitconfig")), "self-test leaves global profile untouched");

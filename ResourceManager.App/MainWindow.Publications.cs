@@ -65,6 +65,12 @@ public partial class MainWindow
 
     private void RefreshLocalView()
     {
+        if (chatDesktopIntegration)
+        {
+            if (Tabs.SelectedIndex == 1) _ = RefreshPublicationPageAsync(pageGeneration);
+            else publicationRefresh++;
+            return;
+        }
         publicationRefresh++;
         ApplyPublications(ReadLocalPublications());
     }

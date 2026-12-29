@@ -33,7 +33,12 @@ public static class GitTools
 
     // No system fallback in a packaged build. Each check gets its own deadline and one
     // fresh attempt. The service can already serve Git when the optional CLI LFS check runs.
-    public static async Task InitializeAsync(Assembly host, string directory, Action<Exception> report)
+    public static Task Initialization { get; private set; } = Task.CompletedTask;
+
+    public static Task InitializeAsync(Assembly host, string directory, Action<Exception> report, CancellationToken shutdown = default)
+        => Initialization = InitializeCoreAsync(host, directory, report, shutdown);
+
+    private static async Task InitializeCoreAsync(Assembly host, string directory, Action<Exception> report, CancellationToken shutdown)
     {
         if (!OperatingSystem.IsWindows() || !host.GetManifestResourceNames().Contains("ResourceManager.Git.MinGit.zip")) return;
         bundled = new(null, null);
@@ -44,11 +49,13 @@ public static class GitTools
         {
             for (var attempt = 1; attempt <= 2; attempt++)
             {
+                if (shutdown.IsCancellationRequested) return null;
                 attempts = Math.Max(attempt, attempts);
                 runtime = new("starting", git, Stage: stage, Attempt: attempt, LastError: error);
                 try { return await run().ConfigureAwait(false); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
+                    if (shutdown.IsCancellationRequested) return null;
                     var reason = ex is OperationCanceledException ? "timeout" :
                         ex is System.ComponentModel.Win32Exception win ? "Win32 " + win.NativeErrorCode :
                         ex.GetType().Name;
@@ -57,7 +64,8 @@ public static class GitTools
                     if (attempt == 1)
                     {
                         runtime = runtime with { LastError = error };
-                        await Task.Delay(1200).ConfigureAwait(false);
+                        try { await Task.Delay(1200, shutdown).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { return null; }
                         continue;
                     }
                     runtime = new(git == null ? "unavailable" : "bundled", git, Stage: stage, Attempt: attempt, LastError: error);
@@ -71,7 +79,8 @@ public static class GitTools
         if (installed == null) return;
         async Task<string> Version(string prefix, params string[] args)
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+            deadline.CancelAfter(TimeSpan.FromSeconds(40));
             var start = Command(installed, installed.Root!, args, server: true);
             var result = (await RunAsync(start, deadline.Token).ConfigureAwait(false)).Require().Split('\n')[0].Trim();
             if (!result.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException("工具版本响应格式无效。");

@@ -30,10 +30,20 @@ public sealed record LibraryItem(string Id, string Name, string Category, string
     public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", LibrarySkill.Category, "其他"];
     public string Label => $"{Name}   ·   v{Versions.Length}";
     public bool CanEdit(string device) => Owner == device || Editors.Contains(device);
-    public bool Matches(string query) => string.IsNullOrWhiteSpace(query) ||
-        (Tags ?? []).Any(tag => tag.Contains(query.Trim().TrimStart('#'), StringComparison.OrdinalIgnoreCase)) ||
-        new[] { Name, Category, Id, Description }.Concat(Versions.SelectMany(v => new[] { v.FileName, v.Note }))
-            .Any(value => value.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
+    public bool Matches(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        var text = query.AsSpan().Trim();
+        const StringComparison mode = StringComparison.OrdinalIgnoreCase;
+        if (Name.AsSpan().Contains(text, mode) || Category.AsSpan().Contains(text, mode) ||
+            Id.AsSpan().Contains(text, mode) || Description.AsSpan().Contains(text, mode)) return true;
+        var tagText = text.TrimStart('#');
+        foreach (var tag in Tags ?? [])
+            if (tag.AsSpan().Contains(tagText, mode)) return true;
+        foreach (var version in Versions)
+            if (version.FileName.AsSpan().Contains(text, mode) || version.Note.AsSpan().Contains(text, mode)) return true;
+        return false;
+    }
 }
 public sealed record LibraryCommit(string Id, int BaseVersion, string Storage, string Name, string Category, string Note,
     LibraryEdit? Details = null);

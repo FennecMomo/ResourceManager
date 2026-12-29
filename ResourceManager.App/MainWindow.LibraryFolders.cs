@@ -35,24 +35,81 @@ public partial class MainWindow
         ApplyLibraryCatalog(row, index, scope, selected, clearFilters);
     }
 
+    private (bool, bool, bool, bool, bool, bool, bool, bool)? appliedFeatures;
+    private (string Device, string Nickname)[] appliedMembers = [];
+
+    // A new HTTP response has new arrays and dictionaries even when every field is unchanged.
+    // Revision alone does not cover counters, contacts or rights.
+    private static bool SameItem(LibraryItem left, LibraryItem right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left with { Editors = right.Editors, Versions = right.Versions, Tags = right.Tags, Contacts = right.Contacts } != right ||
+            !left.Editors.AsSpan().SequenceEqual(right.Editors) || !left.Versions.AsSpan().SequenceEqual(right.Versions) ||
+            !left.Tags.AsSpan().SequenceEqual(right.Tags)) return false;
+        if (ReferenceEquals(left.Contacts, right.Contacts)) return true;
+        if (left.Contacts == null || right.Contacts == null || left.Contacts.Count != right.Contacts.Count) return false;
+        foreach (var (id, contact) in left.Contacts)
+            if (!right.Contacts.TryGetValue(id, out var other) || other != contact) return false;
+        return true;
+    }
+
+    private static bool SameFolders(LibraryFolder[] left, LibraryFolder[] right)
+    {
+        if (left.Length != right.Length) return false;
+        for (var i = 0; i < left.Length; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            // No project member list and an explicitly empty one have different add permissions.
+            if (a with { ProjectMembers = b.ProjectMembers } != b ||
+                (a.ProjectMembers == null) != (b.ProjectMembers == null) ||
+                !a.ProjectMembers.AsSpan().SequenceEqual(b.ProjectMembers)) return false;
+        }
+        return true;
+    }
+
     internal void ApplyLibraryCatalog(ServerTabRow row, LibraryIndex index, string? scope, string? selected, bool clearFilters)
     {
+        var previous = libraryIndex.Catalog;
+        var next = index.Catalog;
+        var sameServer = libraryTreeServer == row && appliedFeatures == row.LibraryFeatures;
+        var sameScope = sameServer && !clearFilters && scope == libraryScope &&
+            (scope == null || scope.Length == 0 || index.Folders.ContainsKey(scope));
+        var sameTree = sameScope && previous.Collaboration == next.Collaboration && SameFolders(previous.Folders, next.Folders);
+        var members = row.Members.Select(m => (m.DeviceId, m.Nickname)).ToArray();
+        var sameItems = sameServer && cards.Length == next.Items.Length;
+        for (var i = 0; sameItems && i < cards.Length; ++i)
+            sameItems = SameItem(cards[i].Item, next.Items[i]);
+
+        lastLibraryLoad = Environment.TickCount64;
+        if (sameTree && sameItems && (selected == null || selected == SelectedLibrary?.Id) &&
+            previous.References.AsSpan().SequenceEqual(next.References) && appliedMembers.AsSpan().SequenceEqual(members) &&
+            LibraryList.ItemsSource != null && !gitProjects) return;
+
+        appliedFeatures = row.LibraryFeatures;
+        appliedMembers = members;
         libraryIndex = index;
-        if (scope != null || !row.SupportsLibraryFolders)
-            myLibrary = false;
+        if (scope != null || !row.SupportsLibraryFolders) myLibrary = false;
         libraryScope = row.SupportsLibraryFolders && scope != null && (scope == "" || index.Folders.ContainsKey(scope)) ? scope : null;
         if (string.IsNullOrEmpty(libraryScope)) choosingReference = false;
-        // Folder and link changes do not invalidate unchanged cover images.
-        var covers = cards.Where(c => c.PictureLoaded).ToDictionary(c => (c.Item.Id, c.Item.Revision), c => c.Picture);
-        cards = index.Catalog.Items.Select(item =>
+        if (!sameItems)
         {
-            var card = new LibraryCard(item);
-            if (item.HasCover && covers.TryGetValue((item.Id, item.Revision), out var cover)) card.SetPicture(cover);
-            return card;
-        }).ToArray();
-        RefreshLibraryNavigation(row, clearFilters);
-        ShowLibrary(selected);
-        lastLibraryLoad = Environment.TickCount64;
+            var existing = sameServer ? cards.ToDictionary(c => c.Item.Id) : [];
+            cards = next.Items.Select(item =>
+            {
+                if (existing.TryGetValue(item.Id, out var card) && card.Item.Revision == item.Revision &&
+                    card.Item.HasCover == item.HasCover && card.Item.Owner == item.Owner)
+                {
+                    if (!SameItem(card.Item, item)) card.ReplaceItem(item);
+                    return card;
+                }
+                return new LibraryCard(item);
+            }).ToArray();
+        }
+        if (!sameTree || !sameItems && !previous.Items.SelectMany(i => i.Tags ?? []).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(next.Items.SelectMany(i => i.Tags ?? [])))
+            RefreshLibraryNavigation(row, clearFilters);
+        ShowLibrary(selected ?? (sameScope ? SelectedLibrary?.Id : null), preservePosition: sameScope);
     }
 
     private void ResetLibraryFilters(bool skillsHub = false)
@@ -334,6 +391,7 @@ public partial class MainWindow
         LibrarySaveFolder.Tag = action;
         LibraryFeedback.Clear();
         LibraryFolderError.Text = "";
+        CancelLibraryRefresh();
         libraryNaming = true;
         LibraryBrowse.IsEnabled = false;
         LibraryFolderForm.Visibility = Visibility.Visible;
