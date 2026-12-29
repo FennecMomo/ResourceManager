@@ -38,10 +38,11 @@ internal static partial class Program
             Console.Error.WriteLine("Expected --software-checks, --software-ui or --software-interop <old directory> <signed ZIP>");
             return 2;
         }
-        if (gitCheck || softwareCheck)
+        var releaseCheck = args is ["--office-release-only", _, _];
+        if (gitCheck || softwareCheck || releaseCheck)
         {
             Directory.CreateDirectory(Output);
-            rootDir = Directory.CreateTempSubdirectory(gitCheck ? "rm-git-check-" : "rm-software-check-").FullName;
+            rootDir = Directory.CreateTempSubdirectory(releaseCheck ? "rm-release-check-" : gitCheck ? "rm-git-check-" : "rm-software-check-").FullName;
         }
         NodeDefaults.UseDataDirectory(Path.Combine(rootDir, "client"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -61,6 +62,12 @@ internal static partial class Program
                         Console.WriteLine($"PASS {checks} embedded Windows Git checks");
                         return;
                     }
+                }
+                if (args is ["--office-release-only", var desktopPackage, var serverPackage])
+                {
+                    await CheckOfficeRelease(rootDir, desktopPackage, serverPackage);
+                    Console.WriteLine($"PASS {checks} isolated office release checks");
+                    return;
                 }
                 if (args is ["--skill-sync-only", ..] && args.Length <= 2)
                 {
@@ -722,7 +729,7 @@ internal static partial class Program
             }
         });
         app.Run();
-        if (gitCheck || softwareCheck) RemoveCheckFixture(rootDir);
+        if (gitCheck || softwareCheck || releaseCheck) RemoveCheckFixture(rootDir);
         return result;
     }
     private static async Task Until(Func<bool> condition) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40)); while (!condition()) await Task.Delay(50, timeout.Token); }

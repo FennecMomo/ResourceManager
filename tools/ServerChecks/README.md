@@ -4,6 +4,10 @@ Run `dotnet run --project tools/ServerChecks/ServerChecks.csproj -c Release` fro
 
 Uses fresh data below `dist/server-checks`, two ephemeral loopback servers, and an unshown WPF window. Checks independent tabs, roster push, reconnect after server restart, cached offline state, replaced session behavior, and safe shutdown. Writes offscreen layout images at 1260 and 1010 pixels; no desktop screenshot or input injection.
 
+## 办公室客户端发布核验
+
+在仓库根目录运行 `dotnet run --project tools/ServerChecks -c Release -- --office-release-only dist/client-staging/ResourceManager.exe dist/ResourceManager.Server-0.13.3-win-x64.zip`。使用受信任的客户端 EXE 和服务端签名包。本命令只在临时资料和回环服务上验证发布，先核对私有暂存对其他设备不可见，再开放给工作区，断开发布端，第二台设备通过更新下载链路回读实际文件，核对版本、架构、长度和 SHA-256。
+
 ## 软件更新中心
 
 在仓库根目录运行以下命令。第三条需要受信任、支持协议 v1 的标书旧版目录和相应的新版签名包。程序在临时目录复制旧版和另一份安装，使用独立 RM 资料和回环资源库，在登记进程退出后才发布新版。测试时间前进 16 分钟，由实际的两秒调度器触发检查，下载队列和安装器均为实际程序。

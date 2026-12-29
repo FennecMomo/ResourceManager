@@ -12,7 +12,7 @@ internal static partial class Program
     private static void RemoveCheckFixture(string path)
     {
         var dir = new DirectoryInfo(path);
-        if (!(dir.Name.StartsWith("rm-git-check-") || dir.Name.StartsWith("rm-software-check-")) ||
+        if (!(dir.Name.StartsWith("rm-git-check-") || dir.Name.StartsWith("rm-software-check-") || dir.Name.StartsWith("rm-release-check-")) ||
             !string.Equals(dir.Parent!.FullName, Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), StringComparison.OrdinalIgnoreCase) ||
             dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidOperationException(path);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
