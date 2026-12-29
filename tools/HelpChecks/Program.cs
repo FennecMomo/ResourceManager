@@ -17,7 +17,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if ((args.Contains("--chat-only") || args.Contains("--server-only") || args.Contains("--git-projects")) && !args.Contains("--generate-assets"))
+        if ((args.Contains("--chat-only") || args.Contains("--server-only") || args.Contains("--git-projects") || args.Contains("--software-updates")) && !args.Contains("--generate-assets"))
         {
             Console.Error.WriteLine("Chapter filters require --generate-assets.");
             return 2;
@@ -50,7 +50,7 @@ internal static class Program
 
                 if (args.Contains("--generate-assets"))
                 {
-                    ScreenshotGenerator.Generate(main, root, args.Contains("--git-projects") ? ["12"] : args.Contains("--websites-toolbox") ? ["10", "11"] : args.Contains("--chat-only") ? ["03"] : args.Contains("--server-only") ? ["01", "08"] : []);
+                    ScreenshotGenerator.Generate(main, root, args.Contains("--software-updates") ? ["13"] : args.Contains("--git-projects") ? ["12"] : args.Contains("--websites-toolbox") ? ["10", "11"] : args.Contains("--chat-only") ? ["03"] : args.Contains("--server-only") ? ["01", "08"] : []);
                     main.Close();
                     return;
                 }
@@ -137,7 +137,7 @@ internal static class Program
                 CheckPagesAndMotion(main, root, args.Contains("--render-preview"));
                 await CheckCloseSequenceAsync(main);
                 var help = new HelpWindow();
-                var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI", "网站", "工具箱", "资源库" };
+                var expected = new[] { "设备", "我的发布", "聊天", "收藏", "下载", "反馈", "设置", "服务器", "MCP 与 AI", "网站", "工具箱", "资源库", "软件更新" };
                 Require(help.Chapters.Select(c => c.Title).SequenceEqual(expected), "all modules and MCP have matching help chapters");
                 Require(help.Chapters.All(c => c.Steps.Count == 3 && c.Steps.All(s => !string.IsNullOrWhiteSpace(s.Screenshot)) && !string.IsNullOrWhiteSpace(c.Tip)),
                     "every chapter includes three screenshot steps and a note");

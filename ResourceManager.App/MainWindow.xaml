@@ -806,9 +806,11 @@
 
                 <TabItem Header="下载">
                     <Grid Margin="24,20">
-                        <Border Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Border x:Name="DownloadTasks" Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <DockPanel Margin="0,0,0,14" LastChildFill="False">
                                 <TextBlock Text="下载任务" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
+                                <Button x:Name="SoftwareEntry" DockPanel.Dock="Right" Style="{StaticResource SoftAction}"
+                                        Content="软件更新" Click="OpenSoftwareUpdates" Margin="9,0,0,0" Height="38"/>
                                 <Button x:Name="CheckLibraryUpdatesButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
                                         Content="检查资源更新" Click="CheckLibraryUpdates_Click"/>
                             </DockPanel>
@@ -870,6 +872,7 @@
                                 </DockPanel>
                             </Border>
                         </Grid></Border>
+                        <local:SoftwareUpdatesView x:Name="SoftwarePage" Visibility="Collapsed"/>
                     </Grid>
                 </TabItem>
 

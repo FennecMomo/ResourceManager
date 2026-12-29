@@ -4,6 +4,18 @@ Run `dotnet run --project tools/ServerChecks/ServerChecks.csproj -c Release` fro
 
 Uses fresh data below `dist/server-checks`, two ephemeral loopback servers, and an unshown WPF window. Checks independent tabs, roster push, reconnect after server restart, cached offline state, replaced session behavior, and safe shutdown. Writes offscreen layout images at 1260 and 1010 pixels; no desktop screenshot or input injection.
 
+## 软件更新中心
+
+在仓库根目录运行以下命令。第三条需要受信任、支持协议 v1 的标书旧版目录和相应的新版签名包。程序在临时目录复制旧版和另一份安装，使用独立 RM 资料和回环资源库，在登记进程退出后才发布新版。测试时间前进 16 分钟，由实际的两秒调度器触发检查，下载队列和安装器均为实际程序。
+
+```powershell
+dotnet run --project tools/ServerChecks -c Release -- --software-checks
+dotnet run --project tools/ServerChecks -c Release --no-build -- --software-ui
+dotnet run --project tools/ServerChecks -c Release --no-build -- --software-interop "<旧版目录或 BidDesk.exe>" "<新版签名 ZIP>"
+```
+
+默认写入进程工作目录下的 `dist/server-checks/software-interop.log`。用 `RM_SOFTWARE_INTEROP_LOG` 指定其他日志的绝对路径，父目录应已存在，文件必须是新文件。更多字段和应用职责见[本机协议](../../docs/software-updates.md)。
+
 ## Git 项目
 
 只在隔离资料、未显示的 WPF 窗口和回环接口中运行。源代码默认使用系统 Git。验证 Windows 内置工具时使用下列构建开关，测试会清理子进程 PATH 并使用隔离用户目录。以下命令均在仓库根目录运行。

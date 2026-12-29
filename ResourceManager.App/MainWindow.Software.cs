@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows;
 using System.Windows.Threading;
 using ResourceManager.Core;
 
@@ -16,11 +17,37 @@ public partial class MainWindow
         {
             DownloadsChanged = RefreshDownloadsView
         };
+        SoftwarePage.Initialize(Software);
+        SoftwarePage.CloseRequested = () =>
+        {
+            SoftwarePage.Visibility = Visibility.Collapsed;
+            DownloadTasks.Visibility = Visibility.Visible;
+            RefreshDownloadsView();
+        };
+        Software.Changed = RefreshSoftwareCenter;
+        RefreshSoftwareCenter();
         softwareTimer.Tick += (_, _) =>
         {
             try { Software.Tick(); }
             catch (Exception ex) { AppLog.Write("检查软件更新任务失败", ex); }
         };
+    }
+
+    private void RefreshSoftwareCenter()
+    {
+        var apps = Software.All.ToArray();
+        var running = apps.FirstOrDefault(a => a.State == "downloading" && a.TotalBytes > 0);
+        var attention = apps.Count(a => a.State is "available" or "ready" or "failed" or "rolledBack" or "waitingForExit");
+        SoftwareEntry.Content = running != null ? $"软件更新 · {100d * running.DownloadedBytes / running.TotalBytes:0}%" :
+            attention > 0 ? $"软件更新 · {attention}" : "软件更新";
+        if (SoftwarePage.Visibility == Visibility.Visible) SoftwarePage.Refresh();
+    }
+
+    private void OpenSoftwareUpdates(object sender, RoutedEventArgs e)
+    {
+        DownloadTasks.Visibility = Visibility.Collapsed;
+        SoftwarePage.Visibility = Visibility.Visible;
+        SoftwarePage.Refresh();
     }
 
     internal void StartSoftwareCenter()

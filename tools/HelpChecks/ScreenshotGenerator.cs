@@ -51,7 +51,10 @@ internal static class ScreenshotGenerator
         new("11", "03", 10, "Transparency", "为这条备忘设置透明度"),
         new("12", "01", 9, "LibraryNew", "新建 Git 项目"),
         new("12", "02", 9, "CommitPush", "提交并推送所选改动"),
-        new("12", "03", 9, "Pull", "拉取服务器更新")
+        new("12", "03", 9, "Pull", "拉取服务器更新"),
+        new("13", "01", 4, "SoftwareEntry", "查看软件更新"),
+        new("13", "02", 4, "Download", "查看已下载大小和进度"),
+        new("13", "03", 4, "Policy", "按安装目录设置更新方式")
     ];
 
     internal static void Generate(MainWindow window, FrameworkElement root, string[] chapters)
@@ -89,8 +92,8 @@ internal static class ScreenshotGenerator
             if (bounds.Width < 4 || bounds.Height < 4 || bounds.Bottom < 90 || bounds.Top > Height - 8)
                 throw new InvalidOperationException($"Screenshot target outside visible page: {shot.Target} {bounds}");
             var screenshot = Capture(root);
-            var atLeft = shot.Target is "AddressFields" or "PackageFields" or "Transparency";
-            Save(Annotate(screenshot, bounds, shot.Label, atLeft, shot.Target is "LibraryNew" or "Pull"), $"{shot.Chapter}-{shot.Step}.png");
+            var atLeft = shot.Target is "Policy" or "AddressFields" or "PackageFields" or "Transparency";
+            Save(Annotate(screenshot, bounds, shot.Label, atLeft, shot.Target is "LibraryNew" or "Pull" or "Download"), $"{shot.Chapter}-{shot.Step}.png");
             Console.WriteLine($"{shot.Chapter}-{shot.Step}: {shot.Target} {bounds}");
         }
 
@@ -105,6 +108,34 @@ internal static class ScreenshotGenerator
     private static FrameworkElement PrepareToolPage(MainWindow window, Shot shot)
     {
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (shot.Chapter == "13")
+        {
+            if (shot.Step == "01") return window;
+            if (shot.Step == "02")
+            {
+                var data = new NodeStore(Path.Combine(NodeDefaults.DataDirectory, "help"));
+                void Add(string label, string name, string state, string current, string latest, string policy)
+                {
+                    var path = Path.Combine(@"D:\团队应用", label, name + ".exe");
+                    data.SaveSoftwareUpdate(new SoftwareUpdate(SoftwareUpdate.IdFor(name, path), name, path, label, "demo",
+                        name, label, current, policy, "")
+                    {
+                        State = state, LatestVersion = latest, TotalBytes = 109254947, DownloadedBytes = 68485120,
+                        LastCheckedUtc = new DateTimeOffset(2026, 12, 29, 9, 30, 0, TimeSpan.FromHours(8)),
+                        ReleaseNotes = "可在更新中心查看下载进度和安装结果。支持在软件关闭后完成更新。"
+                    });
+                }
+                Add("标书填报客户端", "BidDesk", "downloading", "0.14.0.0", "0.15.0.0", "automatic");
+                Add("检测工具", "Inspector", "available", "1.2.0.0", "1.2.1.0", "notify");
+                Add("实训软件", "Trainer", "current", "2.0.0.0", "2.0.0.0", "download");
+                var center = new SoftwareCenter(data, (_, _) => throw new InvalidOperationException(),
+                    (_, _) => throw new InvalidOperationException());
+                window.SoftwarePage.Initialize(center);
+                Click(window.SoftwareEntry);
+                window.SoftwarePage.Applications.SelectedIndex = center.All.ToList().FindIndex(r => r.AppId == "BidDesk");
+            }
+            return window.SoftwarePage;
+        }
         if (shot.Chapter == "12") return PrepareProjectPage(window, shot);
         if (shot.Chapter == "10")
         {
@@ -357,6 +388,7 @@ internal static class ScreenshotGenerator
             var text = Text(label, 18, Brushes.White, bold: true);
             var top = !below && highlight.Top >= 46 ? highlight.Top - 39 : Math.Min(Height - 40, highlight.Bottom + 9);
             var left = Math.Clamp(highlight.Left, 10, Width - text.Width - 28);
+            if (below && highlight.Width > text.Width + 40) left = highlight.Left + (highlight.Width - text.Width - 23) / 2;
             if (atLeft) { left = highlight.Left - text.Width - 36; top = highlight.Top + (highlight.Height - 31) / 2; }
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(230, 55, 57)), null,
                 new Rect(left, top, text.Width + 23, 31), 6, 6);

@@ -137,6 +137,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args is ["--software-ui"])
+                {
+                    await CheckSoftwareUi(window, rootDir);
+                    Console.WriteLine($"PASS {checks} software UI checks");
+                    return;
+                }
                 if (args is ["--software-checks"])
                 {
                     await CheckSoftwareStates(rootDir, row, store);
