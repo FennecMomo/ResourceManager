@@ -137,7 +137,7 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
     public Task<ProjectStatus> CloneAsync(string id, string directory, CancellationToken ct) => Locked(async () =>
     {
         RequireGit();
-        await Accessible(id, ct);
+        var project = await Accessible(id, ct);
         var path = FullPath(directory);
         if (store.IsCheckout(path) || File.Exists(path) || Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any())
             throw new ArgumentException("克隆目标必须为未关联的空目录或新目录。");
@@ -149,7 +149,10 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
         var stage = existing ? path : Path.Combine(parent, ".rm-clone-" + Guid.NewGuid().ToString("N"));
         try
         {
-            (await connection.RunAsync(parent, ct, "clone", "--origin", name, "--", connection.Url, stage)).Require();
+            // Smart HTTP v0 does not advertise an unborn HEAD. Scope this fallback to this clone
+            // so the user's global init.defaultBranch cannot strand the first commit on another branch.
+            (await connection.RunAsync(parent, ct, "-c", "init.defaultBranch=" + project.DefaultBranch,
+                "clone", "--origin", name, "--", connection.Url, stage)).Require();
             await Git(stage, ct, "lfs", "install", "--local", "--skip-repo");
             await RequireRoot(stage, ct);
             if (!existing) Directory.Move(stage, path);

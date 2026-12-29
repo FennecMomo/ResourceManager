@@ -41,7 +41,9 @@ internal static partial class Program
         await RejectMcp(ProjectSetMember(server, theirs.Id, self, "write", reader.Revision), "无权");
         var visible = ReadMcp(await ProjectList(server, "团队")).GetProperty("projects")[0];
         Require(visible.GetProperty("role").GetString() == "read" && !visible.GetProperty("canPush").GetBoolean(), "read-only permissions reflected");
-        await ProjectClone(server, theirs.Id, path);
+        var firstClone = ReadMcp(await ProjectClone(server, theirs.Id, path));
+        Require(firstClone.GetProperty("branch").GetString() == theirs.DefaultBranch &&
+            firstClone.GetProperty("head").GetString() == "", "empty clone uses the project default branch");
         await RejectMcp(ProjectPush(server, theirs.Id, path, "", "main"), "没有相应");
         await ProjectUnlink(server, theirs.Id, path);
 

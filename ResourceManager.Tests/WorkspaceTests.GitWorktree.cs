@@ -6,6 +6,47 @@ namespace ResourceManager.Tests;
 public sealed partial class WorkspaceTests
 {
     [Fact]
+    public async Task GitWorktreeEmptyCloneUsesProjectBranchAndCommitsSelectedDeletes()
+    {
+        using var space = new GitTestSpace();
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = stop.Token;
+        await using var host = await Host.Start(space.Path("office"));
+        var store = new NodeStore(space.Path("device"));
+        using var client = new WorkspaceClient(store, "1.18.0");
+        var binding = await Bind(client, host.Address);
+        var session = await client.JoinAsync(binding, ct);
+        const string branch = "team/assembly";
+        var created = await client.CreateProjectAsync(binding, session, new("空仓库", DefaultBranch: branch), ct);
+        var id = created.Id;
+        var work = space.Path("new work");
+        var another = space.Path("also empty");
+        var git = new GitWorkspace(store, client, binding, session);
+        var empty = await git.CloneAsync(id, work, ct);
+        Assert.Null(empty.Head);
+        Assert.Equal(branch, empty.Branch);
+        Assert.Equal(branch, (await git.CloneAsync(id, another, ct)).Branch);
+        await File.WriteAllTextAsync(Path.Combine(work, "删除.txt"), "remove", ct);
+        await File.WriteAllTextAsync(Path.Combine(work, "保留.txt"), "keep", ct);
+        var first = await git.CommitAsync(id, work, ["删除.txt", "保留.txt"], "第一版", "", branch, ct);
+        Assert.Equal(first.Head, (await git.PushAsync(id, work, first.Head!, branch, ct)).RemoteHead);
+        var pulled = await git.PullAsync(id, another, "", branch, ct);
+        Assert.Equal(first.Head, pulled.Head);
+        Assert.True(pulled.Clean);
+        await LocalGit(work, ct, "rm", "--", "删除.txt");
+        await File.WriteAllTextAsync(Path.Combine(work, "保留.txt"), "other change", ct);
+        await LocalGit(work, ct, "add", "--", "保留.txt");
+        var deleted = await git.CommitAsync(id, work, ["删除.txt"], "仅删除选定文件", first.Head!, branch, ct);
+        Assert.Equal("M ", Assert.Single(deleted.Files).Code);
+        Assert.Equal("keep", await LocalGit(work, ct, "show", "HEAD:保留.txt"));
+        Assert.Equal("other change", await LocalGit(work, ct, "show", ":保留.txt"));
+        Assert.DoesNotContain("删除.txt", await LocalGit(work, ct, "-c", "core.quotepath=false", "ls-tree", "--name-only", "HEAD"));
+        Assert.Equal(deleted.Head, (await git.PushAsync(id, work, deleted.Head!, branch, ct)).RemoteHead);
+        Assert.True((await git.PullAsync(id, another, first.Head!, branch, ct)).Clean);
+        Assert.False(File.Exists(Path.Combine(another, "删除.txt")));
+    }
+
+    [Fact]
     public async Task GitWorktreeUnityLfsRoundTripAndDivergence()
     {
         using var space = new GitTestSpace();
