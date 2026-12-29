@@ -19,11 +19,12 @@ public partial class MainWindow
     private bool changingServer;
     private void InitializeServers()
     {
-        RefreshUploads();
         workspaceClient = new WorkspaceClient(store, AppVersion);
         Servers.CollectionChanged += (_, _) => { RefreshServerDirectory(); RefreshDeviceSources(); };
-        foreach (var binding in store.GetServerBindings()) Servers.Add(new(binding, store.GetSettings().Profile.DeviceId));
-        Sites.Initialize(Servers, workspaceClient, store.GetSettings().Profile.DeviceId);
+        var device = store.DeviceId;
+        foreach (var binding in store.GetServerBindings()) Servers.Add(new(binding, device));
+        RefreshUploads();
+        Sites.Initialize(Servers, workspaceClient, device);
         Projects.Initialize(store, workspaceClient, UpdateProjectControls, OpenProjectResources, updateCancellation.Token);
         Projects.DirectoriesChanged += ProjectDirectoriesChanged;
     }
@@ -165,7 +166,7 @@ public partial class MainWindow
                         {
                             row.PublicationCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
                             row.PublicationWorker = new WorkspacePublisher(store).RunAsync(workspaceClient!, row.Binding, row.Session,
-                                error => Dispatcher.BeginInvoke(() => { row.SyncError = error; row.Notify(); }), row.PublicationCancellation.Token);
+                                error => Dispatcher.BeginInvoke(() => { if (row.SyncError != error) { row.SyncError = error; row.Notify(); } }), row.PublicationCancellation.Token);
                         }
                     }
                 }
@@ -268,7 +269,7 @@ public partial class MainWindow
         if (selected?.Session is not { } session || workspaceClient == null) return (selected?.Binding, null);
         // An edited address must never receive the previous server's token.
         var binding = selected.Binding;
-        var device = store.GetSettings().Profile.DeviceId;
+        var device = store.DeviceId;
         return (binding, async token =>
         {
             var snapshot = await workspaceClient.WatchAsync(binding, session, "", token);
@@ -314,7 +315,7 @@ public partial class MainWindow
         try { store.SaveServerBinding(binding); }
         catch { if (row is not null && !exiting) StartServer(row); throw; }
         if (row is not null) Servers.Remove(row);
-        var replacement = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId);
+        var replacement = new ServerTabRow(binding, store.DeviceId);
         Servers.Add(replacement);
         if (select) ServerList.SelectedItem = replacement;
         StartServer(replacement);
@@ -443,7 +444,18 @@ public partial class MainWindow
         internal WorkspaceOwnerCatalog[] Catalogs = [];
         public ObservableCollection<ResourceTreeNode> ResourceTree { get; } = [];
         private ServerMemberRow? selectedMember;
-        public ServerMemberRow? SelectedMember { get => selectedMember; set { selectedMember = value; RebuildResources(); Notify(); } }
+        private bool updatingMembers;
+        public ServerMemberRow? SelectedMember
+        {
+            get => selectedMember;
+            set
+            {
+                if (updatingMembers || selectedMember == value) return;
+                selectedMember = value;
+                RebuildResources();
+                Notify();
+            }
+        }
         internal ResourceTreeNode? SelectedResource;
         private readonly string? ownDeviceId;
         public bool CanUpload => Status == "在线" && SupportsStorage && !Discovered;
@@ -451,10 +463,19 @@ public partial class MainWindow
         public bool CanDownload => Status == "在线" && SelectedResource?.RemoteRow?.Status == "可下载";
         public string ResourceDetail => SelectedResource?.RemoteRow is { } row ? $"{row.Name}\n{row.Kind} · {row.Size} · {(row.Resource.ServerStored ? "服务器存储" : "本机发布")} · {row.Status}\n{row.Note}" : "选择左侧设备，再选择资源查看详情。";
         internal void SetCatalogs(WorkspaceOwnerCatalog[] catalogs) { Catalogs = catalogs; Update(Status, Binding.Error); }
+        private WorkspaceOwnerCatalog? displayed;
+        private bool displayedOnline;
         private void RebuildResources()
         {
-            var selected = SelectedResource?.Key; ResourceTree.Clear(); SelectedResource = null;
             var data = Catalogs.FirstOrDefault(c => c.Owner == selectedMember?.DeviceId);
+            var previous = displayed;
+            displayed = data;
+            var sameState = displayedOnline == (Status == "在线");
+            displayedOnline = Status == "在线";
+            if (sameState && (ReferenceEquals(previous, data) ||
+                previous != null && data != null && previous.Owner == data.Owner && previous.Online == data.Online &&
+                previous.Catalog.Groups.SequenceEqual(data.Catalog.Groups) && previous.Catalog.Resources.SequenceEqual(data.Catalog.Resources))) return;
+            var selected = SelectedResource?.Key; ResourceTree.Clear(); SelectedResource = null;
             if (data is null) return;
             var groups = BuildGroupTree(data.Catalog.Groups, ResourceTree, false);
             foreach (var item in data.Catalog.Resources)
@@ -474,6 +495,7 @@ public partial class MainWindow
         public ServerTabRow(ServerBinding binding, string? ownDeviceId = null) { this.ownDeviceId = ownDeviceId; Binding = binding; Update("待连接", null); }
         internal void Update(string status, string? error, WorkspaceSnapshot? snapshot = null)
         {
+            var oldMembers = (Binding.Cached?.Members ?? []).ToDictionary(m => m.Profile.DeviceId);
             Binding = Binding with { Status = status, Error = error, Cached = snapshot ?? Binding.Cached };
             if (status == "在线" && Binding.Cached is { } roster)
             {
@@ -481,10 +503,25 @@ public partial class MainWindow
                 Catalogs = Catalogs.Select(catalog => catalog with { Online = online.GetValueOrDefault(catalog.Owner) }).ToArray();
             }
             var selected = selectedMember?.DeviceId;
-            Members.Clear();
+            var previous = Members.ToDictionary(row => row.DeviceId);
+            var rows = new List<ServerMemberRow>();
             foreach (var member in (Binding.Cached?.Members ?? []).OrderByDescending(m => m.Online).ThenBy(m => m.Profile.Nickname))
-                Members.Add(new(member.Profile.DeviceId, member.Profile.Nickname, member.Profile.Version, status == "在线" ? member.Online ? "在线" : "离线" : "缓存 · 待核对", member.LastSeenUtc.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss"), AvatarImage(member.Profile.Avatar), Catalogs.FirstOrDefault(c => c.Owner == member.Profile.DeviceId)?.Catalog.Resources.Count ?? 0));
-            selectedMember = Members.FirstOrDefault(m => m.DeviceId == selected) ?? Members.FirstOrDefault(); RebuildResources(); Notify();
+            {
+                var profile = member.Profile;
+                var avatar = previous.TryGetValue(profile.DeviceId, out var old) &&
+                    oldMembers.TryGetValue(profile.DeviceId, out var cached) && cached.Profile.Avatar.AsSpan().SequenceEqual(profile.Avatar)
+                    ? old.Avatar : AvatarImage(profile.Avatar);
+                rows.Add(new(profile.DeviceId, profile.Nickname, profile.Version,
+                    status == "在线" ? member.Online ? "在线" : "离线" : "缓存 · 待核对",
+                    member.LastSeenUtc.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss"), avatar,
+                    Catalogs.FirstOrDefault(c => c.Owner == profile.DeviceId)?.Catalog.Resources.Count ?? 0));
+            }
+            updatingMembers = true;
+            try { ReconcileRows(Members, rows); }
+            finally { updatingMembers = false; }
+            selectedMember = Members.FirstOrDefault(m => m.DeviceId == selected) ?? Members.FirstOrDefault();
+            RebuildResources();
+            Notify();
         }
         internal void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
         public event PropertyChangedEventHandler? PropertyChanged;

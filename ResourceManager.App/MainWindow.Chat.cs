@@ -91,22 +91,22 @@ public partial class MainWindow
         if (ChatConversationList is null) return;
         var selected = SelectedChatPeerId;
         var stored = store.GetChatConversations().ToDictionary(item => item.PeerId, StringComparer.Ordinal);
-        var peers = store.GetPeers().ToDictionary(item => item.DeviceId, StringComparer.Ordinal);
+        var peers = store.GetPeerNames();
         chatRefreshing = true;
         try
         {
-            ChatConversations.Clear();
+            var rows = new List<ChatConversationRow>();
             foreach (var conversation in stored.Values.OrderByDescending(item => item.LastMessageUtc))
             {
                 var peer = peers.GetValueOrDefault(conversation.PeerId);
-                ChatConversations.Add(new ChatConversationRow(conversation.PeerId,
-                    peer?.Nickname ?? conversation.Nickname,
+                rows.Add(new ChatConversationRow(conversation.PeerId,
+                    peer ?? conversation.Nickname,
                     conversation.Removed ? "已移除设备" : peerStatus.GetValueOrDefault(conversation.PeerId, "未检查"),
                     conversation.Unread));
             }
-            foreach (var peer in peers.Values.Where(item => !stored.ContainsKey(item.DeviceId)))
-                ChatConversations.Add(new ChatConversationRow(peer.DeviceId, peer.Nickname,
-                    peerStatus.GetValueOrDefault(peer.DeviceId, "未检查"), 0));
+            foreach (var (id, name) in peers)
+                if (!stored.ContainsKey(id)) rows.Add(new ChatConversationRow(id, name, peerStatus.GetValueOrDefault(id, "未检查"), 0));
+            ReconcileRows(ChatConversations, rows);
             ChatConversationList.SelectedItem = ChatConversations.FirstOrDefault(item => item.PeerId == selected);
         }
         finally { chatRefreshing = false; }

@@ -290,6 +290,36 @@ public sealed class WorkspaceResourceTests
     }
 
     [Fact]
+    public async Task UploadRecoversAFileLockWithoutRestartingOrDuplicatingChunks()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var f = await Fixture.Start();
+        const string name = "chunk-lock.bin";
+        var path = Path.Combine(f.Root, name);
+        var bytes = new byte[WorkspaceResourceRules.ChunkSize * 4 + 57];
+        new Random(45).NextBytes(bytes);
+        await File.WriteAllBytesAsync(path, bytes);
+        var manager = new WorkspaceUploadManager(f.Owner, f.ClientA);
+        var job = manager.Create(f.BindingA, path, GroupAccess.Private, []);
+        var root = Path.Combine(f.Root, "server", "uploads");
+        Task? release = null;
+        var reports = new List<UploadJob>();
+        await manager.RunAsync(job.Id, f.BindingA, () => f.SessionA, new UploadProgress(update =>
+        {
+            reports.Add(update);
+            if (update.Sent == 0 || release != null) return;
+            var handle = File.Open(Path.Combine(root, "pending", job.Id, name), FileMode.Open, FileAccess.Read, FileShare.Read);
+            release = Task.Run(async () => { using (handle) await Task.Delay(320); });
+        }), default);
+        Assert.NotNull(release);
+        await release;
+        Assert.Equal("已完成", reports[^1].Status);
+        Assert.Equal(bytes.Length, reports[^1].Sent);
+        Assert.Equal(reports.OrderBy(update => update.Sent), reports);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(root, "ready", job.Id, name)));
+    }
+
+    [Fact]
     public void ServerFavoritesAndTransferModesPersistWithoutCrossServerCollision()
     {
         var root = Path.Combine(Path.GetTempPath(), "RM-stored-state-" + Guid.NewGuid().ToString("N"));

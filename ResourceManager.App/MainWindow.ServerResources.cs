@@ -44,13 +44,12 @@ public partial class MainWindow
         catch (Exception ex) { ShowError("创建下载失败", ex); }
     }
     private static PeerInfo WorkspacePeer(ServerMemberRow member) => new(member.DeviceId, "", 0, member.Nickname, null, null);
-    private string DownloadSourceName(DownloadJob job)
+    private string DownloadSourceName(DownloadJob job, IReadOnlyDictionary<string, NodeStore.DownloadSource>? sources = null)
     {
         if (job.Library is { } library) return $"资源库 / {library.ServerName} / v{library.Version}";
-        var source = store.GetServerDownload(job.Id);
-        if (source is null) return "设备直连 / " + (store.GetPeer(job.PeerId)?.Nickname ?? "未知设备");
-        var binding = store.GetServerBindings().FirstOrDefault(b => b.Id == source.Value.Server);
-        return $"{(source.Value.Stored ? "服务器存储" : "服务器发布者")} / {binding?.Name ?? "已移除服务器"} / {source.Value.OwnerName}";
+        var source = (sources ?? store.GetDownloadSources()).GetValueOrDefault(job.Id);
+        if (source?.Server is null) return "设备直连 / " + (source?.Nickname ?? "未知设备");
+        return $"{(source.Stored ? "服务器存储" : "服务器发布者")} / {source.ServerName ?? "已移除服务器"} / {source.OwnerName}";
     }
     private async Task RunResourceDownloadAsync(string id, IProgress<DownloadJob> progress, CancellationToken token)
     {

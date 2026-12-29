@@ -62,6 +62,12 @@ public sealed class WorkspaceException(string message, HttpStatusCode code) : Ex
 
 public sealed partial class WorkspaceClient(NodeStore store, string version) : IDisposable
 {
+    // Use the identity authenticated for this session. Foreign or reconstructed sessions
+    // must read this client's own profile, and a fresh join always reads it again.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorkspaceSession, string> sessionDevices = new();
+    private string SessionDevice(WorkspaceSession session) =>
+        sessionDevices.TryGetValue(session, out var device) ? device : store.DeviceId;
+
     private readonly HttpClient http = WorkspaceNetwork.CreateClient(TimeSpan.FromSeconds(35), 64 * 1024 * 1024);
     private readonly HttpClient resourceHttp = WorkspaceNetwork.CreateClient(TimeSpan.FromMinutes(6), 16 * 1024 * 1024);
     private static Uri Route(string address, string route) => new(WorkspaceProtocol.NormalizeAddress(address) + "/api/v1/workspace/" + route);
@@ -102,6 +108,7 @@ public sealed partial class WorkspaceClient(NodeStore store, string version) : I
             ?? throw new InvalidDataException("服务器未返回连接凭据。");
         if (session.ServerId != info.ServerId || session.Nonce != request.Nonce || session.Token?.Length != 64 || session.Signature is null || session.ExpiresUtc <= DateTimeOffset.UtcNow ||
             !WorkspaceProtocol.Verify(info.PublicKey, session.Signature, WorkspaceProtocol.SessionBytes(session))) throw new InvalidDataException("服务器身份确认无效。");
+        sessionDevices.Add(session, profile.DeviceId);
         return session;
     }
 
@@ -109,14 +116,14 @@ public sealed partial class WorkspaceClient(NodeStore store, string version) : I
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Route(binding.Address, "members?cursor=" + Uri.EscapeDataString(cursor)));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
-        request.Headers.Add("X-RM-Device", store.GetSettings().Profile.DeviceId);
+        request.Headers.Add("X-RM-Device", SessionDevice(session));
         using var response = await http.SendAsync(request, token).ConfigureAwait(false); await Check(response, token).ConfigureAwait(false);
         return await response.Content.ReadFromJsonAsync<WorkspaceSnapshot>(WorkspaceProtocol.Json, token).ConfigureAwait(false) ?? throw new InvalidDataException("在线名单为空。");
     }
 
     public async Task LeaveAsync(ServerBinding binding, WorkspaceSession session, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Route(binding.Address, "leave")); request.Headers.Authorization = new("Bearer", session.Token); request.Headers.Add("X-RM-Device", store.GetSettings().Profile.DeviceId);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Route(binding.Address, "leave")); request.Headers.Authorization = new("Bearer", session.Token); request.Headers.Add("X-RM-Device", SessionDevice(session));
         using var response = await http.SendAsync(request, token).ConfigureAwait(false);
     }
     private static async Task Check(HttpResponseMessage response, CancellationToken token)

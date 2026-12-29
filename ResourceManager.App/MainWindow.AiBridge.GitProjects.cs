@@ -11,7 +11,7 @@ public partial class MainWindow
         var binding = row.Binding;
         var serverId = binding.Id;
         var id = command is "project_list" or "project_create" ? "" : GitProject.Key(Required(args, "projectId", 32));
-        var device = store.GetSettings().Profile.DeviceId;
+        var device = store.DeviceId;
         if (row.Status != "在线" || row.Session is not { } session || workspaceClient is not { } client)
             return new(false, "server_offline");
         if (!row.SupportsGitProjects) return new(false, "projects_require_server_0.13.0_and_git");

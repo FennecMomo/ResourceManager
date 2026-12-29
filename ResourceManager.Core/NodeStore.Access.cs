@@ -75,17 +75,61 @@ public sealed partial class NodeStore
         }
     }
 
+    // A snapshot is scoped to one read under gate, never shared across file I/O or requests.
+    private Dictionary<string, EffectiveGroupPermission> ResolvePermissions(IReadOnlyDictionary<string, ResourceGroup> groups)
+    {
+        using var db = Open();
+        using var command = Cmd(db, """
+            SELECT a.group_id,a.access,l.device_id FROM group_access a
+            LEFT JOIN group_allowlist l ON a.group_id=l.group_id ORDER BY a.group_id,l.device_id
+            """);
+        using var reader = command.ExecuteReader();
+        var rules = new Dictionary<string, (GroupAccess Access, List<string> Members)>();
+        while (reader.Read())
+        {
+            var id = reader.GetString(0);
+            if (!rules.TryGetValue(id, out var rule))
+                rules[id] = rule = (Enum.Parse<GroupAccess>(reader.GetString(1)), []);
+            if (!reader.IsDBNull(2)) rule.Members.Add(reader.GetString(2));
+        }
+
+        EffectiveGroupPermission Resolve(string id)
+        {
+            var visited = new HashSet<string>();
+            while (groups.TryGetValue(id, out var group) && visited.Add(id))
+            {
+                if (rules.TryGetValue(id, out var rule) && rule.Access != GroupAccess.Inherit)
+                    return new(id, rule.Access, rule.Members);
+                if (group.ParentId is null) return new(id, GroupAccess.Public, []);
+                id = group.ParentId;
+            }
+            return new(id, GroupAccess.Private, []);
+        }
+
+        return groups.Keys.ToDictionary(id => id, Resolve);
+    }
+
     public EffectiveGroupPermission GetEffectiveGroupPermission(string id)
     {
-        var groups = GetResourceGroups().ToDictionary(g => g.Id); var visited = new HashSet<string>();
-        while (groups.TryGetValue(id, out var group) && visited.Add(id))
+        lock (gate)
         {
-            var permission = GetGroupPermission(id);
-            if (permission.Access != GroupAccess.Inherit) return new(id, permission.Access, permission.DeviceIds);
-            if (group.ParentId is null) return new(id, GroupAccess.Public, []);
-            id = group.ParentId;
+            var groups = GetResourceGroups().ToDictionary(g => g.Id);
+            return ResolvePermissions(groups).GetValueOrDefault(id) ?? new(id, GroupAccess.Private, []);
         }
-        return new(id, GroupAccess.Private, []);
+    }
+
+    private ResourceGroup[] VisibleGroups(string? peer)
+    {
+        var groups = GetResourceGroups().ToDictionary(g => g.Id);
+        var permissions = ResolvePermissions(groups);
+        bool? known = null;
+        return groups.Values.Where(group =>
+        {
+            var rule = permissions[group.Id];
+            return rule.Access == GroupAccess.Public || rule.Access == GroupAccess.AllowList &&
+                peer != null && rule.DeviceIds.Contains(peer, StringComparer.Ordinal) &&
+                (known ??= GetPeer(peer) != null || GetWorkspaceDevices().Any(m => m.Profile.DeviceId == peer));
+        }).ToArray();
     }
 
     public void SetGroupPermission(string id, GroupAccess access, IEnumerable<string> deviceIds)
@@ -129,7 +173,11 @@ public sealed partial class NodeStore
     internal ResourceTreeCatalog VisibleCatalog(string? peerId, Func<LocalResource, RemoteResource> describe, CancellationToken token = default)
     {
         LocalResource[] snapshot;
-        lock (gate) snapshot = GetResources().Where(r => CanAccessGroup(r.GroupId, peerId)).ToArray();
+        lock (gate)
+        {
+            var visible = VisibleGroups(peerId).Select(g => g.Id).ToHashSet();
+            snapshot = GetResources().Where(r => visible.Contains(r.GroupId)).ToArray();
+        }
         // Directory enumeration must not hold the database gate needed by health,
         // chat and UI settings. Recheck publication and permission after inspecting.
         var inspected = snapshot.Select(local =>
@@ -140,17 +188,23 @@ public sealed partial class NodeStore
         token.ThrowIfCancellationRequested();
         lock (gate)
         {
-            var groups = GetResourceGroups().Where(g => CanAccessGroup(g.Id, peerId)).ToArray();
+            var groups = VisibleGroups(peerId);
             var ids = groups.Select(g => g.Id).ToHashSet();
             // Explicitly public children of a hidden parent become roots; no hidden ancestor names are exposed.
             groups = groups.Select(g => g.ParentId is not null && !ids.Contains(g.ParentId) ? g with { ParentId = null } : g).ToArray();
             var current = GetResources().ToDictionary(r => r.Id);
             var resources = inspected.Where(item => ids.Contains(item.Local.GroupId) &&
                 current.GetValueOrDefault(item.Local.Id) == item.Local).Select(item => item.Remote).ToArray();
-            if (peerId is not null)
+            if (peerId is not null && resources.Length > 0)
             {
                 using var db = Open(); using var tx = db.BeginTransaction();
-                foreach (var r in resources) { using var cmd = Cmd(db, "INSERT OR IGNORE INTO resource_viewers(resource_id,peer_id) VALUES($id,$peer)", "$id", r.Id, "$peer", peerId); cmd.Transaction = tx; cmd.ExecuteNonQuery(); }
+                using var cmd = Cmd(db, "INSERT OR IGNORE INTO resource_viewers(resource_id,peer_id) VALUES($id,$peer)", "$id", "", "$peer", peerId);
+                cmd.Transaction = tx;
+                foreach (var r in resources)
+                {
+                    cmd.Parameters["$id"].Value = r.Id;
+                    cmd.ExecuteNonQuery();
+                }
                 tx.Commit();
             }
             return new(groups, resources);

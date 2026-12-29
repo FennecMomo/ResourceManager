@@ -72,7 +72,7 @@ internal sealed class ServerUpdatePublisher(NodeStore store, ResourceCatalog cat
             using var stream = Open(resource, out var proof, out var version);
             if (stream == null || version <= best) continue;
             best = version;
-            latest = new(store.GetSettings().Profile.DeviceId, resource.Id, stream.Length, proof);
+            latest = new(store.DeviceId, resource.Id, stream.Length, proof);
         }
         return latest == null ? Results.NoContent() : Results.Ok(latest);
     }

@@ -100,7 +100,7 @@ public sealed class PeerNode : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(hello.DeviceId) || hello.DeviceId.Length > 100 ||
                 string.IsNullOrWhiteSpace(hello.Nickname) || hello.Nickname.Length > 80 ||
                 hello.Port is < 1 or > 65535 || hello.Avatar?.Length > 512 * 1024 ||
-                hello.DeviceId == store.GetSettings().Profile.DeviceId) return Results.BadRequest("设备资料无效。");
+                hello.DeviceId == store.DeviceId) return Results.BadRequest("设备资料无效。");
             var ip = RemoteIp(context);
             if (store.GetTrustedDeviceKey(hello.DeviceId) is not null) return Results.Ok(Self());
             store.UpsertPeer(new PeerInfo(hello.DeviceId, ip, hello.Port, hello.Nickname.Trim(), hello.Avatar,
@@ -474,7 +474,7 @@ public sealed partial class PeerClient(NodeStore store, bool supportsReminders =
         var privateResource = resourceId.StartsWith("private-", StringComparison.Ordinal);
         var request = new HttpRequestMessage(HttpMethod.Get, Route(peer,
             $"{(privateResource ? "chat/" : "")}resources/{Uri.EscapeDataString(resourceId)}{suffix}"));
-        if (privateResource) request.Headers.Add("X-ResourceManager-Recipient", store.GetSettings().Profile.DeviceId);
+        if (privateResource) request.Headers.Add("X-ResourceManager-Recipient", store.DeviceId);
         return request;
     }
 

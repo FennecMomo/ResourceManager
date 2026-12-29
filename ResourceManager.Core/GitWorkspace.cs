@@ -47,7 +47,7 @@ public sealed partial class GitWorkspace(NodeStore store, WorkspaceClient client
         await GitTools.RunAsync(GitTools.Command(path, args), ct).ConfigureAwait(false);
     private static async Task<string> Git(string path, CancellationToken ct, params string[] args) =>
         (await Exec(path, ct, args).ConfigureAwait(false)).Require();
-    private string CurrentDevice => store.GetSettings().Profile.DeviceId;
+    private string CurrentDevice => store.DeviceId;
 
     private async Task<GitProject> Accessible(string id, CancellationToken ct, bool push = false)
     {

@@ -39,7 +39,7 @@ internal static class PeerProof
 
     internal static void SignRequest(NodeStore store, HttpRequestMessage request, string target, byte[] body)
     {
-        var sender = store.GetSettings().Profile.DeviceId;
+        var sender = store.DeviceId;
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         request.Headers.Add("X-RM-Device", sender); request.Headers.Add("X-RM-Time", timestamp);
@@ -57,7 +57,8 @@ internal sealed class PeerAuthenticationServer(NodeStore store)
         var device = headers["X-RM-Device"].ToString(); var key = headers["X-RM-Key"].ToString();
         var timestamp = headers["X-RM-Time"].ToString(); var nonce = headers["X-RM-Nonce"].ToString();
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (device.Length is < 1 or > 100 || device == store.GetSettings().Profile.DeviceId || nonce.Length != 48 ||
+        var localId = store.DeviceId;
+        if (device.Length is < 1 or > 100 || device == localId || nonce.Length != 48 ||
             !long.TryParse(timestamp, out var time) || time < now - 300 || time > now + 300) return false;
         var trusted = store.GetTrustedDeviceKey(device);
         if (trusted is not null && trusted != key || !firstContact && (trusted is null || store.GetPeer(device) is null)) return false;
@@ -68,7 +69,7 @@ internal sealed class PeerAuthenticationServer(NodeStore store)
         try { await context.Request.Body.CopyToAsync(buffer, context.RequestAborted); }
         catch (IOException) { return false; }
         context.Request.Body.Position = 0;
-        var payload = PeerProof.RequestPayload(device, store.GetSettings().Profile.DeviceId, context.Request.Method,
+        var payload = PeerProof.RequestPayload(device, localId, context.Request.Method,
             context.Request.Path + context.Request.QueryString + "\n" + headers.Range + "\n" + headers.IfRange, timestamp, nonce, buffer.ToArray());
         if (!PeerProof.Verify(key, headers["X-RM-Signature"].ToString(), payload)) return false;
         if (!store.AcceptDeviceNonce(device, nonce, time, now)) return false;

@@ -40,7 +40,7 @@ public sealed partial class WorkspaceClient
     private HttpRequestMessage Authorized(ServerBinding binding, WorkspaceSession session, HttpMethod method, string path)
     {
         var request = new HttpRequestMessage(method, Route(binding.Address, path));
-        request.Headers.Authorization = new("Bearer", session.Token); request.Headers.Add("X-RM-Device", store.GetSettings().Profile.DeviceId); return request;
+        request.Headers.Authorization = new("Bearer", session.Token); request.Headers.Add("X-RM-Device", SessionDevice(session)); return request;
     }
     private async Task<T> SendJsonAsync<T>(ServerBinding binding, WorkspaceSession session, HttpMethod method, string path, object? body, CancellationToken token)
     {
@@ -75,7 +75,7 @@ public sealed partial class WorkspaceClient
     public Task<bool> ReplyRelayAsync(ServerBinding binding, WorkspaceSession session, string id, WorkspaceResourceReply reply, CancellationToken token) => SendJsonAsync<bool>(binding, session, HttpMethod.Post, "relay/" + Uri.EscapeDataString(id), reply, token);
     public WorkspaceResourceRequest SignResourceRequest(ServerBinding binding, string owner, string resource, string operation, string path = "", long offset = 0, string? etag = null)
     {
-        var request = new WorkspaceResourceRequest(binding.ServerId, owner, store.GetSettings().Profile.DeviceId, resource, operation, path, offset, etag, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Guid.NewGuid().ToString("N"), "");
+        var request = new WorkspaceResourceRequest(binding.ServerId, owner, store.DeviceId, resource, operation, path, offset, etag, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Guid.NewGuid().ToString("N"), "");
         return request with { Signature = WorkspaceProtocol.Sign(store.GetDeviceSigningKey(), WorkspaceResourceRules.SigningBytes(request)) };
     }
     public async Task<WorkspaceResourceReply> RelayAsync(ServerBinding binding, WorkspaceSession session, WorkspaceResourceRequest request, CancellationToken token)

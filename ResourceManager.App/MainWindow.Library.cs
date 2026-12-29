@@ -60,7 +60,7 @@ public partial class MainWindow
         _ => $"{size} B"
     };
     private string? libraryDevice;
-    private string LibraryDevice => libraryDevice ??= store.GetSettings().Profile.DeviceId;
+    private string LibraryDevice => libraryDevice ??= store.DeviceId;
     private sealed record EditorChoice(string Id, string Label, LibraryContact? Contact = null);
 
     private async Task<AiBridgeResponse> LibraryBridge(string command, JsonElement args, CancellationToken token)

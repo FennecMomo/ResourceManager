@@ -12,11 +12,14 @@ public sealed class WorkspacePublisher(NodeStore store)
 
     public async Task<WorkspacePublishedCatalog> BuildAsync(ServerBinding binding, CancellationToken token)
     {
-        var resources = new List<WorkspacePublishedResource>();
-        foreach (var resource in store.GetResources().Where(r => store.IsServerPublished(binding.Id, "resource", r.Id)))
+        token.ThrowIfCancellationRequested();
+        var snapshot = store.ReadPublications(binding.Id, includePermissions: false);
+        if (snapshot.Resources.Length == 0) return new([], [], []);
+        var inspected = new List<(LocalResource Local, RemoteResource Info, SharedUpdatePackage? Update)>();
+        foreach (var resource in snapshot.Resources)
         {
             token.ThrowIfCancellationRequested();
-            var info = catalog.Describe(resource, token); var permission = store.GetEffectiveGroupPermission(resource.GroupId);
+            var info = catalog.Describe(resource, token);
             SharedUpdatePackage? update = null;
             if (resource.Kind == ResourceKind.File && resource.Name.StartsWith("ResourceManager", StringComparison.OrdinalIgnoreCase))
             {
@@ -27,17 +30,28 @@ public sealed class WorkspacePublisher(NodeStore store)
                 }
                 else update = cached.Package;
             }
+            inspected.Add((resource, info, update));
+        }
+        // Files can change or be unpublished while we inspect them. Re-check against fresh rules.
+        token.ThrowIfCancellationRequested();
+        var current = store.ReadPublications(binding.Id, includePermissions: true);
+        var published = current.Resources.ToDictionary(r => r.Id);
+        var resources = new List<WorkspacePublishedResource>();
+        foreach (var (local, info, update) in inspected)
+        {
+            if (published.GetValueOrDefault(local.Id) != local ||
+                !current.Permissions.TryGetValue(local.GroupId, out var permission)) continue;
             resources.Add(new(info, permission.Access, permission.DeviceIds, update));
         }
         var ids = resources.Select(r => r.Resource.GroupId).ToHashSet();
-        var allGroups = store.GetResourceGroups().ToDictionary(g => g.Id);
+        var allGroups = current.Groups;
         foreach (var id in ids.ToArray())
         {
             var parent = allGroups.GetValueOrDefault(id)?.ParentId; var visited = new HashSet<string>();
             while (parent is not null && visited.Add(parent) && allGroups.TryGetValue(parent, out var ancestor)) { ids.Add(parent); parent = ancestor.ParentId; }
         }
         var groups = allGroups.Values.Where(g => ids.Contains(g.Id)).ToArray();
-        return new(groups, resources, groups.Select(g => { var p = store.GetEffectiveGroupPermission(g.Id); return new GroupPermission(g.Id, p.Access, p.DeviceIds); }).ToArray());
+        return new(groups, resources, groups.Select(g => { var p = current.Permissions[g.Id]; return new GroupPermission(g.Id, p.Access, p.DeviceIds); }).ToArray());
     }
 
     public async Task RunAsync(WorkspaceClient client, ServerBinding binding, WorkspaceSession session, Action<string?> report, CancellationToken token)
@@ -84,7 +98,7 @@ public sealed class WorkspacePublisher(NodeStore store)
     {
         try
         {
-            if (request.ResourceId is null || request.Path is null || request.Nonce is null || request.Signature is null || request.Owner != store.GetSettings().Profile.DeviceId || !WorkspaceResourceRules.Valid(request, requesterKey)) return new(403, []);
+            if (request.ResourceId is null || request.Path is null || request.Nonce is null || request.Signature is null || request.Owner != store.DeviceId || !WorkspaceResourceRules.Valid(request, requesterKey)) return new(403, []);
             var binding = store.GetServerBindings().FirstOrDefault(b => b.ServerId == request.ServerId);
             var member = binding?.Cached?.Members.FirstOrDefault(m => m.Profile.DeviceId == request.Requester);
             if (binding is null || member?.PublicKey != requesterKey || store.GetTrustedDeviceKey(request.Requester) is { } trusted && trusted != requesterKey) return new(403, []);

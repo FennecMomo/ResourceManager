@@ -46,6 +46,7 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
             var saved = store.DownloadFiles(job.Id);
             var completed = 0L;
             var lastReport = Environment.TickCount64;
+            var reportedBytes = false;
             foreach (var entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -56,7 +57,8 @@ public sealed class DownloadManager(NodeStore store, IResourceClient client, Fun
                 await DownloadFileAsync(peer, job, entry, target, saved.GetValueOrDefault(entry.RelativePath), bytes =>
                 {
                     job = job with { DownloadedBytes = Math.Min(total, baseCompleted + bytes) };
-                    if (job.Library != null && Environment.TickCount64 - lastReport < 150) return;
+                    if (reportedBytes && Environment.TickCount64 - lastReport < 150) return;
+                    reportedBytes = true;
                     lastReport = Environment.TickCount64;
                     SaveAndReport(job, progress);
                 }, cancellationToken).ConfigureAwait(false);

@@ -65,7 +65,7 @@ public sealed class RouterDiscoveryCoordinator : IDisposable
         RemoveExpiredSnapshots();
         if (!snapshots.TryGetValue(request.SnapshotToken, out var snapshot) || snapshot.ExpiresUtc <= DateTimeOffset.UtcNow)
             throw new InvalidOperationException("设备发现快照已经过期，请重新刷新。");
-        var selfId = store.GetSettings().Profile.DeviceId;
+        var selfId = store.DeviceId;
         var ids = request.DeviceIds.Distinct(StringComparer.Ordinal).Where(snapshot.Peers.ContainsKey).ToArray();
         var results = new List<RouterMappingResult>();
         foreach (var id in ids)

@@ -88,7 +88,7 @@ public sealed class ChatService
     {
         if (request.Protocol != NodeDefaults.ChatCapability || !ValidId(request.MessageId, 64) ||
             !ValidId(request.SenderDeviceId, 100) ||
-            request.RecipientDeviceId != store.GetSettings().Profile.DeviceId || request.SentUtc == default ||
+            request.RecipientDeviceId != store.DeviceId || request.SentUtc == default ||
             request.SenderDeviceId == request.RecipientDeviceId ||
             !(request.Kind == "Text" && !string.IsNullOrWhiteSpace(request.Text) &&
               request.Text.Length <= MaxTextLength && request.ResourceId is null ||
@@ -238,7 +238,7 @@ public sealed class ChatService
             MessageChanged?.Invoke(store.GetChatMessage(peerId, message.MessageId, true)!);
             if (store.GetChatMessage(peerId, message.MessageId, true)?.State != "Sending") continue;
             var request = new ChatMessageRequest(NodeDefaults.ChatCapability, message.MessageId,
-                store.GetSettings().Profile.DeviceId, peerId, message.SentUtc, message.Kind,
+                store.DeviceId, peerId, message.SentUtc, message.Kind,
                 message.Text, message.ResourceId);
             try
             {

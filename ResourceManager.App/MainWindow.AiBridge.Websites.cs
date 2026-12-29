@@ -13,7 +13,7 @@ public partial class MainWindow
             return new(false, "server_offline");
         if (!row.SupportsWebsites) return new(false, "websites_require_server_0.12.0");
         var binding = row.Binding;
-        var device = store.GetSettings().Profile.DeviceId;
+        var device = store.DeviceId;
         object Info(Website site) => new
         {
             site.Id, site.Name, site.Description, site.Kind, site.Owner, site.Publisher, site.Revision, site.Updated,

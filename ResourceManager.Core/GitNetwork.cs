@@ -8,7 +8,7 @@ public sealed partial class WorkspaceClient
     internal async Task<GitConnection> GitConnectionAsync(ServerBinding b, WorkspaceSession s, string id, CancellationToken ct)
     {
         var grant = await GetProjectGrantAsync(b, s, id, ct).ConfigureAwait(false);
-        return new(GitProject.Remote(b, id), store.GetSettings().Profile.DeviceId, grant.Password);
+        return new(GitProject.Remote(b, id), store.DeviceId, grant.Password);
     }
 }
 

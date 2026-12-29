@@ -86,6 +86,22 @@ internal static partial class Program
         window.Tabs.SelectedIndex = 4;
         Layout();
         Measure("download-refresh", _ => { Call("RefreshDownloadsView"); Layout(); });
+        var untouched = window.Downloads.Single(d => d.Job.Id == "task-100");
+        window.DownloadsGrid.SelectedItem = untouched;
+        data.SaveServerDownload("task-101", binding.Id, "隔离用户", stored: true);
+        data.SaveServerDownload("task-102", "removed", "原发布者");
+        Call("RefreshDownloadsView");
+        Require(window.Downloads.Single(d => d.Job.Id == "task-101").PeerName == "服务器存储 / 测试服务器 / 隔离用户" &&
+            window.Downloads.Single(d => d.Job.Id == "task-102").PeerName == "服务器发布者 / 已移除服务器 / 原发布者" &&
+            untouched.PeerName.StartsWith("设备直连 / 示例设备") && window.Downloads.Last().PeerName == "资源库 / 测试服务器 / v1" &&
+            ReferenceEquals(window.DownloadsGrid.SelectedItem, untouched), "four source modes, unchanged download row and selection survive updates");
+        var previous = window.Peers[0];
+        Call("RefreshPeersView");
+        Require(previous.Avatar != null && ReferenceEquals(previous, window.Peers[0]), "unchanged peer retains decoded avatar and row");
+        data.UpsertPeer(previous.Peer with { Nickname = "更新后的设备名", Avatar = null });
+        Call("RefreshPeersView");
+        Require(window.Peers.Single(p => p.Peer.DeviceId == previous.Peer.DeviceId) is { Nickname: "更新后的设备名", Avatar: null },
+            "saved name and avatar removal invalidate the peer row");
         window.Tabs.SelectedItem = window.LibraryTab;
         window.LibraryServer.SelectedItem = row;
         void Load(LibraryCatalog value) => window.ApplyLibraryCatalog(row, new LibraryIndex(value), null, null, false);

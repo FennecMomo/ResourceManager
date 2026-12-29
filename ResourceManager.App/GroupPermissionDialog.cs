@@ -29,13 +29,15 @@ internal sealed class GroupPermissionDialog : Window
         top.Children.Add(new TextBlock { Text = inherited is null ? "顶层分组默认公开。子分组默认继承，也可以单独设置。" : $"上级当前权限：{AccessText(inherited.Access)}。子分组默认继承，也可以单独设置。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         grid.Children.Add(top);
         var list = new StackPanel();
+        var notes = store.GetPeerNotes();
         foreach (var peer in store.GetPeers())
         {
-            var note = store.GetPeerNote(peer.DeviceId);
+            var note = notes.GetValueOrDefault(peer.DeviceId);
             var box = new CheckBox { Content = new TextBlock { Text = $"{(string.IsNullOrWhiteSpace(note) ? peer.Nickname : note + " · " + peer.Nickname)}\nID：{peer.DeviceId}\n最近地址：{peer.Ip}:{peer.Port}", TextWrapping = TextWrapping.Wrap }, IsChecked = permission.DeviceIds.Contains(peer.DeviceId), Margin = new Thickness(0, 0, 0, 14) };
             devices.Add((peer.DeviceId, box)); list.Children.Add(box);
         }
-        foreach (var member in store.GetWorkspaceDevices().Where(m => m.Profile.DeviceId != store.GetSettings().Profile.DeviceId && devices.All(d => d.Id != m.Profile.DeviceId)))
+        var device = store.DeviceId;
+        foreach (var member in store.GetWorkspaceDevices().Where(m => m.Profile.DeviceId != device && devices.All(d => d.Id != m.Profile.DeviceId)))
         {
             var box = new CheckBox { Content = new TextBlock { Text = $"{member.Profile.Nickname} · 服务器设备\nID：{member.Profile.DeviceId}", TextWrapping = TextWrapping.Wrap }, IsChecked = permission.DeviceIds.Contains(member.Profile.DeviceId), Margin = new Thickness(0, 0, 0, 14) };
             devices.Add((member.Profile.DeviceId, box)); list.Children.Add(box);

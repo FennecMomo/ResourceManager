@@ -73,7 +73,7 @@ public partial class MainWindow
             if (!capabilities.Contains(NodeDefaults.ReminderCapability) || peerStatus.GetValueOrDefault(deviceId) != "在线")
                 return new(false, "reminder_device_unavailable");
             var reminder = new ResourceReminderRequest(NodeDefaults.ReminderCapability, Guid.NewGuid().ToString("N"),
-                store.GetSettings().Profile.DeviceId, resourceId, source.Name, source.Kind, source.Note, DateTimeOffset.UtcNow);
+                store.DeviceId, resourceId, source.Name, source.Kind, source.Note, DateTimeOffset.UtcNow);
             var receipt = await client.SendReminderAsync(peer, reminder, token);
             return receipt.Accepted
                 ? new(true, Data: new { deviceId, resourceId, state = "Accepted" })

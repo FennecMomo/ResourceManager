@@ -178,7 +178,7 @@ public partial class MainWindow
         {
             token.ThrowIfCancellationRequested();
             if (exiting || automatic && !CanChooseServerAutomatically) throw new OperationCanceledException();
-            var row = new ServerTabRow(binding, store.GetSettings().Profile.DeviceId) { Session = session };
+            var row = new ServerTabRow(binding, store.DeviceId) { Session = session };
             store.SaveServerBinding(binding);
             Servers.Add(row);
             if (!automatic) ServerList.SelectedItem = row;

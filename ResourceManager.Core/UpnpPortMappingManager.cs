@@ -136,7 +136,7 @@ public sealed class UpnpPortMappingManager(NodeStore store, UpnpGatewayClient ga
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new RouterMappingResult(store.GetSettings().Profile.DeviceId, false, null, null, ex.Message);
+            return new RouterMappingResult(store.DeviceId, false, null, null, ex.Message);
         }
         finally { mappingGate.Release(); }
     }

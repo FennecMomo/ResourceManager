@@ -17,14 +17,13 @@ public partial class MainWindow
 {
     private readonly Dictionary<string, (CancellationTokenSource Cancellation, Task Task)> activeUploads = [];
     public ObservableCollection<UploadDisplay> Uploads { get; } = [];
-    private void RefreshUploads()
+    private void RefreshUploads() => ReconcileRows(Uploads, store.GetUploads().Select(UploadRow).ToArray());
+
+    private UploadDisplay UploadRow(UploadJob job)
     {
-        Uploads.Clear();
-        foreach (var job in store.GetUploads())
-        {
-            var status = activeUploads.ContainsKey(job.Id) || job.Status is "已完成" or "已中断" or "已暂停" ? job.Status : "已暂停";
-            Uploads.Add(new(job.Id, $"{job.Spec.Name} · {store.GetServerBindings().FirstOrDefault(b => b.Id == job.Server)?.Name ?? "服务器已移除"}\n{status} · {SizeText(job.Sent)} / {SizeText(job.Total)}{(job.Error is null ? "" : "\n" + job.Error)}"));
-        }
+        var status = activeUploads.ContainsKey(job.Id) || job.Status is "已完成" or "已中断" or "已暂停" ? job.Status : "已暂停";
+        var name = Servers.FirstOrDefault(s => s.Binding.Id == job.Server)?.Name ?? "服务器已移除";
+        return new(job.Id, $"{job.Spec.Name} · {name}\n{status} · {SizeText(job.Sent)} / {SizeText(job.Total)}{(job.Error is null ? "" : "\n" + job.Error)}");
     }
     private void UploadMenu_Click(object sender, RoutedEventArgs e)
     {
@@ -94,7 +93,12 @@ public partial class MainWindow
             await Task.Yield();
             try
             {
-                var progress = new Progress<UploadJob>(_ => RefreshUploads());
+                var progress = new Progress<UploadJob>(update =>
+                {
+                    if (!activeUploads.TryGetValue(id, out var running) || running.Cancellation != cancellation) return;
+                    var index = Uploads.IndexOf(Uploads.FirstOrDefault(item => item.Id == id)!);
+                    if (index >= 0) Uploads[index] = UploadRow(update);
+                });
                 await Task.Run(() => new WorkspaceUploadManager(store, workspaceClient!).RunAsync(id, row.Binding, () => row.Session, progress, cancellation.Token));
                 if (row.Session is not null) row.SetCatalogs(await workspaceClient!.CatalogsAsync(row.Binding, row.Session, cancellation.Token));
                 SetStatus("上传完成：" + job.Spec.Name); RefreshFavoritesView();
@@ -140,7 +144,7 @@ public partial class MainWindow
         PulseFavorite();
         SetStatus("已加入服务器收藏。");
     }
-    private void AppendServerFavorites()
+    private void AppendServerFavorites(List<FavoriteRow> rows)
     {
         foreach (var favorite in store.GetServerFavorites())
         {
@@ -148,7 +152,7 @@ public partial class MainWindow
             var resource = catalog?.Catalog.Resources.FirstOrDefault(r => r.Id == favorite.ResourceId && r.ServerStored == favorite.ServerStored);
             var state = server is null ? "服务器已移除" : server.Status != "在线" ? "服务器离线" : resource is null ? "已撤销或无权访问" : !favorite.ServerStored && catalog?.Online != true ? "发布者离线" : resource.Available ? "可下载" : "原文件不可用";
             var owner = server?.Binding.Cached?.Members.FirstOrDefault(m => m.Profile.DeviceId == favorite.PeerId)?.Profile.Nickname ?? "未知设备";
-            Favorites.Add(new(favorite, favorite.Name, $"{server?.Name ?? "已移除服务器"} / {owner} / {(favorite.ServerStored ? "服务器存储" : "本机发布")}", KindText(favorite.Kind), state, resource?.Note ?? ""));
+            rows.Add(new(favorite, favorite.Name, $"{server?.Name ?? "已移除服务器"} / {owner} / {(favorite.ServerStored ? "服务器存储" : "本机发布")}", KindText(favorite.Kind), state, resource?.Note ?? ""));
         }
     }
     private void DownloadServerFavorite(Favorite favorite, bool saveAs = false)
@@ -168,7 +172,7 @@ public partial class MainWindow
     private async void DeleteStored_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ServerTabRow row } || row.Session is null || row.SelectedResource?.RemoteRow?.Resource is not { ServerStored: true } resource) { SetStatus("请选择服务器存储中的资源。"); return; }
-        if (row.SelectedMember?.DeviceId != store.GetSettings().Profile.DeviceId) { SetStatus("只能删除自己上传的资源。"); return; }
+        if (row.SelectedMember?.DeviceId != store.DeviceId) { SetStatus("只能删除自己上传的资源。"); return; }
         if (System.Windows.MessageBox.Show(this, $"删除服务器上的“{resource.Name}”？正在下载该资源的任务也会中断。本地文件会保留。", "删除服务器资源", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         try
         {
@@ -180,7 +184,7 @@ public partial class MainWindow
     private async void StoredPermissions_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ServerTabRow row } || row.Session is null || row.SelectedResource?.RemoteRow?.Resource is not { ServerStored: true } resource) { SetStatus("本机发布资源请在“我的发布”中修改分组权限；此处用于已上传资源。"); return; }
-        if (row.SelectedMember?.DeviceId != store.GetSettings().Profile.DeviceId) { SetStatus("只能修改自己上传资源的权限。"); return; }
+        if (row.SelectedMember?.DeviceId != store.DeviceId) { SetStatus("只能修改自己上传资源的权限。"); return; }
         editingServer = true;
         try
         {

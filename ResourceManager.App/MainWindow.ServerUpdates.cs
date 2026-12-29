@@ -18,7 +18,8 @@ public partial class MainWindow
                 if (row.Session is null || !row.SupportsResources) throw new IOException("尚未连接或服务端版本过旧");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var catalogs = await workspaceClient!.CatalogsAsync(row.Binding, row.Session, timeout.Token);
-                return catalogs.SelectMany(c => c.Updates.Where(package => c.Owner != store.GetSettings().Profile.DeviceId || c.Catalog.Resources.Any(r => r.Id == package.ResourceId && r.ServerStored)).Select(package =>
+                var device = store.DeviceId;
+                return catalogs.SelectMany(c => c.Updates.Where(package => c.Owner != device || c.Catalog.Resources.Any(r => r.Id == package.ResourceId && r.ServerStored)).Select(package =>
                 {
                     var member = row.Binding.Cached?.Members.FirstOrDefault(m => m.Profile.DeviceId == c.Owner);
                     if (member is null || !ValidUpdatePackage(package)) return null;

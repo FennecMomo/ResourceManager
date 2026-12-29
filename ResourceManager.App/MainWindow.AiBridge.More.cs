@@ -79,13 +79,14 @@ public partial class MainWindow
 
             case "list_downloads":
                 var downloads = store.GetDownloads();
+                var sources = store.GetDownloadSources();
                 return new(true, Data: new { total = downloads.Count, downloads = downloads.Skip(Offset(args)).Take(Limit(args, 100))
                     .Select(job => new { job.Id, job.PeerId, job.ResourceId, job.ResourceName,
                         kind = job.Kind.ToString(), job.TargetPath, job.Status, job.DownloadedBytes,
                         job.TotalBytes, job.Error, job.Library, running = activeDownloads.GetValueOrDefault(job.Id)?.Running == true,
                         queued = activeDownloads.GetValueOrDefault(job.Id)?.Running == false,
-                        server = job.Library?.BindingId ?? store.GetServerDownload(job.Id)?.Server,
-                        serverStored = job.Library != null || store.GetServerDownload(job.Id)?.Stored == true }).ToArray() });
+                        server = job.Library?.BindingId ?? sources.GetValueOrDefault(job.Id)?.Server,
+                        serverStored = job.Library != null || sources.GetValueOrDefault(job.Id)?.Stored == true }).ToArray() });
 
             case "download_resource":
             {
@@ -529,9 +530,12 @@ public partial class MainWindow
         return row;
     }
 
-    private bool IsOwnStoredResource(ServerTabRow row, string resourceId) =>
-        row.Catalogs.Any(catalog => catalog.Owner == store.GetSettings().Profile.DeviceId &&
+    private bool IsOwnStoredResource(ServerTabRow row, string resourceId)
+    {
+        var device = store.DeviceId;
+        return row.Catalogs.Any(catalog => catalog.Owner == device &&
             catalog.Catalog.Resources.Any(resource => resource.Id == resourceId && resource.ServerStored));
+    }
 
     private static object PrivateResourceOperationInfo(AiPrivateResourceOperation operation) => new
     {

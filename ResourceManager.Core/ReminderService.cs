@@ -28,7 +28,7 @@ public sealed class ReminderService(NodeStore store, PeerClient client)
             !Valid(request.ResourceName, MaxNameLength) || request.Note is null ||
             request.Note.Length > MaxNoteLength || request.SentUtc == default)
             return new ReminderReceipt(false, "提醒内容无效。", 400);
-        if (request.SenderDeviceId == store.GetSettings().Profile.DeviceId)
+        if (request.SenderDeviceId == store.DeviceId)
             return new ReminderReceipt(false, "不能给自己发送提醒。", 400);
 
         var sender = store.GetPeer(request.SenderDeviceId);

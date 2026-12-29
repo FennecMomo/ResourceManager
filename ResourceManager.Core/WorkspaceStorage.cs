@@ -37,10 +37,14 @@ public sealed partial class WorkspaceClient
     public Task<StoredUploadState> GetStoredStateAsync(ServerBinding b, WorkspaceSession s, string id, CancellationToken t) => SendJsonAsync<StoredUploadState>(b, s, HttpMethod.Get, "storage/uploads/" + id, null, t);
     public Task<StoredUploadState> BeginUploadAsync(ServerBinding b, WorkspaceSession s, StoredResourceSpec spec, CancellationToken t) => SendJsonAsync<StoredUploadState>(b, s, HttpMethod.Put, "storage/uploads/" + spec.Id, spec, t);
     public Task<StoredEntryProgress> DeclareEntryAsync(ServerBinding b, WorkspaceSession s, string id, StoredEntry entry, CancellationToken t) => SendJsonAsync<StoredEntryProgress>(b, s, HttpMethod.Put, "storage/uploads/" + id + "/entry", entry, t);
-    public async Task<StoredEntryProgress> UploadChunkAsync(ServerBinding b, WorkspaceSession s, string id, string path, long offset, byte[] bytes, CancellationToken t)
+    public Task<StoredEntryProgress> UploadChunkAsync(ServerBinding b, WorkspaceSession s, string id, string path, long offset, byte[] bytes, CancellationToken t)
+        => UploadChunkAsync(b, s, id, path, offset, bytes, 0, bytes.Length, t);
+
+    internal async Task<StoredEntryProgress> UploadChunkAsync(ServerBinding b, WorkspaceSession s, string id,
+        string path, long offset, byte[] bytes, int start, int length, CancellationToken t)
     {
         using var request = Authorized(b, s, HttpMethod.Put, $"storage/uploads/{id}/chunk?path={Uri.EscapeDataString(path)}&offset={offset}");
-        request.Content = new ByteArrayContent(bytes);
+        request.Content = new ByteArrayContent(bytes, start, length);
         using var response = await resourceHttp.SendAsync(request, t).ConfigureAwait(false); await Check(response, t).ConfigureAwait(false);
         return (await response.Content.ReadFromJsonAsync<StoredEntryProgress>(WorkspaceProtocol.Json, t).ConfigureAwait(false))!;
     }
@@ -68,7 +72,17 @@ public sealed class WorkspaceUploadManager(NodeStore store, WorkspaceClient clie
     {
         var job = store.GetUploads().Single(j => j.Id == id);
         WorkspaceSession Session() => session() ?? throw new IOException("服务器未连接，请重新连接后继续。");
-        void Report() { store.SaveUpload(job); progress?.Report(job); }
+        long reportedAt = 0, reportedBytes = 0;
+        void Report(bool force = true)
+        {
+            // The server owns the resume offset. Flush the first bytes and all state transitions immediately.
+            var now = Environment.TickCount64;
+            if (!force && reportedBytes > 0 && job.Sent < job.Total && now - reportedAt < 150) return;
+            store.SaveUpload(job);
+            progress?.Report(job);
+            reportedAt = now;
+            reportedBytes = job.Sent;
+        }
         try
         {
             job = job with { Status = "准备上传", Error = null }; Report();
@@ -80,7 +94,7 @@ public sealed class WorkspaceUploadManager(NodeStore store, WorkspaceClient clie
                 var relative = Path.GetRelativePath(root, local).Replace('\\', '/'); StoredPaths.Resolve(root, relative);
                 if (directory) { entries.Add((new(relative, 0, "", true, Directory.GetLastWriteTimeUtc(local)), local)); return; }
                 var before = new FileInfo(local); var size = before.Length; var modified = before.LastWriteTimeUtc;
-                await using var stream = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, true);
+                await using var stream = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
                 before.Refresh(); if (before.Length != size || before.LastWriteTimeUtc != modified) throw new IOException("源文件在准备期间发生变化。");
                 entries.Add((new(relative, size, hash, false, modified), local));
@@ -106,23 +120,50 @@ public sealed class WorkspaceUploadManager(NodeStore store, WorkspaceClient clie
             var started = await client.BeginUploadAsync(binding, Session(), job.Spec, token).ConfigureAwait(false);
             if (!started.Complete)
             {
+                byte[]? buffer = null;
                 foreach (var (entry, local) in entries)
                 {
                     var state = await client.DeclareEntryAsync(binding, Session(), job.Id, entry, token).ConfigureAwait(false);
                     if (!entry.Directory && !state.Complete)
                     {
-                        await using var stream = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, WorkspaceResourceRules.ChunkSize, true);
+                        await using var stream = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, 1, true);
                         if (stream.Length != entry.Size) throw new IOException("源文件已变化，请删除任务后重新上传。");
-                        stream.Position = state.Offset; var baseSent = job.Sent; job = job with { Sent = baseSent + state.Offset }; Report();
-                        while (stream.Position < stream.Length)
+                        if (state.Offset < 0 || state.Offset > entry.Size) throw new IOException("服务器续传位置无效。");
+                        stream.Position = state.Offset;
+                        var baseSent = job.Sent;
+                        if (state.Offset > 0) { job = job with { Sent = baseSent + state.Offset }; Report(false); }
+                        while (stream.Position < entry.Size)
                         {
-                            var offset = stream.Position; var bytes = new byte[(int)Math.Min(WorkspaceResourceRules.ChunkSize, stream.Length - offset)]; await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
-                            await client.UploadChunkAsync(binding, Session(), job.Id, entry.Path, offset, bytes, token).ConfigureAwait(false);
-                            job = job with { Sent = baseSent + stream.Position }; Report();
+                            buffer ??= new byte[WorkspaceResourceRules.ChunkSize];
+                            var offset = stream.Position;
+                            var count = (int)Math.Min(buffer.Length, entry.Size - offset);
+                            await stream.ReadExactlyAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                            var sent = 0;
+                            for (var retry = 0; sent < count; retry++)
+                            {
+                                try
+                                {
+                                    var ack = await client.UploadChunkAsync(binding, Session(), job.Id, entry.Path,
+                                        offset + sent, buffer, sent, count - sent, token).ConfigureAwait(false);
+                                    if (ack.Offset != offset + count) throw new IOException("服务器分片确认位置不一致。");
+                                    sent = count;
+                                }
+                                catch (WorkspaceException ex) when (ex.Code == System.Net.HttpStatusCode.InsufficientStorage && retry < 3)
+                                {
+                                    // A short-lived file lock can cause a 507. Re-read the server offset even
+                                    // after a failed write: a prefix may have reached disk before the error.
+                                    await Task.Delay(200 << retry, token).ConfigureAwait(false);
+                                    var current = await client.DeclareEntryAsync(binding, Session(), job.Id, entry, token).ConfigureAwait(false);
+                                    if (current.Complete || current.Offset < offset + sent || current.Offset > offset + count) throw;
+                                    sent = (int)(current.Offset - offset);
+                                }
+                            }
+                            job = job with { Sent = baseSent + stream.Position };
+                            Report(false);
                         }
                         await client.CompleteEntryAsync(binding, Session(), job.Id, entry.Path, token).ConfigureAwait(false);
                     }
-                    else { job = job with { Sent = job.Sent + entry.Size }; Report(); }
+                    else { job = job with { Sent = job.Sent + entry.Size }; if (entry.Size != 0) Report(false); }
                 }
                 await client.CompleteUploadAsync(binding, Session(), job.Id, entries.Count, token).ConfigureAwait(false);
             }

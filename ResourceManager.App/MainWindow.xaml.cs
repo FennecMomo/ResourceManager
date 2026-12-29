@@ -424,36 +424,77 @@ public partial class MainWindow : Window
         catch { return null; }
     }
 
+    // Keep unchanged containers and selection alive when a poll only changed a few records.
+    private static void ReconcileRows<T>(ObservableCollection<T> rows, IReadOnlyList<T> next)
+    {
+        var comparer = EqualityComparer<T>.Default;
+        var end = rows.Count;
+        var target = next.Count;
+        while (end > 0 && target > 0 && comparer.Equals(rows[end - 1], next[target - 1]))
+        {
+            end--;
+            target--;
+        }
+        for (var i = 0; i < Math.Min(end, target); ++i)
+            if (!comparer.Equals(rows[i], next[i])) rows[i] = next[i];
+        while (end > target) rows.RemoveAt(--end);
+        for (var i = end; i < target; ++i) rows.Insert(i, next[i]);
+    }
+
+    private bool refreshingPeers;
+    private DispatcherTimer? pendingPeerRefresh;
+    private void QueuePeerRefresh()
+    {
+        if (exiting || pendingPeerRefresh != null) return;
+        pendingPeerRefresh = new DispatcherTimer(TimeSpan.FromMilliseconds(100),
+            DispatcherPriority.Background, (_, _) => RefreshPeersView(), Dispatcher);
+    }
+
     private void RefreshPeersView()
     {
+        pendingPeerRefresh?.Stop();
+        pendingPeerRefresh = null;
+        if (exiting) return;
         var selected = (PeersGrid.SelectedItem as PeerRow)?.Peer.DeviceId;
-        Peers.Clear();
+        var previous = Peers.ToDictionary(p => p.Peer.DeviceId);
+        var rows = new List<PeerRow>();
         var notes = store.GetPeerNotes();
-        foreach (var peer in store.GetPeers())
+        var known = store.GetPeers();
+        var byPeer = store.GetPeerEndpoints().Where(e => e.Source != "DeviceChanged").ToLookup(e => e.DeviceId);
+        Dictionary<string, GatewayInfo>? gateways = null;
+        foreach (var peer in known)
         {
             // An offline endpoint can recover. Hide only peers with no remaining usable endpoint.
-            var endpoints = store.GetPeerEndpoints(peer.DeviceId)
-                .Where(item => item.Source != "DeviceChanged").ToArray();
-            if (endpoints.Length == 0) continue;
+            var endpoints = byPeer[peer.DeviceId];
             var endpoint = endpoints.FirstOrDefault(item => item.Ip == peer.Ip && item.Port == peer.Port)
-                ?? endpoints[0];
-            var gateway = endpoint.GatewayId is null
-                ? null
-                : store.GetGateways().FirstOrDefault(item => item.Id == endpoint.GatewayId);
+                ?? endpoints.FirstOrDefault();
+            if (endpoint == null) continue;
+            var gateway = endpoint.GatewayId is null ? null
+                : (gateways ??= store.GetGateways().ToDictionary(g => g.Id)).GetValueOrDefault(endpoint.GatewayId);
             var source = endpoint.Kind == PeerEndpointKind.Gateway
                 ? $"{gateway?.Name ?? "路由器入口"} · {endpoint.Port}"
                 : "局域网直连";
-            Peers.Add(new PeerRow(peer with { Ip = endpoint.Ip, Port = endpoint.Port },
+            var old = previous.GetValueOrDefault(peer.DeviceId);
+            var reuse = old != null && (old.Peer.Avatar is null) == (peer.Avatar is null)
+                && old.Peer.Avatar.AsSpan().SequenceEqual(peer.Avatar);
+            rows.Add(new PeerRow(peer with { Ip = endpoint.Ip, Port = endpoint.Port, Avatar = reuse ? old!.Peer.Avatar : peer.Avatar },
                 peerStatus.GetValueOrDefault(peer.DeviceId, "未检查"),
-                AvatarImage(peer.Avatar), source, notes.GetValueOrDefault(peer.DeviceId, "")));
+                reuse ? old!.Avatar : AvatarImage(peer.Avatar), source, notes.GetValueOrDefault(peer.DeviceId, "")));
         }
-        foreach (var (id, candidate) in discoveryCandidates) {
-            if (store.GetPeer(id) is not null) continue;
+        foreach (var (id, candidate) in discoveryCandidates)
+        {
+            if (known.Any(p => p.DeviceId == id)) continue;
             var peer = candidate.Peer;
-            Peers.Add(new PeerRow(new PeerInfo(id, peer.Ip, peer.Port, peer.Nickname, null, null),
+            rows.Add(new PeerRow(new PeerInfo(id, peer.Ip, peer.Port, peer.Nickname, null, null),
                 candidate.Status, null, "局域网 · 待身份确认", ""));
         }
-        PeersGrid.SelectedItem = Peers.FirstOrDefault(p => p.Peer.DeviceId == selected);
+        refreshingPeers = true;
+        try
+        {
+            ReconcileRows(Peers, rows);
+            PeersGrid.SelectedItem = Peers.FirstOrDefault(p => p.Peer.DeviceId == selected);
+        }
+        finally { refreshingPeers = false; }
         RefreshSelectedResources();
     }
 
@@ -474,8 +515,23 @@ public partial class MainWindow : Window
         finally { refreshingGatewaySelection = false; }
     }
 
+    private (string? Device, string? Nickname, string? Status, bool Stale, bool Loaded)? remoteView;
+    private IReadOnlyList<ResourceGroup> displayedGroups = [];
     private void RefreshSelectedResources()
     {
+        var current = PeersGrid.SelectedItem as PeerRow;
+        var device = current?.Peer.DeviceId;
+        var items = device != null && current?.Status == "在线" ? peerCatalogs.GetValueOrDefault(device) : null;
+        var groups = items is null ? [] : peerResourceGroups.GetValueOrDefault(device!) ?? [];
+        var view = (device, current?.Nickname, current?.Status, device != null && staleCatalogs.Contains(device), items != null);
+        if (remoteView == view && displayedGroups.SequenceEqual(groups) &&
+            RemoteResources.Select(r => r.Resource).SequenceEqual(items ?? []))
+        {
+            UpdateActions();
+            return;
+        }
+        remoteView = view;
+        displayedGroups = groups;
         var selected = SelectedRemoteResource?.Resource.Id;
         RemoteResources.Clear();
         RemoteResourceTree.Clear();
@@ -515,11 +571,13 @@ public partial class MainWindow : Window
     private void RefreshFavoritesView()
     {
         var selected = (FavoritesGrid.SelectedItem as FavoriteRow)?.Favorite;
-        Favorites.Clear();
-        foreach (var item in store.GetFavorites())
+        var rows = new List<FavoriteRow>();
+        var favorites = store.GetFavorites();
+        var names = favorites.Count > 0 ? store.GetPeerNames() : null;
+        foreach (var item in favorites)
         {
-            var peer = store.GetPeer(item.PeerId);
-            var state = peer is null ? "设备已移除" : peerStatus.GetValueOrDefault(item.PeerId, "未检查");
+            var name = names!.GetValueOrDefault(item.PeerId);
+            var state = name is null ? "设备已移除" : peerStatus.GetValueOrDefault(item.PeerId, "未检查");
             var remote = peerCatalogs.GetValueOrDefault(item.PeerId)?.FirstOrDefault(r => r.Id == item.ResourceId);
             var status = state switch
             {
@@ -532,9 +590,10 @@ public partial class MainWindow : Window
                 "设备已移除" => "设备已移除",
                 _ => "离线/无法连接"
             };
-            Favorites.Add(new FavoriteRow(item, item.Name, peer?.Nickname ?? "未知设备", KindText(item.Kind), status, remote?.Note ?? ""));
+            rows.Add(new FavoriteRow(item, item.Name, name ?? "未知设备", KindText(item.Kind), status, remote?.Note ?? ""));
         }
-        AppendServerFavorites();
+        AppendServerFavorites(rows);
+        ReconcileRows(Favorites, rows);
         FavoritesGrid.SelectedItem = Favorites.FirstOrDefault(f => f.Favorite == selected);
         UpdateActions();
     }
@@ -542,13 +601,16 @@ public partial class MainWindow : Window
     private void RefreshDownloadsView()
     {
         var selected = (DownloadsGrid.SelectedItem as DownloadRow)?.Job.Id;
-        Downloads.Clear();
-        foreach (var item in store.GetDownloads().OrderBy(j => activeDownloads.GetValueOrDefault(j.Id)?.Order ?? long.MaxValue))
-            Downloads.Add(DownloadDisplay(item));
+        var jobs = store.GetDownloads();
+        var sources = jobs.Any(job => job.Library is null) ? store.GetDownloadSources() : null;
+        var rows = jobs.OrderBy(job => activeDownloads.GetValueOrDefault(job.Id)?.Order ?? long.MaxValue)
+            .Select(job => DownloadDisplay(job, DownloadSourceName(job, sources))).ToArray();
+        ReconcileRows(Downloads, rows);
         DownloadsGrid.SelectedItem = Downloads.FirstOrDefault(d => d.Job.Id == selected);
         UpdateActions();
     }
 
+    private long lastFullRefresh;
     private async Task RefreshAllAsync(PeerEndpointKind? kind = null, bool skipIfBusy = false)
     {
         if (exiting) return;
@@ -565,27 +627,29 @@ public partial class MainWindow : Window
         {
             if (exiting) return;
             using var concurrency = new SemaphoreSlim(6);
+            var endpoints = store.GetPeerEndpoints().ToLookup(item => item.DeviceId);
             var tasks = store.GetPeers().Select(async peer =>
             {
                 await concurrency.WaitAsync(updateCancellation.Token);
-                try { await RefreshPeerAsync(peer, kind); }
+                try { await RefreshPeerAsync(peer, kind, endpoints[peer.DeviceId]); }
                 finally { concurrency.Release(); }
             }).ToArray();
             await Task.WhenAll(tasks);
             RefreshPeersView();
             RefreshFavoritesView();
-            RefreshDownloadsView();
+            if (!skipIfBusy || Tabs.SelectedIndex == 4) RefreshDownloadsView();
             RefreshChatConversations();
+            if (kind == null) lastFullRefresh = Environment.TickCount64;
         }
         catch (OperationCanceledException) when (exiting) { }
         finally { refreshGate.Release(); }
     }
 
-    private async Task RefreshPeerAsync(PeerInfo peer, PeerEndpointKind? kind)
+    private async Task RefreshPeerAsync(PeerInfo peer, PeerEndpointKind? kind, IEnumerable<PeerEndpoint> endpoints)
     {
         if (kind == PeerEndpointKind.Gateway && peerStatus.GetValueOrDefault(peer.DeviceId) == "在线") return;
         var epoch = NextPeerProbe(peer.DeviceId);
-        var candidates = store.GetPeerEndpoints(peer.DeviceId)
+        var candidates = endpoints
             .Where(item => item.Source != "DeviceChanged" && (kind is null || item.Kind == kind))
             .GroupBy(item => (item.Ip, item.Port))
             .Select(group => group.OrderByDescending(item => item.LastSuccessUtc).First())
@@ -632,7 +696,7 @@ public partial class MainWindow : Window
             if (peerProbeEpochs.GetValueOrDefault(peer.DeviceId) != epoch) return;
             if (peerStatus.GetValueOrDefault(peer.DeviceId) != "在线") store.WakeChatMessages(peer.DeviceId);
             peerStatus[peer.DeviceId] = "在线";
-            RefreshPeersView();
+            QueuePeerRefresh();
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
@@ -672,18 +736,17 @@ public partial class MainWindow : Window
                 }
                 AppLog.Write("刷新设备资源目录失败", ex);
             }
-            RefreshPeersView();
+            QueuePeerRefresh();
             return;
         }
         if (peerProbeEpochs.GetValueOrDefault(peer.DeviceId) != epoch) return;
-        var hasAvailableEndpoint = store.GetPeerEndpoints(peer.DeviceId)
-            .Any(item => item.Source != "DeviceChanged");
-        if (peerStatus.GetValueOrDefault(peer.DeviceId) != "身份校验失败" &&
-            (peerStatus.GetValueOrDefault(peer.DeviceId) != "设备已变更" || hasAvailableEndpoint))
+        var status = peerStatus.GetValueOrDefault(peer.DeviceId);
+        if (status != "身份校验失败" && (status != "设备已变更" ||
+            store.GetPeerEndpoints(peer.DeviceId).Any(item => item.Source != "DeviceChanged")))
             peerStatus[peer.DeviceId] = "离线";
         peerCatalogs.Remove(peer.DeviceId);
         peerResourceGroups.Remove(peer.DeviceId);
-        RefreshPeersView();
+        QueuePeerRefresh();
     }
 
     private void NavList_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -750,7 +813,10 @@ public partial class MainWindow : Window
         if (!IsLoaded) return;
         switch (targetPage)
         {
-            case 0 or 3: await RefreshAllAsync(skipIfBusy: true); break;
+            case 0 or 3:
+                if (lastFullRefresh == 0 || Environment.TickCount64 - lastFullRefresh >= 5000)
+                    await RefreshAllAsync(skipIfBusy: true);
+                break;
             case 1: await RefreshPublicationPageAsync(navigation); break;
             case 2: RefreshChatConversations(); RefreshChatTimeline(); break;
             case 4: RefreshDownloadsView(); break;
@@ -760,7 +826,10 @@ public partial class MainWindow : Window
 
     }
 
-    private void PeersGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshSelectedResources();
+    private void PeersGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!refreshingPeers) RefreshSelectedResources();
+    }
 
     private void FavoritesGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActions();
 
@@ -862,7 +931,7 @@ public partial class MainWindow : Window
                             endpointFailures.Remove(key);
                             discoveryCandidates.Remove(id);
                             peerStatus[id] = "在线";
-                            RefreshPeersView();
+                            QueuePeerRefresh();
                         } finally { gate.Release(); }
                     } catch (OperationCanceledException) when (!exiting) { }
                     catch (Exception ex) {
@@ -880,7 +949,7 @@ public partial class MainWindow : Window
                             var count = failure.Failures + 1;
                             endpointFailures[key] = (count, count >= 2 ? DateTimeOffset.UtcNow.AddSeconds(45) : DateTimeOffset.MinValue);
                             if (!confirmedDevices.Contains(id) && store.GetPeer(id) is not null) peerStatus[id] = "离线";
-                            if (!budget.IsCancellationRequested) RefreshPeersView();
+                            if (!budget.IsCancellationRequested) QueuePeerRefresh();
                         }
                     }
                 }
@@ -903,7 +972,7 @@ public partial class MainWindow : Window
                 await foreach (var item in channel.Reader.ReadAllAsync()) {
                     if (!discoveryCandidates.ContainsKey(item.DeviceId)) {
                         discoveryCandidates[item.DeviceId] = (item, "正在验证");
-                        RefreshPeersView();
+                        QueuePeerRefresh();
                     }
                     tasks.Add(ProbeAsync(item.Ip, item.Port, item.DeviceId, lanGate, discovered: true));
                 }
@@ -911,7 +980,8 @@ public partial class MainWindow : Window
             }
             var discoveryTask = DiscoverAsync();
             var lanTask = ConsumeAsync();
-            var savedTasks = store.GetPeers().SelectMany(peer => store.GetPeerEndpoints(peer.DeviceId)
+            var savedEndpoints = store.GetPeerEndpoints().ToLookup(e => e.DeviceId);
+            var savedTasks = store.GetPeers().SelectMany(peer => savedEndpoints[peer.DeviceId]
                 .Where(e => e.Kind == PeerEndpointKind.Direct && e.Source != "DeviceChanged")
                 .Select(e => ProbeAsync(e.Ip, e.Port, peer.DeviceId, savedGate))).ToArray();
             await Task.WhenAll(savedTasks.Append(discoveryTask).Append(lanTask));
@@ -946,7 +1016,7 @@ public partial class MainWindow : Window
                         var progress = new Progress<PeerInfo>(peer =>
                         {
                             peerStatus[peer.DeviceId] = "在线";
-                            RefreshPeersView();
+                            QueuePeerRefresh();
                         });
                         await gatewayDiscovery.RefreshAsync(gateway, cancellationToken: deadline.Token, foundProgress: progress);
                         gatewayFailures.Remove(gateway.Id);

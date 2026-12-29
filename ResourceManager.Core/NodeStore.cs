@@ -98,15 +98,31 @@ public sealed partial class NodeStore
                 """;
             migrate.ExecuteNonQuery();
         }
-        if (GetSetting("device_id") is null)
+        var settings = ReadProfileSettings(db);
+        if (!settings.ContainsKey("device_id"))
         {
             SetSetting("startup_default_pending", "1");
             SetSetting("device_id", Guid.NewGuid().ToString("N"));
         }
-        if (GetSetting("nickname") is null) SetSetting("nickname", Environment.UserName);
-        if (GetSetting("port") is null) SetSetting("port", NodeDefaults.Port.ToString(CultureInfo.InvariantCulture));
-        if (GetSetting("close_to_tray") is null) SetSetting("close_to_tray", "1");
-        if (GetSetting("auto_update") is null) SetSetting("auto_update", "0");
+        if (!settings.ContainsKey("nickname")) SetSetting("nickname", Environment.UserName);
+        if (!settings.ContainsKey("port")) SetSetting("port", NodeDefaults.Port.ToString(CultureInfo.InvariantCulture));
+        if (!settings.ContainsKey("close_to_tray")) SetSetting("close_to_tray", "1");
+        if (!settings.ContainsKey("auto_update")) SetSetting("auto_update", "0");
+    }
+
+    // Identity checks outside an established session must observe the current database.
+    public string DeviceId => GetSetting("device_id") ?? throw new InvalidDataException("设备标识缺失。");
+
+    private static Dictionary<string, string> ReadProfileSettings(SqliteConnection db)
+    {
+        using var command = Cmd(db, """
+            SELECT key,value FROM settings
+            WHERE key IN ('device_id','nickname','port','close_to_tray','auto_update','auto_connect_server')
+            """);
+        using var reader = command.ExecuteReader();
+        var values = new Dictionary<string, string>();
+        while (reader.Read()) values.Add(reader.GetString(0), reader.GetString(1));
+        return values;
     }
 
     private SqliteConnection Open()
@@ -166,10 +182,15 @@ public sealed partial class NodeStore
 
     public AppSettings GetSettings()
     {
-        var avatarPath = Path.Combine(DataDirectory, "avatar.png");
-        var profile = new NodeProfile(GetSetting("device_id")!, GetSetting("nickname")!, File.Exists(avatarPath) ? File.ReadAllBytes(avatarPath) : null);
-        return new AppSettings(profile, int.Parse(GetSetting("port")!, CultureInfo.InvariantCulture), GetSetting("close_to_tray") == "1",
-            GetSetting("auto_update") == "1", GetSetting("auto_connect_server") != "0");
+        lock (gate)
+        {
+            using var db = Open();
+            var settings = ReadProfileSettings(db);
+            var avatarPath = Path.Combine(DataDirectory, "avatar.png");
+            var profile = new NodeProfile(settings["device_id"], settings["nickname"], File.Exists(avatarPath) ? File.ReadAllBytes(avatarPath) : null);
+            return new AppSettings(profile, int.Parse(settings["port"], CultureInfo.InvariantCulture),
+                settings["close_to_tray"] == "1", settings["auto_update"] == "1", settings.GetValueOrDefault("auto_connect_server") != "0");
+        }
     }
 
     public void SaveSettings(string nickname, byte[]? avatar, int port, bool closeToTray)
@@ -181,22 +202,45 @@ public sealed partial class NodeStore
         if (nickname.Length is < 1 or > 80) throw new ArgumentException("昵称须为 1 至 80 个字符。");
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         if (avatar?.Length > 512 * 1024) throw new ArgumentException("头像文件过大。");
-        SetSetting("nickname", nickname);
-        SetSetting("port", port.ToString(CultureInfo.InvariantCulture));
-        SetSetting("close_to_tray", closeToTray ? "1" : "0");
-        SetSetting("auto_update", autoUpdate ? "1" : "0");
-        var path = Path.Combine(DataDirectory, "avatar.png");
-        if (avatar is null) { if (File.Exists(path)) File.Delete(path); }
-        else File.WriteAllBytes(path, avatar);
-        if (autoConnectServer.HasValue) SetSetting("auto_connect_server", autoConnectServer.Value ? "1" : "0");
+        lock (gate)
+        {
+            using var db = Open();
+            using var command = Cmd(db, """
+                INSERT INTO settings(key,value) VALUES
+                    ('nickname',$name), ('port',$port), ('close_to_tray',$tray), ('auto_update',$update)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+                """, "$name", nickname, "$port", port.ToString(CultureInfo.InvariantCulture),
+                "$tray", closeToTray ? "1" : "0", "$update", autoUpdate ? "1" : "0");
+            command.ExecuteNonQuery();
+            var path = Path.Combine(DataDirectory, "avatar.png");
+            if (avatar is null) { if (File.Exists(path)) File.Delete(path); }
+            else File.WriteAllBytes(path, avatar);
+            if (autoConnectServer.HasValue) SetSetting("auto_connect_server", autoConnectServer.Value ? "1" : "0");
+        }
     }
 
-    public IReadOnlyList<PeerInfo> GetPeers()
+    public IReadOnlyDictionary<string, string> GetPeerNames()
     {
         lock (gate)
         {
             using var db = Open();
-            using var command = Cmd(db, "SELECT device_id,ip,port,nickname,avatar,last_seen FROM peers ORDER BY nickname COLLATE NOCASE");
+            using var command = Cmd(db, "SELECT device_id,nickname FROM peers ORDER BY nickname COLLATE NOCASE");
+            using var reader = command.ExecuteReader();
+            var names = new Dictionary<string, string>();
+            while (reader.Read()) names.Add(reader.GetString(0), reader.GetString(1));
+            return names;
+        }
+    }
+
+    public IReadOnlyList<PeerInfo> GetPeers() => ReadPeers(null);
+    private IReadOnlyList<PeerInfo> ReadPeers(string? deviceId)
+    {
+        lock (gate)
+        {
+            using var db = Open();
+            const string sql = "SELECT device_id,ip,port,nickname,avatar,last_seen FROM peers ";
+            using var command = deviceId is null ? Cmd(db, sql + "ORDER BY nickname COLLATE NOCASE")
+                : Cmd(db, sql + "WHERE device_id=$id", "$id", deviceId);
             using var reader = command.ExecuteReader();
             var result = new List<PeerInfo>();
             while (reader.Read()) result.Add(new PeerInfo(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3), reader.IsDBNull(4) ? null : (byte[])reader[4], reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture)));
@@ -204,7 +248,7 @@ public sealed partial class NodeStore
         }
     }
 
-    public PeerInfo? GetPeer(string deviceId) => GetPeers().FirstOrDefault(p => p.DeviceId == deviceId);
+    public PeerInfo? GetPeer(string deviceId) => deviceId is null ? null : ReadPeers(deviceId).FirstOrDefault();
 
     public void UpdatePeerProfile(PeerInfo peer)
     {
@@ -648,14 +692,17 @@ public sealed partial class NodeStore
         }
     }
 
-    public IReadOnlyList<LocalResource> GetResources(string? privatePeer = null)
+    public IReadOnlyList<LocalResource> GetResources(string? privatePeer = null) => ReadResources(privatePeer, null);
+    private IReadOnlyList<LocalResource> ReadResources(string? privatePeer, string? id)
     {
         lock (gate)
         {
             using var db = Open();
             var table = privatePeer is null ? "resources" : "private_resources WHERE private_peer=$peer";
             var groupColumn = privatePeer is null ? "group_id" : "'default'";
-            using var command = Cmd(db, $"SELECT id,name,kind,mode,source_path,published_utc,note,{groupColumn} FROM {table} ORDER BY published_utc DESC", "$peer", privatePeer);
+            var sql = $"SELECT id,name,kind,mode,source_path,published_utc,note,{groupColumn} FROM {table}";
+            using var command = id is null ? Cmd(db, sql + " ORDER BY published_utc DESC", "$peer", privatePeer)
+                : Cmd(db, sql + (privatePeer is null ? " WHERE" : " AND") + " id=$id", "$peer", privatePeer, "$id", id);
             using var reader = command.ExecuteReader();
             var result = new List<LocalResource>();
             while (reader.Read()) result.Add(new LocalResource(reader.GetString(0), reader.GetString(1), Enum.Parse<ResourceKind>(reader.GetString(2)), Enum.Parse<PublishMode>(reader.GetString(3)), reader.GetString(4), DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture), reader.IsDBNull(6) ? "" : reader.GetString(6), reader.GetString(7)));
@@ -663,7 +710,7 @@ public sealed partial class NodeStore
         }
     }
 
-    public LocalResource? GetResource(string id) => GetResources().FirstOrDefault(r => r.Id == id);
+    public LocalResource? GetResource(string id) => id is null ? null : ReadResources(null, id).FirstOrDefault();
 
     public void SetResourceNote(string id, string note)
     {
@@ -681,7 +728,7 @@ public sealed partial class NodeStore
         LocalResource? resource;
         lock (gate)
         {
-            resource = privatePeer is null ? GetResource(id) : GetResources(privatePeer).FirstOrDefault(r => r.Id == id);
+            resource = id is null ? null : ReadResources(privatePeer, id).FirstOrDefault();
             if (resource is null) return;
             using var db = Open();
             using var command = Cmd(db, $"DELETE FROM {(privatePeer is null ? "resources" : "private_resources")} WHERE id=$id", "$id", id);
@@ -723,12 +770,14 @@ public sealed partial class NodeStore
         }
     }
 
-    public IReadOnlyList<DownloadJob> GetDownloads()
+    public IReadOnlyList<DownloadJob> GetDownloads() => ReadDownloads(null);
+    private IReadOnlyList<DownloadJob> ReadDownloads(string? id)
     {
         lock (gate)
         {
             using var db = Open();
-            using var command = Cmd(db, "SELECT id,peer_id,resource_id,resource_name,kind,target_path,status,downloaded_bytes,total_bytes,error,library FROM downloads ORDER BY rowid DESC");
+            const string sql = "SELECT id,peer_id,resource_id,resource_name,kind,target_path,status,downloaded_bytes,total_bytes,error,library FROM downloads ";
+            using var command = id is null ? Cmd(db, sql + "ORDER BY rowid DESC") : Cmd(db, sql + "WHERE id=$id", "$id", id);
             using var reader = command.ExecuteReader();
             var result = new List<DownloadJob>();
             while (reader.Read()) result.Add(new DownloadJob(reader.GetString(0), reader.GetString(1), reader.GetString(2),
@@ -739,7 +788,7 @@ public sealed partial class NodeStore
         }
     }
 
-    public DownloadJob? GetDownload(string id) => GetDownloads().FirstOrDefault(d => d.Id == id);
+    public DownloadJob? GetDownload(string id) => id is null ? null : ReadDownloads(id).FirstOrDefault();
 
     public void SaveDownload(DownloadJob job)
     {

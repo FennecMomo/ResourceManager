@@ -67,7 +67,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     internal void Initialize(NodeStore data, WorkspaceClient workspace, Action onChange, Action<string> navigate, CancellationToken token)
     {
         store = data;
-        device = store.GetSettings().Profile.DeviceId;
+        device = store.DeviceId;
         client = workspace;
         changed = onChange;
         openResources = navigate;
