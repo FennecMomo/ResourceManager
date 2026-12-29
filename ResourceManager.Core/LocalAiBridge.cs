@@ -17,6 +17,8 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
     public static string PipeName(int processId) => $"FennecMomo.ResourceManager.Ai.v1.{processId}";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal static TimeSpan CommandTimeout(string command) =>
+        command is "project_clone" or "project_attach" or "project_fetch" or "project_pull" or "project_push" or "project_commit"
+            ? TimeSpan.FromMinutes(60) :
         command is "library_fetch" or "library_publish" or "library_commit" ? TimeSpan.FromMinutes(30) :
         command is "deploy_website" or "replace_website_package" ? TimeSpan.FromMinutes(10) : TimeSpan.FromMinutes(2);
     public const int MaxRequestCharacters = 32768;
@@ -27,6 +29,10 @@ public sealed class LocalAiBridge : IDisposable, IAsyncDisposable
         "library_reference", "library_unreference", "library_set_editor",
         "library_rename_folder", "library_delete_folder", "library_delete", "library_list_trash",
         "library_restore", "library_purge", "library_ignore_update",
+        "project_list", "project_create", "project_request_access", "project_set_member",
+        "project_archive", "project_attach", "project_clone", "project_unlink",
+        "project_status", "project_commit", "project_fetch", "project_pull",
+        "project_push", "project_history",
         "list_websites", "check_website", "publish_website", "deploy_website", "update_website",
         "replace_website_package", "remove_website",
         "library_set_visibility", "library_set_project_member", "library_propose_change",

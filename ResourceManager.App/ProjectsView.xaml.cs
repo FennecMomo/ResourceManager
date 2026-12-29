@@ -42,12 +42,12 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
     private string? editor;
     private string? transferTarget;
     private bool refreshing;
-    private bool bridge;
+    private ServerRow? bridgeWriter;
     private FileChoice[] choices = [];
 
-    internal bool Busy => work != null || bridge;
+    internal bool Busy => work != null || bridgeWriter != null;
     internal bool Locked => Busy || editor != null || CommitText.Text.Length > 0 || choices.Any(x => x.Selected);
-    internal bool Editing(ServerRow row) => server == row && Locked;
+    internal bool Editing(ServerRow row) => bridgeWriter == row || server == row && Locked;
     internal bool Available => server is { Status: "在线", Session: not null, SupportsGitProjects: true };
     internal bool InDetails => selected != null;
     private string ProjectIdValue => selected!.Id;
@@ -97,16 +97,32 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         Report("");
     }
 
-    internal void SetBridgeBusy(bool active)
+    internal void SetBridgeBusy(ServerRow? row)
     {
-        bridge = active;
+        bridgeWriter = row;
         Body.IsEnabled = !Busy;
-        if (server != null) changed?.Invoke();
+        changed?.Invoke();
     }
 
-    internal void RefreshFromBridge(ServerRow row)
+    internal async Task RefreshFromBridgeAsync(ServerRow row, LibraryFolder[] catalogFolders, CancellationToken ct)
     {
-        if (server == row && !Locked && Visibility == Visibility.Visible) Open(row, folders);
+        if (Visibility != Visibility.Visible) return;
+        if (server != row)
+        {
+            Close();
+            server = row;
+            folders = catalogFolders.Where(f => string.IsNullOrEmpty(f.ParentId)).ToArray();
+        }
+        try
+        {
+            Report("");
+            await Reload(selected?.Id, Local?.Path, ct);
+        }
+        catch (Exception ex)
+        {
+            // A display refresh cannot change the outcome of the caller's completed Git operation.
+            Report("项目视图刷新失败，请稍后刷新。" + ex.Message, true);
+        }
     }
 
     private async void Run(string label, Func<CancellationToken, Task> action)
@@ -126,7 +142,7 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         finally
         {
             work = null;
-            Body.IsEnabled = !bridge;
+            Body.IsEnabled = !Busy;
             CancelWork.Visibility = Visibility.Collapsed;
             changed?.Invoke();
         }

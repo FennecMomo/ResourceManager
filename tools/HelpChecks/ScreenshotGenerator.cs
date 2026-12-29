@@ -48,7 +48,10 @@ internal static class ScreenshotGenerator
         new("10", "03", 11, "PackageFields", "选择网站包"),
         new("11", "01", 10, "Clock", "分别选择时、分、秒"),
         new("11", "02", 10, "HasDeadline", "不勾选时没有截止时间"),
-        new("11", "03", 10, "Transparency", "为这条备忘设置透明度")
+        new("11", "03", 10, "Transparency", "为这条备忘设置透明度"),
+        new("12", "01", 9, "LibraryNew", "新建 Git 项目"),
+        new("12", "02", 9, "CommitPush", "提交并推送所选改动"),
+        new("12", "03", 9, "Pull", "拉取服务器更新")
     ];
 
     internal static void Generate(MainWindow window, FrameworkElement root, string[] chapters)
@@ -87,7 +90,7 @@ internal static class ScreenshotGenerator
                 throw new InvalidOperationException($"Screenshot target outside visible page: {shot.Target} {bounds}");
             var screenshot = Capture(root);
             var atLeft = shot.Target is "AddressFields" or "PackageFields" or "Transparency";
-            Save(Annotate(screenshot, bounds, shot.Label, atLeft), $"{shot.Chapter}-{shot.Step}.png");
+            Save(Annotate(screenshot, bounds, shot.Label, atLeft, shot.Target is "LibraryNew" or "Pull"), $"{shot.Chapter}-{shot.Step}.png");
             Console.WriteLine($"{shot.Chapter}-{shot.Step}: {shot.Target} {bounds}");
         }
 
@@ -102,6 +105,7 @@ internal static class ScreenshotGenerator
     private static FrameworkElement PrepareToolPage(MainWindow window, Shot shot)
     {
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (shot.Chapter == "12") return PrepareProjectPage(window, shot);
         if (shot.Chapter == "10")
         {
             var view = window.Sites;
@@ -163,6 +167,82 @@ internal static class ScreenshotGenerator
             tools.Transparency.Value = 45;
         }
         return tools;
+    }
+
+    private static FrameworkElement PrepareProjectPage(MainWindow window, Shot shot)
+    {
+        // Documentation data only. The sample binding has no session. Never fetch or modify a real project here.
+        var v = window.Projects;
+        if (shot.Step == "01")
+        {
+            var row = window.Servers.Single();
+            row.SupportsLibraryFolders = row.SupportsLibrarySkills = row.SupportsGitProjects = true;
+            row.ServerVersion = "0.13.0";
+            window.LibraryServer.SelectedItem = row;
+            var folder = new LibraryFolder("cell", "", "工站配套资源", "example");
+            window.ApplyLibraryCatalog(row, new LibraryIndex(new([], [folder], [], true)), null, null, true);
+            window.LibraryTree.Items.OfType<TreeViewItem>().Single(n => n.Tag is MainWindow.GitProjectsKey).IsSelected = true;
+            window.LibraryNew.IsEnabled = window.LibraryJoinGit.IsEnabled = true;
+            window.LibraryFeedback.Clear();
+            v.Notice.Visibility = v.Empty.Visibility = Visibility.Collapsed;
+            ProjectsView.Card Card(string name, string role, string location, string summary) =>
+                new(new GitProject("guide", name, "", "main", "cell", "example", [], 1, false,
+                    DateTimeOffset.UnixEpoch), role, "main   ·   " + location, summary);
+            v.Catalog.ItemsSource = new[]
+            {
+                Card("装配实训工作站", "所有者", "1 个本地目录   ·   工站配套资源", "2026-12-28 15:30   示例用户   更新夹具定位与装配工序"),
+                Card("视觉检测工具", "开发成员", "1 个本地目录", "2026-12-27 10:12   示例同事   支持导出检测结果"),
+                Card("设备调试手册", "只读成员", "未关联本机", "2026-12-26 14:00   示例同事   补充相机标定步骤")
+            };
+            v.Count.Text = "项目  ·  3";
+            return window;
+        }
+        v.Overview.Visibility = v.NoPath.Visibility = v.Clean.Visibility = v.NoHistory.Visibility = Visibility.Collapsed;
+        v.Detail.Visibility = v.Paths.Visibility = v.Unlink.Visibility = v.SyncBar.Visibility = Visibility.Visible;
+        v.Title.Text = "装配实训工作站";
+        v.Related.Content = "资源 · 工站配套资源";
+        v.Description.Text = "工位装配、调试与实训项目";
+        v.Paths.ItemsSource = new[] { new { Name = "装配工程", Full = @"D:\团队项目\装配工程" } };
+        v.Paths.SelectedIndex = 0;
+        v.Page.ItemsSource = new[] { "本地修改", "本机历史", "服务器历史" };
+        var changes = shot.Step == "02";
+        v.Page.SelectedIndex = changes ? 0 : 2;
+        v.Changes.Visibility = changes ? Visibility.Visible : Visibility.Collapsed;
+        v.History.Visibility = changes ? Visibility.Collapsed : Visibility.Visible;
+        v.Branch.Text = changes ? "main   ·   4 项改动 · 提交一致" : "main   ·   落后 1 次提交";
+        if (changes)
+        {
+            v.Files.ItemsSource = new[]
+            {
+                new ProjectsView.FileChoice(new("Assets/Models/定位夹具.fbx", "??")) { Selected = true },
+                new ProjectsView.FileChoice(new("Assets/Models/定位夹具.fbx.meta", "??")) { Selected = true },
+                new ProjectsView.FileChoice(new("Assets/Scenes/装配工站.unity", " M")) { Selected = true },
+                new ProjectsView.FileChoice(new("Docs/培训记录.md", " M"))
+            };
+            v.CommitText.Text = "更新定位夹具模型和工站场景";
+            v.Clean.Visibility = Visibility.Collapsed;
+            v.ListTitle.Text = "已选 3 / 4";
+            v.Commit.IsEnabled = v.CommitPush.IsEnabled = v.AllFiles.IsEnabled = true;
+        }
+        else
+        {
+            v.CommitText.Clear();
+            v.ListTitle.Text = "main   ·   3 条提交";
+            v.History.ItemsSource = new[]
+            {
+                new { Id = "31aa5108", ShortId = "31aa5108", Message = "补充工具清单与工序说明", Attribution = "示例同事   ·   2026-12-29 09:32" },
+                new { Id = "2c14759a", ShortId = "2c14759a", Message = "更新定位夹具模型和工站场景", Attribution = "示例用户   ·   2026-12-29 09:10" },
+                new { Id = "49a82136", ShortId = "49a82136", Message = "更新夹具定位与装配工序", Attribution = "示例用户   ·   2026-12-28 15:30" }
+            };
+        }
+        v.Fetch.IsEnabled = !changes;
+        v.Push.IsEnabled = false;
+        v.Pull.IsEnabled = !changes;
+        v.Page.IsEnabled = v.Paths.IsEnabled = v.Members.IsEnabled = v.Related.IsEnabled = v.Back.IsEnabled =
+            v.Attach.IsEnabled = v.Clone.IsEnabled = v.Unlink.IsEnabled = !changes;
+        window.LibraryTree.IsEnabled = window.LibraryServer.IsEnabled = window.LibraryQuery.IsEnabled = !changes;
+        window.LibraryNew.IsEnabled = window.LibraryJoinGit.IsEnabled = window.LibraryReload.IsEnabled = !changes;
+        return v;
     }
 
     internal static void SeedChatDemonstration(MainWindow window)
@@ -263,7 +343,7 @@ internal static class ScreenshotGenerator
         return bitmap;
     }
 
-    private static RenderTargetBitmap Annotate(BitmapSource screenshot, Rect bounds, string label, bool atLeft)
+    private static RenderTargetBitmap Annotate(BitmapSource screenshot, Rect bounds, string label, bool atLeft, bool below = false)
     {
         var highlight = new Rect(Math.Max(8, bounds.Left - 8), Math.Max(8, bounds.Top - 8),
             Math.Min(Width - Math.Max(8, bounds.Left - 8) - 8, bounds.Width + 16),
@@ -275,7 +355,7 @@ internal static class ScreenshotGenerator
             dc.DrawRoundedRectangle(null, new Pen(Brushes.White, 9), highlight, 8, 8);
             dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(230, 55, 57)), 5), highlight, 8, 8);
             var text = Text(label, 18, Brushes.White, bold: true);
-            var top = highlight.Top >= 46 ? highlight.Top - 39 : Math.Min(Height - 40, highlight.Bottom + 9);
+            var top = !below && highlight.Top >= 46 ? highlight.Top - 39 : Math.Min(Height - 40, highlight.Bottom + 9);
             var left = Math.Clamp(highlight.Left, 10, Width - text.Width - 28);
             if (atLeft) { left = highlight.Left - text.Width - 36; top = highlight.Top + (highlight.Height - 31) / 2; }
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(230, 55, 57)), null,

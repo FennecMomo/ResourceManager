@@ -1,4 +1,4 @@
-# ResourceManager 本机 MCP 接入（Windows 1.17.1）
+# ResourceManager 本机 MCP 接入（Windows 1.18.0）
 
 运行中的客户端通过仅限当前 Windows 用户的命名管道提供一组固定操作。AI 客户端以 stdio 启动同一个 `ResourceManager.exe --mcp`，该进程把 MCP 工具调用转交给正在运行的 ResourceManager 客户端。它不会启动第二份资料库、激活窗口、注入鼠标键盘或监听 HTTP 端口。操作沿用当前用户的客户端权限。未开放独立服务端管理网页的管理员操作，包括全员定时任务、他人的反馈和设备管理。
 
@@ -10,7 +10,7 @@
 
 ## 连接
 
-本机 MCP 从 0.7.0 起提供。使用本文全部工具需先运行 1.17.0 或更新版本。将以下配置中的 `command` 换成正在运行的客户端 EXE 绝对路径。
+本机 MCP 从 0.7.0 起提供。使用本文全部工具需先运行 1.18.0 或更新版本。将以下配置中的 `command` 换成正在运行的客户端 EXE 绝对路径。
 
 ```json
 {
@@ -36,9 +36,34 @@ Codex 可以用 `codex mcp add resource-manager -- <打包 EXE 绝对路径> --m
 - 使用 `resource_manager_get_skill(name="resource-manager")` 或 `name="resource-library"` 可以直接读取当前桌面版本的内置说明，即使宿主没有安装模板。返回 `version`、`content`、规范化正文的 `sha256` 和 `lastSync`。后者记录本次启动时找到的文件，状态包括 `updated`、`current`、`custom`、`linked` 和 `skipped`。只读查询不会改写本机文件。自定义副本需要保留时，可直接参考内置说明。
 - 维护模板时保留 [历史模板摘要](../ResourceManager.App/Assets/Ai/SkillReleases.json) 并加入新正文的摘要。用 `dotnet run --project tools/ServerChecks -- --skill-sync-only` 核对新旧副本保护和重复启动。用 `tools/mcp-smoke.py` 检查打包程序，通过客户端工具清单和实际运行状态确认接入。
 
+## Windows 1.18.0 Git 项目
+
+共 172 个客户端工具。资源包和目录仍使用 26 个 `library_*` 工具。新增 14 个 `project_*` 工具专门操作 Git 项目。用 `get_capabilities(query="Git 项目")` 查找。下表省略 `resource_manager_` 前缀。
+
+先查 `list_servers`，选择 `supportsGitProjects=true` 的在线绑定，将 `id` 传作 `serverId`。服务端需要 0.13.0 及以上和 Git。工作目录必须是本机绝对路径。项目编号为 `projectId`，与资源目录 ID 分开。操作使用客户端当前设备权限。协议不会将临时 Git 密码交给工具调用者。
+
+| 工具 | 用途和核对项 |
+| --- | --- |
+| `project_list` | 按名称、编号、说明、分支或成员搜索可见项目。返回 hasGit、hasLfs、checkouts、角色和权限、revision 与默认分支最近一次提交。分页传 offset、limit。 |
+| `project_create` | 新建空仓库。name 必填，defaultBranch 默认 main，folderId 可关联顶层资源目录。 |
+| `project_request_access` | 用项目编号提交申请。获批前不能读取项目。 |
+| `project_set_member` | 传 deviceId、最新 revision 和 role。可用 read、write、admin、none、owner。后三种分别涉及管理、撤权或拒绝、转交。 |
+| `project_archive` | 所有者传 archived 和 revision 归档或恢复。 |
+| `project_attach` | path 指向现有仓库。initialize=true 才会在独立目录初始化和补充缺失的模板文件。 |
+| `project_clone` | 克隆当前版本和 LFS 内容到空目录或新目录。 |
+| `project_unlink` | 解除指定 path 的本机关联，保留工程、远程、历史和服务器数据。 |
+| `project_status` | 查看分支、head、本地与上次远程记录的差异和分页文件列表，单页上限 100。 |
+| `project_commit` | 只提交选定 files 和 message。files 逐项采用状态中的原始相对路径，不支持通配符。 |
+| `project_fetch` | 获取远程跟踪记录，不合并。 |
+| `project_pull` | 仅在干净且可快进时更新本机当前分支。 |
+| `project_push` | 推送本地当前分支已有提交与 LFS 内容，不强制覆盖远程。 |
+| `project_history` | 不传 path 读取服务器默认分支，传工作目录查本机当前分支。limit 为 1 到 100。 |
+
+提交、拉取和推送都必须传入最近读到的 `expectedHead` 与 `expectedBranch`。首次提交前 head 为空串。提交完成后使用返回的新 head。只要求提交时请停在本机。超时或中断后先复查状态、服务器历史和跟踪引用再重试。命名管道单次请求上限为 32768 个 JSON 字符，超多文件一次提交可使用客户端勾选界面。项目操作不自动启动工程，也不会操作服务器管理页。完整流程见[项目指南](git-projects.md)。
+
 ## Windows 1.17.0 新增工具
 
-本版共 158 个客户端工具，其中资源库 26 个。新增的 20 个工具包括上述 `resource_manager_get_skill` 和下面三组。用 `resource_manager_get_capabilities` 搜索“网站”“工具箱”“资源库”或具体操作。服务端管理员操作仍需独立管理入口。
+该版本新增的 20 个工具包括上述 `resource_manager_get_skill` 和下面三组。用 `resource_manager_get_capabilities` 搜索“网站”“工具箱”“资源库”或具体操作。服务端管理员操作仍需独立管理入口。
 
 ### 网站
 

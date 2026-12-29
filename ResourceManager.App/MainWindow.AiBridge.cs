@@ -43,6 +43,8 @@ public partial class MainWindow
                 case "save_memo":
                 case "delete_memo":
                     return ToolboxAction(request.Command, args);
+                case string project when project.StartsWith("project_", StringComparison.Ordinal):
+                    return await ProjectActionAsync(request.Command, args, token);
                 case "list_websites":
                 case "check_website":
                 case "publish_website":

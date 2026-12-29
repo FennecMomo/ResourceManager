@@ -24,8 +24,9 @@ internal static partial class Program
             ReadMcp(await GetCapabilities("回收站")).GetProperty("total").GetInt32() > 0, "English and Chinese ability lookup");
         async Task<string[]> FindTools(string query) => ReadMcp(await GetCapabilities(query)).GetProperty("tools")
             .EnumerateArray().Select(t => t.GetProperty("name").GetString()!).ToArray();
-        Require((await FindTools("资源库")).Order().SequenceEqual(tools.Where(n => n!.StartsWith("resource_manager_library_"))),
-            "Chinese library category includes every library action");
+        Require((await FindTools("资源库")).Order().SequenceEqual(tools.Where(n =>
+                n!.StartsWith("resource_manager_library_") || n.StartsWith("resource_manager_project_"))),
+            "Chinese library category includes resources and Git projects");
         foreach (var query in new[] { "删除", "删除资源", "资源库 删除", "library_delete" })
             Require((await FindTools(query)).First() == "resource_manager_library_delete", $"default recoverable deletion first for {query}");
         Require((await FindTools("永久删除")).Single() == "resource_manager_library_purge" &&

@@ -49,7 +49,7 @@ def main() -> None:
         assert listed.get("id") == 2 and "result" in listed, listed
         tools = listed["result"]["tools"]
         names = {tool["name"] for tool in tools}
-        assert len(names) == len(tools) == 158, f"expected 158 unique MCP tools, found {len(names)} of {len(tools)}"
+        assert len(names) == len(tools) == 172, f"expected 172 unique MCP tools, found {len(names)} of {len(tools)}"
         assert not any(name.startswith("resource_manager_admin_") for name in names)
         assert sum(name.startswith("resource_manager_library_") for name in names) == 26
         for action in ("delete", "restore", "list_trash", "purge", "unreference", "ignore_update"):
@@ -59,10 +59,23 @@ def main() -> None:
                 "update_website", "replace_website_package", "remove_website"} <= schemas.keys()
         assert {"list_memos", "save_memo", "delete_memo", "list_personal_reminders",
                 "save_personal_reminder", "respond_personal_reminder", "delete_personal_reminder"} <= schemas.keys()
+        assert {name for name in schemas if name.startswith("project_")} == {
+            "project_list", "project_create", "project_request_access", "project_set_member", "project_archive",
+            "project_attach", "project_clone", "project_unlink", "project_status", "project_commit",
+            "project_fetch", "project_pull", "project_push", "project_history"}
+        for name in ("project_list", "project_history", "project_status"):
+            assert schemas[name]["annotations"]["readOnlyHint"]
+        for name in ("project_commit", "project_push", "project_pull"):
+            assert {"serverId", "projectId", "path", "expectedHead", "expectedBranch"} <= set(schemas[name]["inputSchema"]["required"])
+        assert {"files", "message"} <= set(schemas["project_commit"]["inputSchema"]["required"])
+        assert {"deviceId", "revision", "role"} <= set(schemas["project_set_member"]["inputSchema"]["required"])
         assert "mine" in schemas["library_search"]["inputSchema"]["properties"]
         assert schemas["get_skill"]["annotations"]["readOnlyHint"]
-        for name in ("remove_website", "replace_website_package", "delete_memo", "delete_personal_reminder"):
+        revision_writes = ("remove_website", "replace_website_package", "delete_memo", "delete_personal_reminder",
+                           "project_archive", "project_set_member")
+        for name in revision_writes:
             assert "revision" in schemas[name]["inputSchema"]["required"]
+        for name in (*revision_writes, "project_push", "project_pull", "project_unlink"):
             assert schemas[name]["annotations"].get("destructiveHint", True)
         assert "resource_manager_replace_publication_reference" in names
         for name in ("request_ai_search", "get_ai_request", "continue_ai_request", "send_ai_result", "cancel_ai_request", "list_ai_requests"):

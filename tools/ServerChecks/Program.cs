@@ -114,6 +114,12 @@ internal static partial class Program
                 Require(window.Servers.Single(s => s != row).Members.Count == 1, "pushed roster does not leak to second server");
                 var otherBinding = row.Binding with { Cached = await other.WatchAsync(row.Binding, session, "", default) };
                 otherStore.SaveServerBinding(otherBinding);
+                if (args.Contains("--git-projects-mcp-only"))
+                {
+                    await CheckGitMcp(window, row, store, other, session, rootDir);
+                    Console.WriteLine($"PASS {checks} isolated Git project MCP checks");
+                    return;
+                }
                 if (args.Contains("--git-projects-only"))
                 {
                     await CheckGitView(window, row, client, other, session, rootDir);
