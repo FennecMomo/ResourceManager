@@ -35,7 +35,7 @@ public partial class MainWindow
         ApplyLibraryCatalog(row, index, scope, selected, clearFilters);
     }
 
-    private (bool, bool, bool, bool, bool, bool, bool, bool)? appliedFeatures;
+    private (bool, bool, bool, bool, bool, bool, bool, bool, bool)? appliedFeatures;
     private (string Device, string Nickname)[] appliedMembers = [];
 
     // A new HTTP response has new arrays and dictionaries even when every field is unchanged.

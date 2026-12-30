@@ -27,7 +27,11 @@ public sealed record LibraryItem(string Id, string Name, string Category, string
     string[]? Tags = null, string FolderId = "", long? Downloads = null, bool Hidden = false, bool AdminHidden = false)
 {
     public bool VisibleTo(string device) => Owner == device || !(Hidden || AdminHidden);
-    public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", LibrarySkill.Category, "其他"];
+    public const string Software = "软件";
+    public const string Plugin = "插件";
+    public const string SoftwareCategoriesFeature = "library-software-categories-v1";
+    public static readonly string[] Categories = ["模型", "音频", "图像", "代码模块", Software, Plugin, LibrarySkill.Category, "其他"];
+    public static bool IsSoftwareCategory(string? value) => value is Software or Plugin;
     public string Label => $"{Name}   ·   v{Versions.Length}";
     public bool CanEdit(string device) => Owner == device || Editors.Contains(device);
     public bool Matches(string query)

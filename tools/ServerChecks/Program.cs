@@ -158,7 +158,7 @@ internal static partial class Program
                 otherStore.SaveServerBinding(otherBinding);
                 if (args is ["--library-filters-only"])
                 {
-                    await CheckLibraryFilters(window, row);
+                    await CheckLibraryFilters(window, row, store, rootDir);
                     Console.WriteLine($"PASS {checks} isolated input and filter checks");
                     return;
                 }
@@ -803,7 +803,7 @@ internal static partial class Program
                     await context.Response.WriteAsJsonAsync(info with
                     {
                         Version = old ? "0.7.2" : "0.8.1",
-                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature && f != LibrarySkill.Feature && f != LibraryTrashEntry.Feature).ToArray() : info.Features
+                        Features = old ? info.Features!.Where(f => f != LibraryCatalog.Feature && f != LibrarySkill.Feature && f != LibraryItem.SoftwareCategoriesFeature && f != LibraryTrashEntry.Feature).ToArray() : info.Features
                     });
                 });
             }

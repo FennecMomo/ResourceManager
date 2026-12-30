@@ -68,6 +68,8 @@ public partial class MainWindow
         row.SupportsLibraryEditing = capabilities.Features?.Contains("library-edit-v1") == true;
         row.SupportsLibraryFolders = capabilities.Features?.Contains(LibraryCatalog.Feature) == true;
         row.SupportsLibrarySkills = capabilities.Features?.Contains(LibrarySkill.Feature) == true;
+        row.SupportsSoftwareCategories = capabilities.Features?.Contains(LibraryItem.SoftwareCategoriesFeature) == true;
+        if (LibraryServer.SelectedItem == row && libraryEditing) UpdateSource();
         row.SupportsLibraryCollaboration = capabilities.Features?.Contains(LibraryRequest.Feature) == true;
         row.SupportsWebsites = capabilities.Features?.Contains(Website.Feature) == true;
         row.SupportsGitProjects = capabilities.Features?.Contains(GitProject.Feature) == true;
@@ -386,6 +388,7 @@ public partial class MainWindow
                 SupportsLibrary = info.Features?.Contains("library-v1") == true,
                 SupportsLibraryFolders = info.Features?.Contains(LibraryCatalog.Feature) == true,
                 SupportsLibrarySkills = info.Features?.Contains(LibrarySkill.Feature) == true,
+                SupportsSoftwareCategories = info.Features?.Contains(LibraryItem.SoftwareCategoriesFeature) == true,
                 SupportsLibraryCollaboration = info.Features?.Contains(LibraryRequest.Feature) == true,
                 SupportsWebsites = info.Features?.Contains(Website.Feature) == true,
                 SupportsGitProjects = info.Features?.Contains(GitProject.Feature) == true,
@@ -426,13 +429,14 @@ public partial class MainWindow
         internal bool SupportsLibraryEditing;
         internal bool SupportsLibraryFolders;
         internal bool SupportsLibrarySkills;
+        internal bool SupportsSoftwareCategories;
         internal bool SupportsWebsites;
         internal bool SupportsGitProjects;
         internal bool SupportsProjectOrganization;
         internal bool SupportsLibraryTrash;
         internal bool SupportsLibraryCollaboration;
-        internal (bool, bool, bool, bool, bool, bool, bool, bool) LibraryFeatures =>
-            (SupportsLibrary, SupportsLibraryEditing, SupportsLibraryFolders, SupportsLibrarySkills, SupportsLibraryTrash, SupportsLibraryCollaboration, SupportsGitProjects, SupportsProjectOrganization);
+        internal (bool, bool, bool, bool, bool, bool, bool, bool, bool) LibraryFeatures =>
+            (SupportsLibrary, SupportsLibraryEditing, SupportsLibraryFolders, SupportsLibrarySkills, SupportsSoftwareCategories, SupportsLibraryTrash, SupportsLibraryCollaboration, SupportsGitProjects, SupportsProjectOrganization);
         internal bool SupportsNotices;
         internal Task? NoticeWorker;
         internal readonly SemaphoreSlim NoticeWake = new(0, 1);

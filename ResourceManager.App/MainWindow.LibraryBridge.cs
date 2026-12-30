@@ -211,6 +211,8 @@ public partial class MainWindow
         if (!row.SupportsLibraryEditing) throw new InvalidOperationException("library_edit_requires_server_0.6.0");
         var name = Optional(args, "name", 100);
         var category = ReadLibraryCategory(row, Optional(args, "category", 16));
+        if (LibraryItem.IsSoftwareCategory(category) && !row.SupportsSoftwareCategories)
+            throw new InvalidOperationException("library_software_categories_require_server_0.14.2");
         var description = Optional(args, "description", 1000);
         var cover = Optional(args, "coverPath", 32700);
         var clear = OptionalBool(args, "clearCover") == true;

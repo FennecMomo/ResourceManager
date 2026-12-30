@@ -1,4 +1,8 @@
+using System.IO;
+using System.Text.Json;
 using System.Windows;
+using ModelContextProtocol;
+using static ResourceManager.App.ResourceManagerMcpTools;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -53,14 +57,65 @@ internal static partial class Program
         }
     }
 
-    private static async Task CheckLibraryFilters(MainWindow window, MainWindow.ServerTabRow row)
+    private static async Task CheckLibraryFilters(MainWindow window, MainWindow.ServerTabRow row, NodeStore store, string root)
     {
+        static JsonElement Parse(string value) => JsonSerializer.Deserialize<JsonElement>(value);
+        var server = row.Binding.Id;
+        var file = Path.Combine(root, "sample.txt");
+        File.WriteAllText(file, "only for fixture");
+        await using var pipe = new LocalAiBridge(window.HandleAiBridgeAsync);
+        var previous = Environment.GetEnvironmentVariable("RESOURCEMANAGER_CLIENT_PID");
+        Environment.SetEnvironmentVariable("RESOURCEMANAGER_CLIENT_PID", Environment.ProcessId.ToString());
+        try
+        {
+            Require(row.SupportsSoftwareCategories && Parse(await ListServers()).GetProperty("servers").EnumerateArray()
+                .Single(s => s.GetProperty("id").GetString() == server).GetProperty("supportsSoftwareCategories").GetBoolean(),
+                "MCP and UI advertise application categories");
+            var created = Parse(await LibraryPublish(server, file, "机器人标定工具", LibraryItem.Software,
+                tags: ["标定", "自动化"])).GetProperty("item");
+            var id = created.GetProperty("id").GetString()!;
+            var changed = Parse(await LibraryEdit(server, id, created.GetProperty("revision").GetInt32(),
+                category: LibraryItem.Plugin)).GetProperty("item");
+            Require(changed.GetProperty("id").GetString() == id &&
+                changed.GetProperty("versions").GetRawText() == created.GetProperty("versions").GetRawText() &&
+                changed.GetProperty("category").GetString() == "插件", "reclassifying preserves identity and file history");
+            await LibraryPublish(server, file, "视觉工作站", LibraryItem.Software, tags: ["视觉", "机器人"]);
+            Require(Parse(await LibrarySearch(server, category: "软件")).GetProperty("total").GetInt32() == 1 &&
+                Parse(await LibrarySearch(server, category: "插件")).GetProperty("total").GetInt32() == 1,
+                "exact software and plugin filters");
+            row.SupportsSoftwareCategories = false;
+            var oldUploads = store.GetUploads().Count;
+            try
+            {
+                await LibraryPublish(server, file, "不可上传", LibraryItem.Software);
+                throw new Exception("legacy server accepted a new category");
+            }
+            catch (McpException ex)
+            {
+                Require(ex.Message.Contains("0.14.2") && store.GetUploads().Count == oldUploads,
+                    "legacy server rejected before creating a task");
+            }
+            row.SupportsSoftwareCategories = true;
+        }
+        finally { Environment.SetEnvironmentVariable("RESOURCEMANAGER_CLIENT_PID", previous); }
         window.Tabs.SelectedItem = window.LibraryTab;
         window.LibraryServer.SelectedItem = row;
         await Until(() => window.LibraryTab.IsEnabled);
         var page = (FrameworkElement)window.Content;
         DrawTool(page, "initial", 1260, 820, "filters-");
         CheckTextOrigin(window.LibraryQuery, window.LibraryHint);
+        window.LibraryFilter.SelectedItem = "插件";
+        Require(window.LibraryList.Items.Count == 1 && window.LibraryTitle.Text == "机器人标定工具", "UI selects plugins");
+        window.LibraryNew.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require((string)window.LibraryCategory.SelectedItem == "插件" && window.LibrarySave.IsEnabled, "new entry inherits active category");
+        row.SupportsSoftwareCategories = false;
+        window.LibraryCategory.SelectedItem = "软件";
+        Require(!window.LibrarySave.IsEnabled && window.LibraryFeedback.Text.Contains("0.14.2"), "old server explains unavailable category");
+        window.LibraryCategory.SelectedItem = "模型";
+        Require(window.LibrarySave.IsEnabled, "switching to a supported category restores save");
+        row.SupportsSoftwareCategories = true;
+        typeof(MainWindow).GetMethod("EndEditing", Private)!.Invoke(window, null);
+        window.LibraryFilter.SelectedIndex = 0;
         window.Projects.Visibility = Visibility.Visible;
         CheckTextOrigin(window.Projects.CommitText, window.Projects.CommitHint);
         window.Projects.Visibility = Visibility.Collapsed;

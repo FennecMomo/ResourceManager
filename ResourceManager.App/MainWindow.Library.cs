@@ -502,8 +502,8 @@ public partial class MainWindow
         LibraryIntro.Text = item?.Description ?? "";
         FillLibraryLocationEditor(row, item);
         LibraryCategory.ItemsSource = AvailableLibraryCategories(row);
-        LibraryCategory.SelectedItem = item?.Category ?? (LibraryFilter.SelectedItem is LibrarySkill.Category && row.SupportsLibrarySkills
-            ? LibrarySkill.Category : LibraryItem.Categories[0]);
+        LibraryCategory.SelectedItem = item?.Category ?? (LibraryFilter.SelectedItem is string selected &&
+            LibraryCategory.Items.Contains(selected) ? selected : LibraryItem.Categories[0]);
         LibraryNote.Clear();
         pendingCover = null;
         pendingSource = null;
@@ -558,8 +558,15 @@ public partial class MainWindow
         LibraryCategoryChanged(sender, e);
     }
 
+    private const string CategoryUnsupported = "保存软件或插件需要服务端 0.14.2 及以上版本，请升级服务端后再发布。";
     private void UpdateSource()
     {
+        var category = LibraryCategory.SelectedItem as string;
+        var unavailable = LibraryItem.IsSoftwareCategory(category) &&
+            LibraryServer.SelectedItem is not ServerTabRow { SupportsSoftwareCategories: true };
+        LibrarySave.IsEnabled = category != null && !unavailable;
+        if (unavailable) LibraryFeedback.Text = CategoryUnsupported;
+        else if (LibraryFeedback.Text == CategoryUnsupported) LibraryFeedback.Clear();
         var prompt = LibraryCategory.SelectedItem is LibrarySkill.Category
             ? "选择独立 Skill 文件夹（含 SKILL.md）或单文件 SKILL.md" : "选择要发布的文件或文件夹";
         LibrarySource.Text = pendingSource ?? (editingItem == null ? prompt :
@@ -600,6 +607,9 @@ public partial class MainWindow
 
     private void SaveLibrary(object sender, RoutedEventArgs e)
     {
+        if (LibraryCategory.SelectedItem is not string selected) { LibraryFeedback.Text = "请选择资源分类。"; return; }
+        if (LibraryItem.IsSoftwareCategory(selected) && LibraryServer.SelectedItem is not ServerTabRow { SupportsSoftwareCategories: true })
+        { LibraryFeedback.Text = CategoryUnsupported; return; }
         var name = LibraryName.Text.Trim();
         if (name.Length == 0) { LibraryFeedback.Text = "请输入资源名称。"; return; }
         if (pendingSource == null && editingItem == null) { LibraryFeedback.Text = "请选择文件或文件夹。"; return; }
