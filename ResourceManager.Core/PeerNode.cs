@@ -62,8 +62,28 @@ public sealed class PeerNode : IAsyncDisposable
             options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
         var instance = builder.Build();
         var authentication = new PeerAuthenticationServer(store);
+        var observer = new LanObserver(store);
         instance.Use(async (context, next) =>
         {
+            if (context.Request.Path == LanChallenge.Route)
+            {
+                // Signed workspace challenge. A LAN server need not be added as a chat peer.
+                if (!HttpMethods.IsPost(context.Request.Method) || !context.Request.HasJsonContentType() ||
+                    context.Request.ContentLength is null or <= 0 or > 2048 ||
+                    context.Connection.RemoteIpAddress == null || context.Connection.LocalIpAddress == null)
+                { context.Response.StatusCode = 400; return; }
+                LanChallenge? request;
+                try { request = await context.Request.ReadFromJsonAsync<LanChallenge>(context.RequestAborted); }
+                catch (JsonException) { context.Response.StatusCode = 400; return; }
+                var source = context.Connection.RemoteIpAddress;
+                var local = context.Connection.LocalIpAddress;
+                var reply = request == null ? null : await observer.AnswerAsync(request,
+                    source.IsIPv4MappedToIPv6 ? source.MapToIPv4() : source, local.IsIPv4MappedToIPv6 ? local.MapToIPv4() : local,
+                    DateTimeOffset.UtcNow, context.RequestAborted);
+                if (reply == null) { context.Response.StatusCode = 403; return; }
+                await context.Response.WriteAsJsonAsync(reply, context.RequestAborted);
+                return;
+            }
             var authHello = context.Request.Path == "/api/v1/auth/hello";
             var signed = context.Request.Headers.ContainsKey("X-RM-Signature");
             if ((signed || authHello) && !await authentication.VerifyAsync(context, authHello))

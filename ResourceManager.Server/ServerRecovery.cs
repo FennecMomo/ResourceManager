@@ -23,6 +23,9 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
     {
         if (!Enabled) return;
         lifetime = app.Lifetime;
+        var hub = app.Services.GetRequiredService<WorkspaceHub>();
+        hub.LanChecks = options.ApiAddress is "0.0.0.0" or "::" || System.Net.IPAddress.TryParse(options.ApiAddress, out var address) &&
+            WorkspaceProtocol.IsPrivateIPv4(address);
         using var process = Process.GetCurrentProcess();
         var started = process.StartTime.ToUniversalTime().Ticks;
         signals = new GuardSignals(serverId, process.Id, started);

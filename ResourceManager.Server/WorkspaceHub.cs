@@ -29,6 +29,8 @@ public sealed partial class WorkspaceHub : BackgroundService
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS members(id TEXT PRIMARY KEY,public_key TEXT NOT NULL,profile TEXT NOT NULL,token_hash TEXT NOT NULL,expires INTEGER NOT NULL,seen INTEGER NOT NULL,online INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0);
             CREATE UNIQUE INDEX IF NOT EXISTS member_tokens ON members(token_hash) WHERE token_hash!='';
+            CREATE TABLE IF NOT EXISTS lan_observers(device TEXT PRIMARY KEY,client TEXT NOT NULL,server TEXT NOT NULL,port INTEGER NOT NULL,seen INTEGER NOT NULL);
+            DELETE FROM lan_observers WHERE seen < unixepoch() - 604800 OR device IN (SELECT id FROM members WHERE blocked=1);
             CREATE TABLE IF NOT EXISTS nonces(value TEXT PRIMARY KEY,time INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS stored_resources(id TEXT PRIMARY KEY,owner TEXT NOT NULL,json TEXT NOT NULL,complete INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS stored_entries(resource TEXT NOT NULL,path TEXT NOT NULL COLLATE NOCASE,json TEXT NOT NULL,complete INTEGER NOT NULL,PRIMARY KEY(resource,path));
@@ -64,7 +66,7 @@ public sealed partial class WorkspaceHub : BackgroundService
         signingKey = key is null ? WorkspaceProtocol.CreateKey() : Convert.FromBase64String(key);
         if (key is null) store.SetSetting("workspace_signing_key", Convert.ToBase64String(signingKey));
     }
-    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, LibraryTrashEntry.Feature, LibraryRequest.Feature, "notices-v1", Website.Feature, .. GitTools.Available ? new[] { GitProject.Feature, ProjectOrganization.Feature } : Array.Empty<string>()]);
+    public WorkspaceCapabilities Capabilities => new(WorkspaceProtocol.Protocol, store.ServerId, store.ServerName, options.Version, WorkspaceProtocol.PublicKey(signingKey), ["published-resources-v1", "stored-resources-v1", "library-v1", "library-edit-v1", LibraryCatalog.Feature, LibrarySkill.Feature, LibraryTrashEntry.Feature, LibraryRequest.Feature, "notices-v1", Website.Feature, .. LanChecks ? new[] { WorkspaceProtocol.Reachability } : Array.Empty<string>(), .. GitTools.Available ? new[] { GitProject.Feature, ProjectOrganization.Feature } : Array.Empty<string>()]);
     private SqliteConnection Open() { var db = new SqliteConnection(connectionString); db.Open(); return db; }
     private static SqliteCommand Command(SqliteConnection db, string sql, params object[] args)
     {
@@ -132,10 +134,20 @@ public sealed partial class WorkspaceHub : BackgroundService
         return device;
     }
 
-    public async Task<WorkspaceSnapshot> WatchAsync(string token, string device, string? lastCursor, CancellationToken cancellation)
+    public Task<WorkspaceSnapshot> WatchAsync(string token, string device, string? lastCursor, CancellationToken cancellation) =>
+        WatchAsync(token, device, lastCursor, cancellation, null, null, 0);
+
+    internal async Task<WorkspaceSnapshot> WatchAsync(string token, string device, string? lastCursor, CancellationToken cancellation,
+        IPAddress? client, IPAddress? local, int observerPort)
     {
         Task wait;
         lock (gate) { Authenticate(token, device, true); wait = cursor == lastCursor ? changed.Task : Task.CompletedTask; }
+        if (LanChecks)
+        {
+            try { Observe(device, client, local, observerPort); }
+            catch (Exception ex) when (ex is SqliteException or IOException)
+            { Console.Error.WriteLine("LAN_OBSERVER_SAVE_FAILED " + ex.GetType().Name); }
+        }
         try { await wait.WaitAsync(TimeSpan.FromSeconds(20), cancellation); } catch (TimeoutException) { }
         lock (gate) { Authenticate(token, device, true); return Snapshot(); }
     }
@@ -202,7 +214,12 @@ public static partial class WorkspaceEndpoints
             Execute(() => { try { return Results.Ok(hub.Join(request, context.Connection.RemoteIpAddress?.ToString() ?? "unknown")); } catch (WorkspaceException ex) { hub.Audit("session.denied", request.Profile?.DeviceId ?? "", "", ((int)ex.Code).ToString()); throw; } }));
         app.MapGet("/api/v1/workspace/members", async (string? cursor, HttpContext context, WorkspaceHub hub, CancellationToken token) =>
         {
-            try { return Results.Ok(await hub.WatchAsync(Token(context), Device(context), cursor, token)); }
+            _ = int.TryParse(context.Request.Headers[LanChallenge.PortHeader].ToString(), out var observerPort);
+            try
+            {
+                return Results.Ok(await hub.WatchAsync(Token(context), Device(context), cursor, token,
+                    context.Connection.RemoteIpAddress, context.Connection.LocalIpAddress, observerPort));
+            }
             catch (WorkspaceException ex) { return Results.Json(new { error = ex.Message }, statusCode: (int)ex.Code); }
         });
         app.MapPost("/api/v1/workspace/leave", (HttpContext context, WorkspaceHub hub) => Execute(() => { hub.Leave(Token(context), Device(context)); return Results.Ok(); }));

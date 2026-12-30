@@ -60,6 +60,7 @@ public partial class MainWindow
     private void ApplyServerCapabilities(ServerTabRow row, WorkspaceCapabilities capabilities, CancellationToken token)
     {
         row.ServerVersion = capabilities.Version;
+        row.SupportsReachability = capabilities.Features?.Contains(WorkspaceProtocol.Reachability) == true;
         row.SupportsNotices = capabilities.Features?.Contains("notices-v1") == true;
         if (chatDesktopIntegration && row.SupportsNotices && row.NoticeWorker is not { IsCompleted: false })
             row.NoticeWorker = PollNoticesAsync(row, token);
@@ -112,7 +113,8 @@ public partial class MainWindow
                     watchDeadline.CancelAfter(TimeSpan.FromSeconds(28));
                     WorkspaceSnapshot snapshot;
                     row.RosterWatch = watchDeadline;
-                    try { snapshot = await workspaceClient!.WatchAsync(row.Binding, row.Session, cursor, watchDeadline.Token); }
+                    try { snapshot = await workspaceClient!.WatchAsync(row.Binding, row.Session, cursor, watchDeadline.Token,
+                        row.SupportsReachability && node.IsRunning && AutoConnectServers ? node.Port : 0); }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested &&
                         row.JoinedProfile != JsonSerializer.Serialize(store.GetSettings().Profile, WorkspaceProtocol.Json))
                     {
@@ -417,6 +419,7 @@ public partial class MainWindow
                     (SupportsResources ? "" : " · 资源功能需要服务端 0.2.0");
             }
         }
+        internal bool SupportsReachability;
         internal bool SupportsResources;
         internal bool SupportsStorage;
         internal bool SupportsLibrary;

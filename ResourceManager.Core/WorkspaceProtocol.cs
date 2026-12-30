@@ -17,6 +17,7 @@ public sealed record ServerBinding(string Id, string Name, string Address, strin
 public static class WorkspaceProtocol
 {
     public const string Protocol = "workspace-v1";
+    public const string Reachability = "lan-reachability-v1";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     // Discovery uses IPv4. Never resolve a hostname to decide whether to allow plaintext.
@@ -112,9 +113,11 @@ public sealed partial class WorkspaceClient(NodeStore store, string version) : I
         return session;
     }
 
-    public async Task<WorkspaceSnapshot> WatchAsync(ServerBinding binding, WorkspaceSession session, string cursor, CancellationToken token)
+    public async Task<WorkspaceSnapshot> WatchAsync(ServerBinding binding, WorkspaceSession session, string cursor, CancellationToken token, int observerPort = 0)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Route(binding.Address, "members?cursor=" + Uri.EscapeDataString(cursor)));
+        if (observerPort is >= 1024 and <= 65535 && WorkspaceProtocol.CanUseHttp(request.RequestUri!) && !request.RequestUri!.IsLoopback)
+            request.Headers.Add(LanChallenge.PortHeader, observerPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
         request.Headers.Add("X-RM-Device", SessionDevice(session));
         using var response = await http.SendAsync(request, token).ConfigureAwait(false); await Check(response, token).ConfigureAwait(false);
