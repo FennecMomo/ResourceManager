@@ -89,7 +89,8 @@
                     <ControlTemplate TargetType="TextBox">
                         <Border x:Name="InputBorder" CornerRadius="9" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False"
+                            <!-- TextBox already forwards Padding to PART_ContentHost. -->
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -1159,8 +1160,8 @@
                                 <ComboBox x:Name="LibraryFilter" Width="106" Margin="8,0,0,0" SelectionChanged="FilterLibrary"/>
                                 <ComboBox x:Name="LibraryTagFilter" Width="116" Visibility="Collapsed" Margin="8,0,0,0" SelectionChanged="FilterLibrary" AutomationProperties.Name="标签筛选"/>
                                 <Grid Margin="10,0">
-                                    <TextBox x:Name="LibraryQuery" TextChanged="FilterLibrary"/>
-                                    <TextBlock x:Name="LibraryHint" Text="搜索资源或标签" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0" Foreground="{StaticResource Muted}">
+                                    <TextBox x:Name="LibraryQuery" TextChanged="FilterLibrary" AutomationProperties.Name="{Binding Text, ElementName=LibraryHint}"/>
+                                    <TextBlock x:Name="LibraryHint" Text="搜索资源或标签" IsHitTestVisible="False" VerticalAlignment="Center" Margin="14,0,8,0" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}">
                                         <TextBlock.Style><Style TargetType="TextBlock">
                                             <Setter Property="Visibility" Value="Collapsed"/>
                                             <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=LibraryQuery}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>

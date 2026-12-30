@@ -26,7 +26,7 @@
             <Grid Grid.Column="1" Margin="12,0">
                 <TextBox x:Name="Search" AutomationProperties.Name="搜索网站" TextChanged="FilterChanged" Padding="33,0,10,0" Height="38"/>
                 <TextBlock FontFamily="Segoe MDL2 Assets" Foreground="#576F92" Text="&#xE721;" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False"/>
-                <TextBlock x:Name="Hint" Text="搜索网站、发布者或地址" Foreground="#687B95" VerticalAlignment="Center" IsHitTestVisible="False" Margin="34,0,8,0" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Hint" Text="搜索网站、发布者或地址" Foreground="#687B95" VerticalAlignment="Center" IsHitTestVisible="False" Margin="36,0,8,0" TextTrimming="CharacterEllipsis"/>
             </Grid>
             <Button Grid.Column="2" x:Name="Refresh" Content="刷新" Click="RefreshClick" Style="{DynamicResource SoftAction}" Height="38"/>
             <Button Grid.Column="3" x:Name="Publish" Click="PublishClick" Style="{DynamicResource BlueAction}" Height="38" Margin="10,0,0,0">

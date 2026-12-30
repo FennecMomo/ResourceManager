@@ -171,7 +171,7 @@
                                     <Button x:Name="Commit" Content="提交" Click="CommitClick" DockPanel.Dock="Right" Style="{DynamicResource SoftAction}" Margin="6,0,0,0"/>
                                     <Grid>
                                         <TextBox x:Name="CommitText" MaxLength="2000" TextChanged="CommitTextChanged" Height="36" AutomationProperties.Name="提交说明"/>
-                                        <TextBlock x:Name="CommitHint" Text="填写提交说明" Foreground="#627790" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False"/>
+                                        <TextBlock x:Name="CommitHint" Text="填写提交说明" Foreground="#627790" VerticalAlignment="Center" Margin="14,0,8,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
                                     </Grid>
                                 </DockPanel>
                             </Grid>
