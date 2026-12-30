@@ -24,10 +24,10 @@ public static class ServerConfiguration
         return Directory.Exists(legacy) ? legacy : Path.Combine(root, "uploads");
     }
 
-    public static ServerRuntimeOptions Load(string[] args, string version)
+    public static ServerRuntimeOptions Load(string[] args, string version, string? installRoot = null)
     {
         var cli = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var names = new[] { "config", "data-dir", "server-name", "api-port", "admin-port", "admin-lan", "discovery-port", "api-address", "max-devices", "discovery-enabled", "upload-dir", "max-capacity-bytes", "max-file-bytes" };
+        var names = new[] { "config", "data-dir", "server-name", "api-port", "admin-port", "admin-lan", "discovery-port", "api-address", "max-devices", "discovery-enabled", "watchdog-enabled", "upload-dir", "max-capacity-bytes", "max-file-bytes" };
         for (var i = 0; i < args.Length; i++)
         {
             if (!args[i].StartsWith("--")) { if (i == 0 && args[i] is "check-config" or "doctor" or "migrate") continue; throw new ArgumentException("未知命令。"); }
@@ -58,9 +58,10 @@ public static class ServerConfiguration
         var customData = cli.ContainsKey("data-dir") || Environment.GetEnvironmentVariable("RM_DATA_DIR") != null || config.ContainsKey("data-dir");
         if (OperatingSystem.IsWindows() && !cli.ContainsKey("upload-dir") && Environment.GetEnvironmentVariable("RM_UPLOAD_DIR") == null
             && (config.ContainsKey("upload-dir") || !customData))
-            uploads = ResolveUploads(data, config.GetValueOrDefault("upload-dir"), InstallRoot);
+            uploads = ResolveUploads(data, config.GetValueOrDefault("upload-dir"), installRoot ?? InstallRoot);
+        if (!bool.TryParse(Value("watchdog-enabled", "true"), out var watchdog)) throw new ArgumentException("watchdog-enabled 须为 true 或 false。");
         var result = new ServerRuntimeOptions(data, name, Number("api-port", ResourceManager.Core.FeedbackRules.DefaultApiPort), Number("discovery-port", ResourceManager.Core.FeedbackRules.DefaultDiscoveryPort), Number("admin-port", 37646), version,
-            address, Number("max-devices", 256, 1000), discovery, Path.GetFullPath(uploads), Bytes("max-capacity-bytes", 0), Bytes("max-file-bytes", 0), adminLan);
+            address, Number("max-devices", 256, 1000), discovery, Path.GetFullPath(uploads), Bytes("max-capacity-bytes", 0), Bytes("max-file-bytes", 0), adminLan, watchdog);
         if (result.ApiPort == result.AdminPort) throw new ArgumentException("API 与管理端口不能相同。");
         return result;
     }

@@ -22,12 +22,7 @@ internal static class ServerUpdates
         const string endpoint = "/admin/api/updates";
         var current = new DirectoryInfo(AppContext.BaseDirectory);
         var root = current.Parent?.FullName ?? current.FullName;
-        var marker = Path.Combine(root, "managed-v1");
-        var enabled = OperatingSystem.IsWindows() && current.Name == "current" &&
-            Path.GetFileName(Environment.ProcessPath) == ServerUpdateArchive.ProgramName && args is ["--config", _] &&
-            Path.IsPathFullyQualified(args[1]) && File.Exists(marker) &&
-            File.ReadAllText(marker).Equals(args[1], StringComparison.OrdinalIgnoreCase) &&
-            !Path.GetFullPath(options.DataDirectory).StartsWith(current.FullName.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        var enabled = ManagedInstallation.Matches(options, args);
         var folder = Path.Combine(root, "updates");
         if (enabled && Directory.Exists(folder)) _ = ReleaseWorkersAsync(folder);
         var sources = new[]
@@ -41,6 +36,8 @@ internal static class ServerUpdates
         Prepared? prepared = null;
         Remote? online = null;
         var restarting = false;
+        if (app.Services.GetService<ServerRecovery>() is { } recovery)
+            recovery.Maintenance = () => restarting || prepared != null || mutex.CurrentCount == 0;
         app.MapGet(endpoint, () => Results.Ok(new
         {
             enabled, options.Version, options.ServerName, lanEnabled = options.DiscoveryEnabled,
@@ -245,7 +242,7 @@ internal static class ServerUpdates
         return (best, warnings);
     }
 
-    private static UpdateStatus? ReadStatus(string folder)
+    internal static UpdateStatus? ReadStatus(string folder)
     {
         var path = Path.Combine(folder, "status.json");
         try { return File.Exists(path) ? JsonSerializer.Deserialize<UpdateStatus>(File.ReadAllText(path)) : null; }

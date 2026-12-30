@@ -89,6 +89,7 @@ with tempfile.TemporaryDirectory(prefix="rm-install-") as temp:
     startup.mkdir(parents=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("RM_")}
     env["LOCALAPPDATA"] = str(local)
+    env["RM_WATCHDOG_ENABLED"] = "false"  # This installer check terminates its own child, unlike the recovery fixture.
     with zipfile.ZipFile(args.package) as archive:
         archive.extractall(package)
     version = json.loads((package / "update.json").read_bytes())["version"]

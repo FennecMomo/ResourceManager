@@ -1,0 +1,53 @@
+using System.Net;
+using System.Text.Json;
+using ResourceManager.Server;
+
+namespace ResourceManager.Tests;
+
+public sealed class ServerRecoveryTests
+{
+    [Fact]
+    public void RestartBudgetSurvivesWorkerReplacement()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var budget = new RestartBudget();
+        Assert.True(budget.Reserve(now));
+        Assert.True(budget.Reserve(now.AddSeconds(4)));
+        Assert.True(budget.Reserve(now.AddSeconds(8)));
+        var saved = JsonSerializer.Deserialize<RestartBudget>(JsonSerializer.Serialize(budget))!;
+        Assert.False(saved.Reserve(now.AddMinutes(14)));
+        Assert.True(saved.Reserve(now.AddMinutes(15)));
+        Assert.False(saved.Reserve(now.AddMinutes(15).AddSeconds(1)));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/workspace/storage/uploads/id/chunk", true)]
+    [InlineData("/api/v1/workspace/library/commit", true)]
+    [InlineData("/api/v1/workspace/websites/package", true)]
+    [InlineData("/admin/api/updates/apply/test", true)]
+    [InlineData("/admin/api/updates/storage/migrate", true)]
+    [InlineData("/api/v1/workspace/relay/poll", false)]
+    [InlineData("/health/ready", false)]
+    [InlineData("/admin/api/monitor", false)]
+    public void ActiveTransferAndMaintenanceRoutesAreProtected(string route, bool protectedRoute)
+        => Assert.Equal(protectedRoute, ServerRecovery.IsTransfer(route));
+
+    [Theory]
+    [InlineData(200, "{\"status\":\"ready\",\"serverId\":\"abc\"}", "Ready")]
+    [InlineData(200, "{\"status\":\"ready\",\"serverId\":\"different\"}", "WrongIdentity")]
+    [InlineData(200, "<html>", "WrongIdentity")]
+    [InlineData(200, "{\"status\":\"starting\",\"serverId\":\"abc\"}", "Failed")]
+    [InlineData(503, "{}", "Failed")]
+    public async Task HealthRequiresExpectedIdentity(int code, string content, string expected)
+    {
+        using var http = new HttpClient(new Reply(code, content));
+        var result = await ServerWatchdog.ProbeAsync(http, new Uri("http://127.0.0.1/health/ready"), "abc", default);
+        Assert.Equal(expected, result.ToString());
+    }
+
+    private sealed class Reply(int code, string content) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage((HttpStatusCode)code) { Content = new StringContent(content) });
+    }
+}

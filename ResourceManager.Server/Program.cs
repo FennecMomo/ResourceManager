@@ -25,6 +25,11 @@ if (args is ["verify-install"] or ["verify-payload", _] or ["install-info", _])
     catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 4; }
     return;
 }
+if (args is ["watch-server", ..])
+{
+    Environment.ExitCode = await ServerWatchdog.RunAsync(args, version);
+    return;
+}
 if (args is ["apply-update"])
 {
     Environment.ExitCode = await ServerUpdateWorker.RunAsync();
@@ -32,7 +37,7 @@ if (args is ["apply-update"])
 }
 if (args.Contains("--help"))
 {
-    Console.WriteLine("ResourceManager.Server [check-config|doctor|migrate] [--config FILE] [--data-dir PATH] [--server-name NAME] [--api-address IP] [--api-port PORT] [--admin-port PORT] [--admin-lan true|false] [--discovery-port PORT] [--discovery-enabled true|false] [--max-devices COUNT] [--upload-dir PATH] [--max-capacity-bytes BYTES] [--max-file-bytes BYTES]\nPrecedence: defaults < JSON < RM_* environment < command line. Exit codes: 0 success, 2 invalid configuration, 3 storage error. Run migrate only while service is stopped."); return;
+    Console.WriteLine("ResourceManager.Server [check-config|doctor|migrate] [--config FILE] [--data-dir PATH] [--server-name NAME] [--api-address IP] [--api-port PORT] [--admin-port PORT] [--admin-lan true|false] [--watchdog-enabled true|false] [--discovery-port PORT] [--discovery-enabled true|false] [--max-devices COUNT] [--upload-dir PATH] [--max-capacity-bytes BYTES] [--max-file-bytes BYTES]\nPrecedence: defaults < JSON < RM_* environment < command line. Exit codes: 0 success, 2 invalid configuration, 3 storage error. Run migrate only while service is stopped."); return;
 }
 ServerRuntimeOptions options;
 try { options = ServerConfiguration.Load(args, version); }
@@ -40,6 +45,14 @@ catch (Exception ex) when (ex is ArgumentException or JsonException or IOExcepti
 { Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, code = "CONFIG_INVALID", error = ex.Message })); Environment.ExitCode = 2; return; }
 var command = args.FirstOrDefault() is "check-config" or "doctor" or "migrate" ? args[0] : null;
 if (command is not null) { Environment.ExitCode = ServerConfiguration.RunCommand(command, options); return; }
+var installation = ManagedInstallation.Resolve(options, args);
+using var processLease = installation?.AcquireServer();
+if (installation != null && processLease == null)
+{
+    Console.Error.WriteLine("SERVER_INSTANCE_BUSY");
+    Environment.ExitCode = 5;
+    return;
+}
 var gitSetup = GitTools.InitializeAsync(Assembly.GetExecutingAssembly(), ServerConfiguration.InstallRoot,
     ex => Console.Error.WriteLine($"Git runtime unavailable: {ex.Message}"));
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -64,6 +77,9 @@ ServerStore serverStore;
 try { serverStore = new ServerStore(options.DataDirectory, options.ServerName); }
 catch (Exception ex) { Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, code = "SERVER_STORAGE_INIT_FAILED", error = ex.GetType().Name })); Environment.ExitCode = 3; return; }
 builder.Services.AddSingleton(serverStore);
+var recovery = new ServerRecovery(installation, serverStore.ServerId, options, Environment.GetEnvironmentVariable("RM_UPDATE_GATE"));
+builder.Services.AddSingleton(recovery);
+if (recovery.Enabled) builder.Services.AddHostedService(services => services.GetRequiredService<ServerRecovery>());
 builder.Services.AddSingleton<SubmissionLimiter>();
 builder.Services.AddSingleton<GitHubFeedbackClient>();
 builder.Services.AddSingleton<GitHubSessionManager>();
@@ -75,6 +91,7 @@ builder.Services.AddHostedService<GitHubSyncService>();
 var app = builder.Build();
 var updateGate = Environment.GetEnvironmentVariable("RM_UPDATE_GATE");
 Environment.SetEnvironmentVariable("RM_UPDATE_GATE", null);
+recovery.Attach(app);
 
 app.Use(async (context, next) =>
 {
@@ -277,6 +294,7 @@ app.MapPatch("/admin/api/github/issues/{number:int}/state", async (int number, G
     GitHubSessionManager github, CancellationToken token) =>
     await TryAsync(async () => Results.Ok(await github.SetStateAsync(number, payload.State, payload.StateReason, token))));
 
+app.MapGet("/admin/api/monitor", () => Results.Ok(recovery.Status()));
 app.MapFeedbackImport();
 app.MapServerUpdates(options, serverStore, args);
 app.MapWorkspace();
