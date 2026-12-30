@@ -1,4 +1,6 @@
-# ResourceManager.Server 0.14.1
+# ResourceManager.Server 0.14.2
+
+资源库新增软件和插件分类，通过 `library-software-categories-v1` 通告。配合 Windows 1.19.4 可按两种新分类发布、修改和筛选资源，保留所有现有分类及历史版本。
 
 ## 服务监测与自动恢复
 

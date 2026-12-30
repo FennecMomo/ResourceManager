@@ -141,6 +141,10 @@ internal static partial class Program
         Require(foreign.Manage == Visibility.Collapsed && Action(foreign, "管理").Visibility == Visibility.Collapsed, "other device cannot manage");
         view.Search.Text = "另一台设备";
         Require(Cards().Length == 0 && foreign.Byline == foreign.Site.Kind, "link registrant is not a publisher");
+        view.Search.Text = "jqrzlzx";
+        Require(Cards().Single() == foreign, "website name initials in the real search field");
+        view.Search.Text = "zhuangpeijdkb";
+        Require(Cards().Single().Site.Name == "装配进度看板", "mixed syllables and initials find a website");
         view.Search.Text = "MANUALS";
         Require(Cards().Single() == foreign, "case insensitive address search");
         view.Search.Text = "无匹配";

@@ -48,7 +48,7 @@ public static partial class ResourceManagerMcpTools
         (await BridgeResult(command, arguments, token)).GetRawText();
 
     [McpServerTool(Name = "resource_manager_library_search", ReadOnly = true),
-     Description("搜索服务器资源库。serverId 来自 list_servers。mine=true 只看我的资源。category 精确筛选分类，查 SkillsHub 用 Skill。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
+     Description("搜索服务器资源库。query 支持中文、拼音全拼、简拼和混输。serverId 来自 list_servers。mine=true 只看我的资源。category 精确筛选分类，查 SkillsHub 用 Skill。tag 精确筛选标签，folder 可填全局资源、项目/子目录路径或目录 ID。项目含下级和全局引用，按原资源 ID 去重。")]
     public static Task<string> LibrarySearch(string serverId, string query = "", int offset = 0, string tag = "", string folder = "",
         string category = "", bool mine = false) =>
         LibraryCall("library_search", new { serverId, query, offset, tag, folder, category, mine });

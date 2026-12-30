@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ResourceManager.Core;
+using ResourceManager.App;
 using ResourceManager.Server;
 
 internal static partial class Program
@@ -19,7 +20,7 @@ internal static partial class Program
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
             { Timeout = TimeSpan.FromSeconds(4) };
         var node = new NodeStore(Path.Combine(root, "device"));
-        using var peer = new WorkspaceClient(node, "1.19.3");
+        using var peer = new WorkspaceClient(node, typeof(MainWindow).Assembly.GetName().Version!.ToString(3));
         await using var host = await WebsiteReleaseHost.Start(dir, prior ?? archive);
         var info = await peer.InspectAsync(host.Address, ct);
         var binding = new ServerBinding(Guid.NewGuid().ToString("N"), info.Name, host.Address, info.ServerId,
@@ -74,6 +75,21 @@ internal static partial class Program
                 Require(existing.Items.Single().Id == item.Id && existing.References.Single().FolderId == folder.Id,
                     "online update preserves existing resource and folder link");
             }
+            var upgraded = await peer.InspectBoundAsync(binding, ct);
+            if (Version.Parse(upgraded.Version) >= new Version(0, 14, 2))
+            {
+                Require(upgraded.Features?.Contains(LibraryItem.SoftwareCategoriesFeature) == true,
+                    "signed service announces software and plugin support");
+                var changed = await peer.EditLibraryAsync(binding, session, item.Id,
+                    new(item.Name, LibraryItem.Software, item.Description, item.Revision), ct);
+                Require(changed.Category == LibraryItem.Software && changed.Versions.SequenceEqual(item.Versions),
+                    "old item can become software without replacing stored bytes");
+                var plugin = await peer.EditLibraryAsync(binding, session, item.Id,
+                    new(item.Name, LibraryItem.Plugin, item.Description, changed.Revision), ct);
+                Require(plugin.Id == item.Id && plugin.Category == LibraryItem.Plugin && plugin.Versions.SequenceEqual(item.Versions),
+                    "plugin retains exact original identity and version history");
+                item = plugin;
+            }
             await Until(() => State()?.State == "healthy");
             var state = State()!;
             Require(state.ServerId == info.ServerId && state.RecentRestarts == 0, "guard checks original server identity");
@@ -110,7 +126,8 @@ internal static partial class Program
                 "same API, server identity and key after crash");
             session = await peer.JoinAsync(binding, ct);
             var catalog = await peer.LibraryCatalogAsync(binding, session, ct);
-            Require(catalog.Items.Single().Id == item.Id && catalog.References.Single().FolderId == folder.Id,
+            Require(catalog.Items.Single().Id == item.Id && catalog.Items.Single().Category == item.Category &&
+                catalog.References.Single().FolderId == folder.Id,
                 "original library item and reference preserved");
             var target = Directory.CreateDirectory(Path.Combine(root, "download")).FullName;
             var job = node.CreateLibraryDownload(binding, item, item.Versions[0], target);

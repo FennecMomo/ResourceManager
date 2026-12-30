@@ -21,6 +21,7 @@ description: 使用 ResourceManager 的本机 MCP 操作 Windows 客户端。适
 
 - 发布前用 list_publications 和 get_publication_permissions 核对分组、继承、白名单与各服务器可见范围。publish 需绝对路径，Reference 依赖原件，Copy 创建受管副本。用 get_publication_operation 确认完成。
 - 更换引用时用 replace_publication_reference 和同类型新路径，保留发布 ID、名称、备注与权限，检查 cleanupWarning。撤销用 revoke_publication。delete_group 会影响子树，核对 revokePublications 的选项和默认组权限。
+- Windows 1.19.4 起，library_search、project_list 和 list_websites 的 query 支持拼音和首字母。资源标签和分类参数仍用原值精确筛选。先查 list_servers 的 supportsSoftwareCategories，保存“软件”和“插件”分类需要服务端 0.14.2。
 - 团队资源包和项目目录用 resource-library Skill。查 library_get 的 canEdit、canDelete、canManageEditors、references 和 currentVersion。只移除项目引用用 library_unreference。有 canDelete 权限时可用 library_delete 将原件移入发布者回收站，发布者可用 library_restore 还原。只有用户明确要求永久清除才用 library_purge。
 - 独立 Skill 通过 library_search 的 category="Skill" 搜索。下载后检查文件和依赖，未经用户指示不要安装或执行，也不要把与某应用绑定的 Skill 发到 SkillsHub。
 
