@@ -1,7 +1,7 @@
 # Optional Windows service. This file is embedded in the signed Install-Server.ps1.
 # No elevation, firewall changes or service installation during normal startup or upgrades.
 function Invoke-LanRepairSetup {
-    param([string]$Source, [int]$AdminPort, [string]$RemoveId, [switch]$CheckOnly)
+    param([string]$Source, [int]$AdminPort, [string]$RemoveId, [switch]$CheckOnly, [string[]]$TrustedHashes)
     if (!$CheckOnly) {
         $who = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
         if (!$who.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -39,6 +39,12 @@ function Invoke-LanRepairSetup {
     $command = '"' + $exe + '" lan-repair-service'
     $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$name'"
     if ($service -and $service.PathName -ne $command) { throw '同名服务的程序路径不匹配。' }
+    if ($TrustedHashes) {
+        # Standalone setup pins the installed payload to a supported build, including after copy.
+        $Source = $target.program
+        $expected = (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash
+        if ($expected -notin $TrustedHashes) { throw '此助手与正在运行的服务端版本不匹配，请使用对应版本的助手。' }
+    }
     if ($CheckOnly) {
         [pscustomobject]@{ Service=$name; State=$service.State; Program=$target.program; ApiPort=$target.apiPort; Monitor=$monitor.lanHelper }
         return
@@ -72,8 +78,10 @@ function Invoke-LanRepairSetup {
             [Security.Principal.SecurityIdentifier]::new($entry), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     }
     Set-Acl -LiteralPath $folder -AclObject $acl
-    $manifest = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $Source) 'update.json')) | ConvertFrom-Json
-    $expected = ($manifest.files | Where-Object path -eq 'ResourceManager.Server.exe').sha256
+    if (!$TrustedHashes) {
+        $manifest = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $Source) 'update.json')) | ConvertFrom-Json
+        $expected = ($manifest.files | Where-Object path -eq 'ResourceManager.Server.exe').sha256
+    }
     Copy-Item -LiteralPath $Source -Destination $exe -ErrorAction Stop
     if (!$expected -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $expected) { throw '受保护副本校验失败。' }
     [IO.File]::WriteAllText($cfg, ($target | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.Json;
 using ResourceManager.Core;
 
@@ -9,31 +8,9 @@ public sealed record AdminLibraryDelete(int Revision, int BaseVersion, string Na
 
 public sealed partial class WorkspaceHub
 {
-    // The regular admin port may be reachable from every workstation. Its network
-    // boundary alone must not grant permanent deletion to every library reader.
-    internal string LibraryAdminKey()
-    {
-        lock (gate)
-        {
-            if (store.GetSetting("library_admin_key") is { Length: > 0 } saved) return saved;
-            var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-            store.SetSetting("library_admin_key", key);
-            return key;
-        }
-    }
+    internal bool CanAdministerLibrary(HttpContext c) => AdminAccess.Allows(c, options);
 
-    internal bool CanAdministerLibrary(HttpContext c)
-    {
-        if (!AdminAccess.Allows(c, options)) return false;
-        if (LocalAdmin(c)) return true;
-        return c.Request.Headers.TryGetValue("X-Library-Admin", out var key) && key.Count == 1 &&
-            store.GetSetting("library_admin_key") is { Length: > 0 } configured && configured == key[0];
-    }
-
-    internal static bool LocalAdmin(HttpContext c) => c.Connection.RemoteIpAddress is { } ip &&
-        IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip);
-
-    internal object AdminLibrary(bool local)
+    internal object AdminLibrary()
     {
         lock (gate)
         {
@@ -54,7 +31,7 @@ public sealed partial class WorkspaceHub
             using var cmd2 = Command(db, "SELECT json FROM library_trash WHERE purging=1");
             using var pending = cmd2.ExecuteReader();
             while (pending.Read()) rows.Add(Row(ParseLibraryItem(pending.GetString(0)), true));
-            return new { store.ServerId, store.ServerName, options.Version, local, items = rows };
+            return new { store.ServerId, store.ServerName, options.Version, items = rows };
         }
     }
 
@@ -109,13 +86,7 @@ public static partial class WorkspaceEndpoints
         app.MapGet(path, (HttpContext c, WorkspaceHub h) =>
         {
             c.Response.Headers.CacheControl = "no-store";
-            return h.CanAdministerLibrary(c) ? Results.Ok(h.AdminLibrary(WorkspaceHub.LocalAdmin(c))) : Results.StatusCode(403);
-        });
-        app.MapPost(path + "/key", (HttpContext c, WorkspaceHub h) =>
-        {
-            c.Response.Headers.CacheControl = "no-store";
-            return WorkspaceHub.LocalAdmin(c) && Confirmed(c, h)
-                ? Results.Ok(new { key = h.LibraryAdminKey() }) : Results.StatusCode(403);
+            return h.CanAdministerLibrary(c) ? Results.Ok(h.AdminLibrary()) : Results.StatusCode(403);
         });
         app.MapPatch(path + "/{id}/visibility", (HttpContext c, WorkspaceHub h, string id, LibraryVisibility data) =>
             !Confirmed(c, h) ? Results.StatusCode(403) : Execute(() => Results.Ok(h.AdminVisibility(id, data).Revision)));

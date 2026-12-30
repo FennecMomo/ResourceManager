@@ -1,6 +1,6 @@
 'use strict';
 const el = id => document.getElementById(id);
-let library, password = '', filter = '全部', page = 0, current, busy = false;
+let library, filter = '全部', page = 0, current, busy = false;
 const size = 25;
 const filters = {
   全部: () => true,
@@ -21,16 +21,14 @@ function notify(text = '', error = false) {
 }
 async function api(path = '', method = 'GET', data) {
   const headers = { 'Content-Type':'application/json' };
-  if (password) headers['X-Library-Admin'] = password;
   if (library) headers['X-ResourceManager-Server'] = library.serverId;
   const r = await fetch('/admin/api/library' + path, {method, headers, body:JSON.stringify(data),
     cache:'no-store', redirect:'error'});
   if (r.status === 403) {
     library = null;
-    el('login').hidden = false;
-    el('results').hidden = el('controls').hidden = el('getKey').hidden = true;
+    el('results').hidden = el('controls').hidden = true;
     el('rows').replaceChildren();
-    throw Error(password ? '密钥无效或管理权限已更改。' : '请使用服务器本机资源库管理页提供的密钥。');
+    throw Error('无法访问资源库管理，请通过服务端管理地址重新打开。');
   }
   const body = await r.json().catch(() => null);
   if (!r.ok) throw Error(body?.error || '操作未完成，请刷新后核对。');
@@ -48,9 +46,7 @@ async function run(fn) {
 }
 async function load() {
   library = await api();
-  el('login').hidden = true;
   el('controls').hidden = el('results').hidden = false;
-  el('getKey').hidden = !library.local;
   el('serverName').textContent = library.serverName;
   el('serverVersion').textContent = 'v' + library.version;
   render();
@@ -136,18 +132,6 @@ el('confirm').onclick = () => {
     notify('「'+i.name+'」'+(remove ? '已清理。' : '的展示状态已更新。'));
   });
 };
-el('login').onsubmit = e => {
-  e.preventDefault();
-  password = el('key').value.trim();
-  el('key').value = '';
-  run(load);
-};
-el('getKey').onclick = () => run(async () => {
-  el('keyText').value = (await api('/key','POST',{})).key;
-  el('keyDialog').showModal();
-});
-el('hideKey').onclick = () => el('keyDialog').close();
-el('keyDialog').onclose = () => { el('keyText').value = ''; };
 el('refresh').onclick = () => run(load);
 el('search').oninput = el('sort').onchange = () => { page = 0; render(); };
 el('prev').onclick = () => { page--; render(); };

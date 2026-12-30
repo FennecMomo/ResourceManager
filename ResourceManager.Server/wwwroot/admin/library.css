@@ -2,11 +2,10 @@ aside{background:linear-gradient(160deg,#1d395b,#11233d)}
 .logo,nav a[aria-current]{background:linear-gradient(155deg,#408bfd,#1752bb)}
 nav a:hover{background:linear-gradient(145deg,#365477,#213c5d)}
 main{display:flex;flex-direction:column}
-.row,footer,#login{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 footer{justify-content:space-between;margin-top:15px}
 #controls{display:grid;gap:18px}
-#search,#key{flex:1;min-width:190px}
-#keyText{width:100%;font-family:Consolas,monospace}
+#search{flex:1;min-width:190px}
 dialog,.card,.meters button{background:linear-gradient(160deg,#fff 15%,#edf4ff);box-shadow:0 2px 5px #1132660b,inset 0 1px 0 #fff}
 input,select{height:38px;font:inherit;padding:0 12px;border-radius:9px;border:1px solid #cbdaf0;background:linear-gradient(#e7edf7,#fff 25%);box-shadow:inset 0 1px 3px #1b386d16}
 button,.meters button[aria-pressed=true]{background:linear-gradient(#397deb,#1e56c1);color:white;border:1px solid #2159bd;box-shadow:0 2px 3px #1b3c6714,inset 0 1px #ffffff3d}

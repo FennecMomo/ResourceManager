@@ -43,10 +43,26 @@ internal static partial class Program
             return p;
         }
         var admin = host.AdminAddress + "/admin/api/";
+        async Task CheckStandalone()
+        {
+            if (Environment.GetEnvironmentVariable("RM_CHECK_LAN_SETUP") is not { Length: > 0 } path) return;
+            await Until(() => State()?.State == "healthy");
+            using var check = Process.Start(new ProcessStartInfo(Path.GetFullPath(path))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                ArgumentList = { "--check", new Uri(admin).Port.ToString() }
+            })!;
+            var stdout = check.StandardOutput.ReadToEndAsync(ct);
+            var stderr = check.StandardError.ReadToEndAsync(ct);
+            await check.WaitForExitAsync(ct);
+            Require(check.ExitCode == 0 && (await stdout).Trim() == "ResourceManager.LanRepair." + info.ServerId,
+                "standalone helper recognizes isolated service " + await stderr);
+        }
         try
         {
             if (prior != null)
             {
+                await CheckStandalone();
                 using var upgrade = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
                     { Timeout = TimeSpan.FromSeconds(70) };
                 upgrade.DefaultRequestHeaders.Add("X-ResourceManager-Update", "1");
@@ -76,6 +92,15 @@ internal static partial class Program
                     "online update preserves existing resource and folder link");
             }
             var upgraded = await peer.InspectBoundAsync(binding, ct);
+            await CheckStandalone();
+            if (Version.Parse(upgraded.Version) >= new Version(0, 14, 3))
+            {
+                var library = await http.GetFromJsonAsync<JsonElement>(admin + "library", ct);
+                Require(library.GetProperty("serverId").GetString() == info.ServerId &&
+                    library.GetProperty("items")[0].GetProperty("id").GetString() == item.Id, "direct library admin");
+                var page = await http.GetStringAsync(host.AdminAddress + "/admin/library.html", ct);
+                Require(page.Contains("id=\"results\"") && !page.Contains("管理密钥"), "direct library page");
+            }
             if (Version.Parse(upgraded.Version) >= new Version(0, 14, 2))
             {
                 Require(upgraded.Features?.Contains(LibraryItem.SoftwareCategoriesFeature) == true,

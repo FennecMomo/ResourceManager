@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>资源库管理 · 资源管理器</title>
   <link rel="stylesheet" href="/admin/styles.css">
-  <link rel="stylesheet" href="/admin/library.css">
-  <script src="/admin/library.js" defer></script>
+  <link rel="stylesheet" href="/admin/library.css?v=0143">
+  <script src="/admin/library.js?v=0143" defer></script>
 </head>
 <body>
   <aside>
@@ -21,13 +21,8 @@
   </aside>
   <main>
     <header><h1>资源库管理</h1><div class="row">
-      <button id="getKey" class="secondary" hidden>查看管理密钥</button><button id="refresh">刷新</button>
+      <button id="refresh">刷新</button>
     </div></header>
-    <form class="card" id="login" hidden>
-      <label for="key">管理密钥</label>
-      <input id="key" type="password" autocomplete="off" required maxlength="128" placeholder="在服务器本机的资源库管理页查看">
-      <button type="submit">进入管理页</button>
-    </form>
     <section id="controls" hidden>
       <div class="meters" id="counts" aria-label="按资源状态筛选"></div>
       <div class="row">
@@ -51,7 +46,6 @@
       <p id="impact"></p>
       <footer><button id="cancel" class="secondary" autofocus>取消</button><button id="confirm">确认</button></footer>
     </dialog>
-    <dialog id="keyDialog"><h2>管理密钥</h2><p>仅提供给可信管理员，允许在当前服务器管理和永久删除资源。</p><input id="keyText" aria-label="管理密钥" readonly><footer><button id="hideKey">关闭</button></footer></dialog>
   </main>
 </body>
 </html>
