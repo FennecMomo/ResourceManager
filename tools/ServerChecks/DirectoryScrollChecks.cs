@@ -85,6 +85,32 @@ internal static partial class Program
         parent.IsExpanded = true;
         Layout();
         Require(view.ScrollableHeight > 1000 && view.ScrollableWidth > 100, "re-expanding restores full scroll range");
+        var wide = parent.Items.OfType<TreeViewItem>().ElementAt(5);
+        var nested = new TreeViewItem { Header = "嵌套子级" + new string('长', 70) };
+        wide.Items.Add(nested);
+        wide.IsExpanded = false;
+        Layout();
+        view.ScrollToHorizontalOffset(75);
+        Layout();
+        var beforeExpand = view.HorizontalOffset;
+        var expander = (ToggleButton)wide.Template.FindName("Expander", wide);
+        expander.IsChecked = true;
+        Layout();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Layout();
+        Require(wide.IsExpanded && Math.Abs(view.HorizontalOffset - beforeExpand) < 1,
+            $"expanding a nested folder preserves the horizontal offset ({beforeExpand} -> {view.HorizontalOffset})");
+        nested.IsSelected = true;
+        var nestedHeader = (FrameworkElement)nested.Template.FindName("PART_Header", nested);
+        nestedHeader.BringIntoView(new Rect(Math.Max(0, nestedHeader.ActualWidth - 1), 0, 1, nestedHeader.ActualHeight));
+        Layout();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Layout();
+        Require(Math.Abs(view.HorizontalOffset - beforeExpand) < 1,
+            $"bringing a long header into view doesn't jump to its right end ({beforeExpand} -> {view.HorizontalOffset})");
+        Require(nestedHeader.TranslatePoint(new Point(0, nestedHeader.ActualHeight), viewport).Y <= viewport.ActualHeight + 1,
+            "vertical visibility still follows a newly selected child");
+        Render("expanded");
         foreach (var directory in new[] { window.LocalGrid, window.RemoteGrid, window.ServerFilesTree })
         {
             directory.ApplyTemplate();

@@ -250,6 +250,9 @@
         </Style>
         <!-- An expanded node can be taller than the entire viewport. Scroll its actual
              content, never one logical top-level item at a time. -->
+        <Style x:Key="DirectoryItem" TargetType="TreeViewItem">
+            <EventSetter Event="RequestBringIntoView" Handler="DirectoryItem_BringIntoView"/>
+        </Style>
         <Style TargetType="TreeView">
             <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
@@ -582,7 +585,7 @@
                                         <Grid Grid.Row="1">
                                             <TreeView x:Name="RemoteGrid" ItemsSource="{Binding RemoteResourceTree}" SelectedItemChanged="RemoteTree_SelectionChanged" BorderThickness="0" Background="Transparent">
                                                 <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel><TextBlock Text="{Binding RemoteDescription}" Foreground="{StaticResource Muted}" FontSize="12" Margin="25,6,0,0" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
-                                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
+                                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem" BasedOn="{StaticResource DirectoryItem}"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
                                             </TreeView>
                                             <TextBlock x:Name="PeerEmptyText" Text="从左侧选择一台设备，查看对方的资源。" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                 <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding RemoteResources.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
@@ -618,7 +621,7 @@
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                         <TreeView x:Name="ServerFilesTree" ItemsSource="{Binding ResourceTree}" SelectedItemChanged="ServerResource_Selected" BorderThickness="0" Padding="8">
-                                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
+                                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem" BasedOn="{StaticResource DirectoryItem}"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
                                             <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
                                         </TreeView>
                                         <TextBlock Grid.Row="1" Text="{Binding ResourceDetail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,14,0,16"/>
@@ -642,7 +645,7 @@
                             </Grid>
                             <TreeView x:Name="LocalGrid" Grid.Row="1" ItemsSource="{Binding LocalResourceTree}" SelectedItemChanged="LocalTree_SelectionChanged" TreeViewItem.Expanded="LocalTree_Expanded" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                                 <TreeView.ItemTemplate><HierarchicalDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal"><Path Data="{Binding IconGeometry}" Fill="{Binding IconFill}" Stroke="{Binding IconStroke}" StrokeThickness="1" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}"/></StackPanel></HierarchicalDataTemplate></TreeView.ItemTemplate>
-                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
+                                <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem" BasedOn="{StaticResource DirectoryItem}"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/><Setter Property="Padding" Value="6,10"/></Style></TreeView.ItemContainerStyle>
                             </TreeView>
                         </Grid></Border>
                         <Border Grid.Column="2" Style="{StaticResource Card}"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="14"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -1203,7 +1206,7 @@
                                                 </ControlTemplate>
                                             </TreeView.Template>
                                             <TreeView.Resources>
-                                                <Style TargetType="TreeViewItem">
+                                                <Style TargetType="TreeViewItem" BasedOn="{StaticResource DirectoryItem}">
                                                     <Setter Property="Foreground" Value="{StaticResource Ink}"/>
                                                     <Setter Property="FontSize" Value="13"/>
                                                     <Setter Property="Template">

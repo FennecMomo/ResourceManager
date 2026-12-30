@@ -224,6 +224,35 @@ public partial class MainWindow : Window
             if (current is ScrollViewer viewer) { smoothScrollTargets.Remove(viewer); return; }
     }
 
+    // WPF can pan to the end of a wide header when a branch expands or gains focus.
+    // Keep horizontal scrolling manual while still revealing the selected row vertically.
+    private void DirectoryItem_BringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        if (e.Handled || sender is not TreeViewItem item) return;
+        for (var current = ParentOf(item); current != null; current = ParentOf(current))
+        {
+            if (current is not ScrollViewer scroll) continue;
+            if (scroll.TemplatedParent is not System.Windows.Controls.TreeView || scroll.CanContentScroll) return;
+            e.Handled = true;
+            void Reveal()
+            {
+                if (!item.IsDescendantOf(scroll) || scroll.ViewportHeight <= 0) return;
+                var header = item.Template?.FindName("Row", item) as FrameworkElement ??
+                    item.Template?.FindName("PART_Header", item) as FrameworkElement ?? item;
+                var viewport = scroll.Template?.FindName("PART_ScrollContentPresenter", scroll) as FrameworkElement ?? scroll;
+                var top = header.TranslatePoint(new System.Windows.Point(), viewport).Y;
+                var bottom = top + Math.Min(header.ActualHeight, scroll.ViewportHeight);
+                var delta = top < 0 ? top : Math.Max(0, bottom - scroll.ViewportHeight);
+                if (Math.Abs(delta) < .5) return;
+                smoothScrollTargets.Remove(scroll);
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + delta);
+            }
+            if (item.IsArrangeValid && scroll.IsArrangeValid) Reveal();
+            else Dispatcher.InvokeAsync(Reveal, DispatcherPriority.Loaded);
+            return;
+        }
+    }
+
     internal bool ScrollWheel(DependencyObject source, int delta, bool shift)
     {
         if (delta == 0) return false;
@@ -233,8 +262,7 @@ public partial class MainWindow : Window
             if (current is System.Windows.Controls.Primitives.ScrollBar { Orientation: System.Windows.Controls.Orientation.Horizontal })
                 horizontal = true;
             if (current is not ScrollViewer candidate) continue;
-            if (candidate.TemplatedParent is System.Windows.Controls.TreeView && candidate.ScrollableWidth > 0 &&
-                (horizontal || candidate.ScrollableHeight <= 0))
+            if (horizontal && candidate.TemplatedParent is System.Windows.Controls.TreeView && candidate.ScrollableWidth > 0)
             {
                 smoothScrollTargets.Remove(candidate);
                 candidate.ScrollToHorizontalOffset(Math.Clamp(candidate.HorizontalOffset - delta * .68, 0, candidate.ScrollableWidth));
