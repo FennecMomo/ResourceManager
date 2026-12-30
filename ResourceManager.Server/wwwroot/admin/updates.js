@@ -130,6 +130,86 @@ async function apply() {
   message('暂时无法确认更新结果，请重新检查服务端状态。', true);
   busy(false);
 }
+const guardStates = {
+  healthy:'运行正常', starting:'正在启动', disabled:'未启用', maintenance:'维护中', paused:'已暂停',
+  stale:'守护心跳超时', 'monitor-error':'监测异常', 'restart-limit':'已达重启上限',
+  'probe-failed':'健康检查失败', 'restart-requested':'等待安全重启', 'identity-mismatch':'服务身份异常'
+};
+const lanStates = {
+  online:'可访问', partial:'部分设备失败', unconfirmed:'没有外部回测结果', waiting:'等待回测',
+  'identity-mismatch':'服务器身份不符', unreachable:'无法访问', 'needs-review':'仍不可达，需检查',
+  checking:'连续复测中', deferred:'等待空闲', rechecking:'等待外部验证', 'monitor-error':'回测异常',
+  paused:'维护中', disabled:'仅本机或未启用'
+};
+const repairStates = {
+  available:'已授权', 'not-installed':'未启用', 'not-authorized':'权限不匹配', 'not-checked':'尚未检查',
+  refreshed:'已重新应用原规则', 'no-matching-rule':'没有匹配的业务规则',
+  'repair-timeout':'助手超时', 'rate-limited':'冷却中', 'repair-error':'助手异常', requested:'已请求安全重启'
+};
+function monitorField(id, text, kind) {
+  const el = byId(id);
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+function monitorText(id, text) {
+  byId(id).textContent = text;
+  byId(id).hidden = !text;
+}
+const monitorTime = value => new Date(value).toLocaleString();
+function renderMonitor(info) {
+  byId('monitor').hidden = info.state === 'not-managed';
+  if (byId('monitor').hidden) return;
+  const guard = info.guard || {};
+  const lan = info.lan || {state:'disabled'};
+  const state = info.restarting ? 'restart-requested' : info.state;
+  const active = info.enabled && !['paused','maintenance'].includes(state);
+  const external = active ? lan.state : info.enabled ? 'paused' : 'disabled';
+  monitorField('guardState',guardStates[state] || state, state === 'healthy' ? 'good' : active ? 'warn' : '');
+  monitorField('lanState',lanStates[external] || external,external === 'online' ? 'good' :
+    ['disabled','waiting','paused','unconfirmed'].includes(external) ? '' : 'warn');
+  const helper = info.lanHelper || 'not-checked';
+  monitorField('helperState',repairStates[helper] || helper,helper === 'available' ? 'good' :
+    ['not-checked','not-installed'].includes(helper) ? '' : 'warn');
+  const parts = [];
+  if (guard.checkedAt) parts.push('守护心跳 ' + monitorTime(guard.checkedAt));
+  if (lan.checkedAt) parts.push('上次回测 ' + monitorTime(lan.checkedAt));
+  const e = lan.evidence;
+  if (e && e.asked) parts.push('回测 ' + e.asked + ' 台，成功 ' + e.ready + '，无法访问 ' + e.unreachable +
+      '，身份不符 ' + e.mismatch + '，无有效应答 ' + e.unknown);
+  if (e?.otherTraffic) parts.push('近期有外部客户端连接');
+  if (info.transfers) parts.push('正在处理 ' + info.transfers + ' 个请求');
+  monitorText('monitorDetail',parts.join('　'));
+  const actions = [];
+  if (guard.lastRestart) actions.push('最近拉起 ' + monitorTime(guard.lastRestart));
+  if (lan.lastActionAt) actions.push('最近网络处置 ' + monitorTime(lan.lastActionAt) + '　' + (repairStates[lan.result] || lan.result));
+  monitorText('monitorAction',actions.join('　'));
+  let warning = info.lastError || info.error || '';
+  if (!warning && active && external === 'unconfirmed')
+    warning = '需要一台同网段的 Windows 1.19.3 或更新客户端开启自动连接。无应答时不会重启。';
+  if (!warning && active && external === 'needs-review')
+    warning = '请检查业务端口、当前网段和入站规则。不会自动扩大放行范围。';
+  if (!warning && active && helper === 'not-installed' && external !== 'disabled')
+    warning = '进程守护可独立运行。需要自动刷新原入站规则时，请在本机用管理员权限运行安装包中的 Install.cmd -EnableLanRepair。';
+  monitorText('monitorWarning',warning);
+}
+async function refreshMonitor() {
+  try {
+    if (document.hidden) return;
+    const response = await fetch('/admin/api/monitor',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if (response.status === 404) { byId('monitor').hidden = true; return; }
+    if (!response.ok) throw new Error();
+    renderMonitor(await response.json());
+  } catch {
+    byId('monitor').hidden = false;
+    monitorField('guardState','暂时无法核对','warn');
+    monitorField('lanState','等待连接','');
+    monitorField('helperState','尚未检查','');
+    monitorText('monitorDetail','');
+    monitorText('monitorWarning','管理接口暂时无法访问，等待下一次检查。');
+  } finally { setTimeout(refreshMonitor,15000); }
+}
+refreshMonitor();
+
 byId('check').onclick = () => check(true);
 byId('cancel').onclick = () => check();
 byId('prepare').onclick = () => prepare();

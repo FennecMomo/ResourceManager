@@ -39,7 +39,7 @@ internal static partial class Program
             return 2;
         }
         var profileCheck = args is ["--performance-only"];
-        var releaseCheck = args is ["--office-release-only", _, _] or ["--server-recovery-only", _];
+        var releaseCheck = args is ["--office-release-only", _, _] or ["--server-recovery-only", _] or ["--server-recovery-only", _, _];
         if (gitCheck || softwareCheck || releaseCheck || profileCheck)
         {
             Directory.CreateDirectory(Output);
@@ -69,9 +69,9 @@ internal static partial class Program
                     window = await CheckPerformance(rootDir);
                     return;
                 }
-                if (args is ["--server-recovery-only", var signedServer])
+                if (args is ["--server-recovery-only", var signedServer, ..] && args.Length <= 3)
                 {
-                    await CheckRecoveryAsync(rootDir, signedServer);
+                    await CheckRecoveryAsync(rootDir, signedServer, args.ElementAtOrDefault(2));
                     Console.WriteLine($"PASS {checks} isolated recovery checks");
                     return;
                 }

@@ -14,7 +14,7 @@ internal sealed record ManagedInstallation(string Root, string Config, ServerRun
     public string Folder => Path.Combine(Root, "recovery");
     public string Current => Path.Combine(Root, "current");
     public string Program => Path.Combine(Current, ServerUpdateArchive.ProgramName);
-    public string Guardian => Path.Combine(Folder, $"ResourceManager.Guard-{Options.Version}.exe");
+    public string Guardian => Path.Combine(Folder, "ResourceManager.Guard.exe");
     public string PauseFile => Path.Combine(Folder, "paused");
     public string StateFile => Path.Combine(Folder, "status.json");
     public string RestartFile => Path.Combine(Folder, "restarts.json");

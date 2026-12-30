@@ -34,7 +34,11 @@ try {
     $helper = [IO.File]::ReadAllText((Join-Path $repo 'deploy/server/WebsiteAccess.ps1'))
     $include = ". (Join-Path `$PSScriptRoot 'WebsiteAccess.ps1')"
     if (!$installer.Contains($include)) { throw 'Missing website setup entry point.' }
-    [IO.File]::WriteAllText($setup, $installer.Replace($include, $helper), [Text.UTF8Encoding]::new($true))
+    $repair = [IO.File]::ReadAllText((Join-Path $repo 'deploy/server/LanRepair.ps1'))
+    $repairInclude = ". (Join-Path `$PSScriptRoot 'LanRepair.ps1')"
+    if (!$installer.Contains($repairInclude)) { throw 'Missing network repair entry point.' }
+    $combined = $installer.Replace($include, $helper).Replace($repairInclude, $repair)
+    [IO.File]::WriteAllText($setup, $combined, [Text.UTF8Encoding]::new($true))
 
     $files = [ordered]@{
         'ResourceManager.Server.exe' = $exe.FullName

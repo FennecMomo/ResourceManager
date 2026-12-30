@@ -25,6 +25,11 @@ if (args is ["verify-install"] or ["verify-payload", _] or ["install-info", _])
     catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 4; }
     return;
 }
+if (args is ["lan-repair-service"])
+{
+    Environment.ExitCode = OperatingSystem.IsWindows() ? FirewallRepair.Run() : 2;
+    return;
+}
 if (args is ["watch-server", ..])
 {
     Environment.ExitCode = await ServerWatchdog.RunAsync(args, version);

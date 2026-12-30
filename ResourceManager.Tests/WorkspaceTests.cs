@@ -158,7 +158,11 @@ public sealed partial class WorkspaceTests
             builder.Services.AddSingleton(new ServerStore(directory, "Workspace"));
             builder.Services.AddSingleton(new ServerRuntimeOptions(directory, "Workspace", 1, 2, 3, "0.1.0", ApiAddress: "127.0.0.1"));
             builder.Services.AddSingleton<WorkspaceHub>(); builder.Services.AddHostedService(s => s.GetRequiredService<WorkspaceHub>());
-            var app = builder.Build(); app.MapWorkspace(); await app.StartAsync(); return new(app, app.Services.GetRequiredService<WorkspaceHub>());
+            var app = builder.Build();
+            app.MapGet("/health/ready", (ServerStore store) => new { status = "ready", store.ServerId });
+            app.MapWorkspace();
+            await app.StartAsync();
+            return new(app, app.Services.GetRequiredService<WorkspaceHub>());
         }
         public async ValueTask DisposeAsync() { await app.StopAsync(); await app.DisposeAsync(); }
     }

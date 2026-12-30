@@ -23,9 +23,10 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
     {
         if (!Enabled) return;
         lifetime = app.Lifetime;
-        var hub = app.Services.GetRequiredService<WorkspaceHub>();
+        var hub = workspace = app.Services.GetRequiredService<WorkspaceHub>();
         hub.LanChecks = options.ApiAddress is "0.0.0.0" or "::" || System.Net.IPAddress.TryParse(options.ApiAddress, out var address) &&
             WorkspaceProtocol.IsPrivateIPv4(address);
+        hub.Recovery = this;
         using var process = Process.GetCurrentProcess();
         var started = process.StartTime.ToUniversalTime().Ticks;
         signals = new GuardSignals(serverId, process.Id, started);
@@ -34,25 +35,26 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
             lock (gate)
                 if (!restarting) signals.Stop.Set();
         });
-        app.Use(async (context, next) =>
+        app.Use((HttpContext context, RequestDelegate next) =>
+            IsTransfer(context.Request.Path) ? ProtectAsync(context, next) : next(context));
+    }
+
+    internal async Task ProtectAsync(HttpContext context, RequestDelegate next)
+    {
+        lock (gate)
         {
-            var path = context.Request.Path;
-            if (!IsTransfer(path)) { await next(); return; }
+            if (restarting) { context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable; return; }
+            transfers++;
+        }
+        try { await next(context); }
+        finally
+        {
             lock (gate)
             {
-                if (restarting) { context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable; return; }
-                transfers++;
+                transfers--;
+                lastTransfer = Environment.TickCount64;
             }
-            try { await next(); }
-            finally
-            {
-                lock (gate)
-                {
-                    transfers--;
-                    lastTransfer = Environment.TickCount64;
-                }
-            }
-        });
+        }
     }
 
     internal static bool IsTransfer(PathString path) =>
@@ -62,10 +64,11 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
         path.StartsWithSegments("/api/v1/workspace/library") ||
         path.StartsWithSegments("/api/v1/workspace/relay") && path != "/api/v1/workspace/relay/poll" ||
         path.StartsWithSegments("/api/v1/issues") || path.StartsWithSegments("/admin/api/updates") ||
-        path.StartsWithSegments("/admin/api/workspace") || path.StartsWithSegments("/admin/api/import");
+        path.StartsWithSegments("/admin/api/workspace") || path.StartsWithSegments("/admin/api/import") ||
+        path.StartsWithSegments("/admin/api/attachments") || path.StartsWithSegments("/admin/api/notices");
 
     private bool WaitingForUpdate => updateGate != null && File.Exists(updateGate);
-    private bool Busy => transfers != 0 || lastTransfer != 0 && Environment.TickCount64 - lastTransfer < 30000;
+    internal bool Busy => transfers != 0 || lastTransfer != 0 && Environment.TickCount64 - lastTransfer < 30000;
 
     internal object Status()
     {
@@ -80,7 +83,7 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
                 return new
                 {
                     enabled = true, state, serverId, serverPid = Environment.ProcessId,
-                    guard = current ? status : null, lastError, transfers, busy = Busy, restarting
+                    guard = current ? status : null, lastError, transfers, busy = Busy, restarting, lan, lanHelper
                 };
         }
         catch (Exception ex) { return new { enabled = true, state = "monitor-error", error = ex.GetType().Name }; }
@@ -116,6 +119,9 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
                 Busy || WaitingForUpdate || Maintenance() || installation!.Paused || installation.Switching() ||
                 !installation.SameConfiguration() || !installation.StorageAvailable(serverId)) return false;
             if (ManagedInstallation.Read<RestartBudget>(installation.RestartFile)?.Count(DateTimeOffset.UtcNow) >= 3) return false;
+            var guardian = ManagedInstallation.Read<GuardState>(installation.StateFile);
+            if (guardian?.ServerPid != Environment.ProcessId || guardian.ServerId != serverId ||
+                DateTimeOffset.UtcNow - guardian.CheckedAt > TimeSpan.FromSeconds(90)) return false;
             using var lease = installation.AcquireGuard();
             if (lease != null) return false;
             restarting = true;
@@ -125,7 +131,10 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
         return true;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
+        MonitorProcessAsync(stoppingToken), workspace is { LanChecks: true } ? MonitorLanAsync(workspace, stoppingToken) : Task.CompletedTask);
+
+    private async Task MonitorProcessAsync(CancellationToken stoppingToken)
     {
         if (installation == null || signals == null || lifetime == null) return;
         var pidWritten = false;
@@ -142,7 +151,14 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
                         pidWritten = true;
                     }
                     EnsureWatchdog();
-                    if (signals.RequestRestart.WaitOne(0) && TryRestart()) return;
+                    if (signals.RequestRestart.WaitOne(0))
+                    {
+                        // A queue or a busy transfer may have delayed the original request.
+                        // Drop stale failures if the listener has recovered in the meantime.
+                        using var http = ServerWatchdog.LocalClient();
+                        var check = await ServerWatchdog.ProbeAsync(http, ServerWatchdog.ReadyUri(options), serverId, stoppingToken);
+                        if (check == ServerWatchdog.Check.Failed && TryRestart()) return;
+                    }
                 }
             }
             catch (Exception ex)

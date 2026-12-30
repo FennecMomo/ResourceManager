@@ -6,12 +6,16 @@ param(
     [switch]$NoStartup,
     [switch]$NoStart,
     [switch]$Interactive,
+    [switch]$EnableLanRepair,
+    [switch]$CheckLanRepair,
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$RemoveLanRepair,
     [switch]$WebsiteAccess,
     [switch]$CheckWebsiteAccess,
     [ValidateRange(1,65535)][int]$WebsiteAdminPort = 37646
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WebsiteAccess.ps1')
+. (Join-Path $PSScriptRoot 'LanRepair.ps1')
 if ($CheckWebsiteAccess -or $WebsiteAccess) {
     if ($CheckWebsiteAccess) { Invoke-WebsiteAccess $WebsiteAdminPort -CheckOnly }
     else { Start-WebsiteSetup $WebsiteAdminPort }
@@ -33,6 +37,14 @@ if (($data + '\').StartsWith($root + '\',[StringComparison]::OrdinalIgnoreCase))
 if (-not [IO.File]::Exists($source)) { throw '缺少服务端程序。请完整解压 ZIP 后再运行 Install.cmd。' }
 & $source verify-install
 if ($LASTEXITCODE -ne 0) { throw '完整性验证失败。请使用完整解压的服务端安装包。' }
+
+if ($EnableLanRepair -or $RemoveLanRepair -or $CheckLanRepair) {
+    if (([int][bool]$EnableLanRepair + [int][bool]$RemoveLanRepair + [int][bool]$CheckLanRepair) -ne 1) {
+        throw '一次只能选择一项网络修复助手操作。'
+    }
+    Invoke-LanRepairSetup -Source $source -AdminPort $WebsiteAdminPort -RemoveId $RemoveLanRepair -CheckOnly:$CheckLanRepair
+    return
+}
 
 function Get-InstallFileDigest([string]$Path) {
     $hash = [Security.Cryptography.SHA256]::Create()

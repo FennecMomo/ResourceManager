@@ -12,6 +12,7 @@ public sealed partial class WorkspaceHub
     private readonly SemaphoreSlim siteChanges = new(1, 1);
     private readonly ConcurrentDictionary<string, WebsiteRuntime> runtimes = new();
     private CancellationToken websiteShutdown;
+    internal ServerRecovery? Recovery { get; set; }
 
     private SiteRow[] SiteRows()
     {
@@ -67,7 +68,7 @@ public sealed partial class WorkspaceHub
         if (row.Release == null) return;
         if (site.Port is < Website.FirstPort or > Website.LastPort) throw new InvalidDataException("网站端口无效。");
         runtimes[site.Id] = await WebsiteRuntime.StartAsync(options.ApiAddress, site.Port,
-            SitePath(site.Id, row.Release), SitePath(site.Id, "data"), site.Backend, ct);
+            SitePath(site.Id, row.Release), SitePath(site.Id, "data"), site.Backend, ct, Recovery);
     }
 
     private async Task StopSiteAsync(string id)

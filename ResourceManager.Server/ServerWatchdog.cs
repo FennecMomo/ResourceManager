@@ -89,13 +89,17 @@ internal static class ServerWatchdog
         }
     }
 
+    internal static HttpClient LocalClient() => new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 16384 };
+
+    internal static Uri ReadyUri(ServerRuntimeOptions options) => new UriBuilder("http",
+        options.ApiAddress switch { "0.0.0.0" => "127.0.0.1", "::" => "::1", _ => options.ApiAddress },
+        options.ApiPort, "/health/ready").Uri;
+
     private static async Task<int> WatchAsync(ManagedInstallation install, Process initial, string id)
     {
-        var options = install.Options;
-        var address = options.ApiAddress switch { "0.0.0.0" => "127.0.0.1", "::" => "::1", _ => options.ApiAddress };
-        var ready = new UriBuilder("http", address, options.ApiPort, "/health/ready").Uri;
-        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-            { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 16384 };
+        var ready = ReadyUri(install.Options);
+        using var http = LocalClient();
         var budget = ManagedInstallation.Read<RestartBudget>(install.RestartFile) ?? new();
         var process = initial;
         string? previous = null;

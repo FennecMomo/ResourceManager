@@ -40,11 +40,12 @@ internal sealed class WebsiteRuntime : IAsyncDisposable
         app = builder.Build();
     }
 
-    internal static async Task<WebsiteRuntime> StartAsync(string address, int port, string directory, string data, bool backend, CancellationToken token)
+    internal static async Task<WebsiteRuntime> StartAsync(string address, int port, string directory, string data, bool backend, CancellationToken token, ServerRecovery? recovery = null)
     {
         var runtime = new WebsiteRuntime(address, port);
         try
         {
+            if (recovery != null) runtime.app.Use((HttpContext context, RequestDelegate next) => recovery.ProtectAsync(context, next));
             if (backend) await runtime.StartBackendAsync(directory, data, token);
             else runtime.ServeStatic(directory);
             await runtime.app.StartAsync(token);

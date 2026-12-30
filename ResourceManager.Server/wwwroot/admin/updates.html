@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>服务端更新 · 资源管理器</title>
   <link rel="stylesheet" href="/admin/styles.css?v=070">
-  <link rel="stylesheet" href="/admin/updates.css?v=070">
+  <link rel="stylesheet" href="/admin/updates.css?v=0140">
 </head>
 <body>
   <aside>
@@ -38,6 +38,17 @@
         <div class="actions"><button id="apply">更新并重启</button><button id="cancel" class="secondary">取消</button></div>
       </div>
     </section>
+    <section class="card monitoring" id="monitor" hidden>
+      <h2>服务监测</h2>
+      <dl>
+        <div><dt>本机服务</dt><dd id="guardState">正在检查</dd></div>
+        <div><dt>局域网访问</dt><dd id="lanState">等待回测</dd></div>
+        <div><dt>网络修复助手</dt><dd id="helperState">正在检查</dd></div>
+      </dl>
+      <p id="monitorDetail"></p>
+      <p id="monitorAction" hidden></p>
+      <p id="monitorWarning" role="status" hidden></p>
+    </section>
     <section class="card" id="history" hidden>
       <h2>上次更新</h2>
       <p id="result"></p>
@@ -48,6 +59,6 @@
       <ul id="sources"></ul>
     </section>
   </main>
-  <script src="/admin/updates.js?v=072"></script>
+  <script src="/admin/updates.js?v=0140"></script>
 </body>
 </html>

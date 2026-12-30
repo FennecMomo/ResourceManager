@@ -120,15 +120,91 @@ public sealed partial class WorkspaceTests
         Assert.Equal(LanAnswer.Unreachable, await LanObserver.ProbeAsync(binding, default));
     }
 
-    private sealed class TestCallback(LanObserver observer, IPAddress server, IPAddress client) : HttpMessageHandler
+    [Fact]
+    public async Task ReachabilityRestoresAnUnavailableLanPathWhenServerLocalHealthStaysGreen()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var space = new Space();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var ct = deadline.Token;
+        var directory = space.Path("host");
+        var store = new NodeStore(space.Path("other-computer"));
+        using var client = new WorkspaceClient(store, "1.19.3");
+        await using var host = await Host.Start(directory);
+        var binding = await Bind(client, host.Address);
+        await client.JoinAsync(binding, ct);
+        host.Hub.LanChecks = true;
+        store.SaveServerBinding(binding with { Address = $"http://{TestServer}:54123" });
+        var record = new LanPeer(store.DeviceId, TestPeer.ToString(), TestServer.ToString(), 41234, PeerProof.PublicKey(store));
+        var config = space.Path("server.json");
+        var root = Directory.CreateDirectory(space.Path("install")).FullName;
+        var uri = new Uri(host.Address);
+        File.WriteAllText(config, System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> {
+            ["data-dir"] = directory, ["api-address"] = "127.0.0.1", ["api-port"] = uri.Port,
+            ["admin-port"] = uri.Port == 43334 ? 43335 : 43334, ["discovery-enabled"] = false
+        }));
+        File.WriteAllText(Path.Combine(root, "managed-v1"), config);
+        var options = ServerConfiguration.Load(["--config", config], "0.14.0", root);
+        var install = new ManagedInstallation(root, config, options);
+        Directory.CreateDirectory(install.Folder);
+        var recovery = new ServerRecovery(install, binding.ServerId, options, null);
+
+        // Both URLs remain on loopback. Reserve a closed port to model a failed external TCP connection.
+        using var closed = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork,
+            System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+        closed.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var broken = "http://" + closed.LocalEndPoint;
+        using var account = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var target = new RepairTarget(binding.ServerId, Environment.ProcessPath!, account.User!.Value, uri.Port, 0, 0);
+        int repairs = 0;
+        using var service = new FirewallRepair.RepairService(target, _ => { Interlocked.Increment(ref repairs); return true; });
+        var background = service.ServeAsync(ct);
+        try
+        {
+            var step = 0;
+            var start = DateTimeOffset.UtcNow;
+            var observer = new LanObserver(store);
+            using var exchange = new HttpClient(new TestCallback(observer, TestServer, TestPeer,
+                (saved, cancellation) => LanObserver.ProbeAsync(saved with { Address = repairs == 0 ? broken : host.Address }, cancellation),
+                () => start.AddSeconds(step * 15)));
+            using var http = ServerWatchdog.LocalClient();
+            for (; step < 4; ++step)
+            {
+                Assert.Equal(ServerWatchdog.Check.Ready, await ServerWatchdog.ProbeAsync(http,
+                    ServerWatchdog.ReadyUri(options), binding.ServerId, ct));
+                var actual = await host.Hub.AskAsync(record, exchange, ct);
+                Assert.Equal(step == 3 ? LanAnswer.Ready : LanAnswer.Unreachable, actual);
+                var sample = new LanEvidence(1, actual == LanAnswer.Ready ? 1 : 0, actual == LanAnswer.Unreachable ? 1 : 0, 0, false);
+                Assert.False(await recovery.ApplyLanSampleAsync(host.Hub, http, sample, start.AddSeconds(step * 31), ct));
+                Assert.Equal(step < 2 ? 0 : 1, repairs);
+                if (step == 2)
+                {
+                    Assert.Equal("rechecking", recovery.Lan.State);
+                    Assert.Equal("refreshed", recovery.Lan.Result);
+                    Assert.Null(recovery.Lan.LastReachable);
+                }
+            }
+            Assert.Equal("online", recovery.Lan.State);
+            Assert.NotNull(recovery.Lan.LastReachable);
+            Assert.False(recovery.Lan.RestartAttempted);
+        }
+        finally
+        {
+            deadline.Cancel();
+            try { await background; } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        }
+    }
+
+    private sealed class TestCallback(LanObserver observer, IPAddress server, IPAddress client,
+        Func<ServerBinding, CancellationToken, Task<string>>? probe = null, Func<DateTimeOffset>? clock = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal($"http://{client}:41234{LanChallenge.Route}", request.RequestUri!.AbsoluteUri);
             Assert.InRange(request.Content!.Headers.ContentLength!.Value, 1, 2048);
             var check = await request.Content.ReadFromJsonAsync<LanChallenge>(ct);
-            var response = await observer.AnswerAsync(check!, server, client, DateTimeOffset.UtcNow, ct,
-                (_, _) => Task.FromResult(LanAnswer.Unreachable));
+            var response = await observer.AnswerAsync(check!, server, client, clock?.Invoke() ?? DateTimeOffset.UtcNow, ct,
+                probe ?? ((_, _) => Task.FromResult(LanAnswer.Unreachable)));
             return response == null ? new(HttpStatusCode.Forbidden) :
                 new(HttpStatusCode.OK) { Content = JsonContent.Create(response) };
         }

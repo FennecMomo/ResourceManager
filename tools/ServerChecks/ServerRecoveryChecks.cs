@@ -8,7 +8,7 @@ using ResourceManager.Server;
 
 internal static partial class Program
 {
-    private static async Task CheckRecoveryAsync(string root, string archive)
+    private static async Task CheckRecoveryAsync(string root, string archive, string? prior)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var ct = deadline.Token;
@@ -20,7 +20,7 @@ internal static partial class Program
             { Timeout = TimeSpan.FromSeconds(4) };
         var node = new NodeStore(Path.Combine(root, "device"));
         using var peer = new WorkspaceClient(node, "1.19.3");
-        await using var host = await WebsiteReleaseHost.Start(dir, archive);
+        await using var host = await WebsiteReleaseHost.Start(dir, prior ?? archive);
         var info = await peer.InspectAsync(host.Address, ct);
         var binding = new ServerBinding(Guid.NewGuid().ToString("N"), info.Name, host.Address, info.ServerId,
             info.PublicKey, "测试", null, null);
@@ -44,10 +44,58 @@ internal static partial class Program
         var admin = host.AdminAddress + "/admin/api/";
         try
         {
+            if (prior != null)
+            {
+                using var upgrade = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+                    { Timeout = TimeSpan.FromSeconds(70) };
+                upgrade.DefaultRequestHeaders.Add("X-ResourceManager-Update", "1");
+                using var package = new StreamContent(File.OpenRead(archive));
+                package.Headers.ContentType = new("application/zip");
+                using var prepared = await upgrade.PostAsync(admin + "updates/prepare", package, ct);
+                prepared.EnsureSuccessStatusCode();
+                var pending = await prepared.Content.ReadFromJsonAsync<JsonElement>(ct);
+                var expected = pending.GetProperty("version").GetString()!;
+                Require(Version.Parse(expected) > Version.Parse(info.Version), $"signed online update from {info.Version} to {expected}");
+                using var applied = await upgrade.PostAsync(admin + "updates/apply/" + pending.GetProperty("id").GetString(), null, ct);
+                applied.EnsureSuccessStatusCode();
+                var path = Path.Combine(dir, "updates", "status.json");
+                while (true)
+                {
+                    await Task.Delay(300, ct);
+                    if (!File.Exists(path)) continue;
+                    var update = JsonSerializer.Deserialize<UpdateStatus>(File.ReadAllText(path))!;
+                    if (update.State == "restarting") continue;
+                    Require(update.State == "success" && update.To == expected, "update supervisor completed without interference");
+                    break;
+                }
+                Require((await peer.InspectBoundAsync(binding, ct)).Version == expected, "upgraded service keeps server identity and key");
+                session = await peer.JoinAsync(binding, ct);
+                var existing = await peer.LibraryCatalogAsync(binding, session, ct);
+                Require(existing.Items.Single().Id == item.Id && existing.References.Single().FolderId == folder.Id,
+                    "online update preserves existing resource and folder link");
+            }
             await Until(() => State()?.State == "healthy");
             var state = State()!;
             Require(state.ServerId == info.ServerId && state.RecentRestarts == 0, "guard checks original server identity");
-            using var guard = FixtureProcess(state.WatchdogPid, Path.Combine(recovery, $"ResourceManager.Guard-{info.Version}.exe"));
+            using var guard = FixtureProcess(state.WatchdogPid, Path.Combine(recovery, "ResourceManager.Guard.exe"));
+            // Exercise only the read-only configuration check. Do not install a service or touch machine policy.
+            var checkDir = Path.Combine(root, "install-tools");
+            System.IO.Compression.ZipFile.ExtractToDirectory(archive, checkDir);
+            var verify = new ProcessStartInfo("pwsh.exe")
+            {
+                WorkingDirectory = checkDir, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-File", Path.Combine(checkDir, "Install-Server.ps1"),
+                    "-CheckLanRepair", "-WebsiteAdminPort", new Uri(host.AdminAddress).Port.ToString() }
+            };
+            using (var check = Process.Start(verify)!)
+            {
+                var stdout = check.StandardOutput.ReadToEndAsync(ct);
+                var stderr = check.StandardError.ReadToEndAsync(ct);
+                await check.WaitForExitAsync(ct);
+                Require(check.ExitCode == 0 && (await stdout).Contains(info.ServerId),
+                    "signed installer recognized monitor without enabling a service " + await stderr);
+            }
             using var parent = FixtureProcess(state.ServerPid, exe);
             Require(parent.Id != guard.Id && new Uri(host.Address).IsLoopback, "independent guardian for loopback test installation");
             var status = await http.GetFromJsonAsync<JsonElement>(admin + "monitor", ct);
@@ -83,7 +131,7 @@ internal static partial class Program
         {
             if (Directory.Exists(recovery)) File.WriteAllText(Path.Combine(recovery, "paused"), "");
             foreach (var p in Process.GetProcessesByName("ResourceManager.Server")
-                .Concat(Process.GetProcessesByName($"ResourceManager.Guard-{info.Version}")))
+                .Concat(Process.GetProcessesByName("ResourceManager.Guard")))
             {
                 using (p)
                 {
