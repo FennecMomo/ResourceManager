@@ -11,6 +11,7 @@ description: 使用 ResourceManager 的本机 MCP 操作 Windows 客户端。适
 
 ## 设备、服务器和传输
 
+- Windows 1.19.3 起可配合受管服务端 0.14.0 从另一台电脑回测原局域网绑定。工作区连不上时，用 list_servers 和 diagnose_server 先核实身份与连接。设备直连正常不代表工作区可用，单凭服务端本机的健康页也不能判定局域网已恢复。不要改绑或重复提交资源。
 - list_devices 返回设备 ID、备注、路径和能力。设备重名时用地址核对。refresh_devices 后等待目录加载，按需用 set_device_note 或 remove_device。移除设备会撤销相应授权，需要明确是否删除聊天。
 - list_server_directory 同时列出发现结果和已保存连接。discover_servers 遵循本机自动连接偏好。connect_server 可用发现结果的 serverIdentity，后续操作使用 list_servers 返回的绑定 id。手动连接用 add_server，内网可用 HTTP，公网需 HTTPS。诊断用 diagnose_server。变更地址会核对原身份，remove_server 只移除本机绑定和此绑定的发布选择。连接后可能同步可见发布目录。
 - search_resources 只查已加载的可见目录。结合 list_device_resources、list_server_resources 或 list_favorites 确认来源。收藏里的 serverBindingId 对应下载的 serverId。下载用 download_resource，保留 source、deviceId、resourceId、serverStored 和服务器绑定，目标为已有绝对目录。列表超出一页用 offset 翻页，不能凭第一页断定不存在。

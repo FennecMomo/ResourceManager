@@ -4,11 +4,13 @@ ResourceManager 用于设备之间的文件共享、聊天和资源管理。Wind
 
 | 组件 | 当前版本 | 运行环境与定位 |
 | --- | --- | --- |
-| Windows 客户端 | **1.19.2** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
+| Windows 客户端 | **1.19.3** | Windows x64，WPF 桌面程序，自包含单文件，无需另装 .NET |
 | Android 客户端 | **0.1.2 测试版** | Android 10 及以上，以会话和发送文件为主，目前限局域网互通 |
-| 独立服务器 | **0.13.3** | Windows / Linux x64，提供反馈、资源库、[Git 项目](docs/git-projects.md)、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64，托管网站可按办公网段一次设置访问。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
+| 独立服务器 | **0.14.0** | Windows / Linux x64，提供反馈、资源库、[Git 项目](docs/git-projects.md)、定时提醒、文件存储和[网站发布](docs/server-deployment.md#发布网站)。带后端的网站托管支持 Windows x64，托管网站可按办公网段一次设置访问。Windows 新安装默认使用安装目录下的 [uploads](docs/server-deployment.md#资源文件位置和迁移)，支持[迁移历史反馈](docs/server-deployment.md#迁移历史反馈) |
 
 各端独立版本。Windows 1.0.0 发布不表示 Android 已达到正式版；手机熄屏通信仍有已知问题，详见下文。
+
+受管 Windows 服务端 0.14.0 增加[服务监测与自动恢复](docs/server-deployment.md#服务监测与自动恢复)。Windows 客户端 1.19.3 可从其他已登记的电脑回测局域网访问。自动刷新已有入站规则需服务器管理员一次性启用。
 
 Windows 1.19.2 在后台按程序内置的文件清单校验 Git，工具已完整安装时无需重新读取压缩包。打开主窗口后即可浏览。再次进入资源库时，已有的目录和封面可以继续使用，刷新期间仍能搜索、选中和滚动。最小化或隐藏到托盘会暂停侧栏的空间统计，不影响共享和文件传输。详见[同机性能核验与复测方法](docs/reviews/desktop-1.19.2-performance.md)。
 
@@ -28,7 +30,7 @@ Windows 1.19.2 在后台按程序内置的文件清单校验 Git，工具已完�
 - [全部正式发布](https://github.com/FennecMomo/ResourceManager/releases)及 [CI 构建记录](https://github.com/FennecMomo/ResourceManager/actions/workflows/ci.yml)：CI 附件属于构建产物，版本与稳定性以对应提交和发布说明为准。
 - [Android 使用与构建](ResourceManager.Android/README.md)、[服务器部署](docs/server-deployment.md)。服务器和 APK 使用各自的交付包，Windows EXE 不包含它们。
 
-Windows 1.19.2 完整包约 258 MiB，包含运行时、Git 和 Git LFS。下载后放在固定位置运行；首次运行如防火墙询问，请按实际网络用途允许访问。
+Windows 1.19.3 完整包约 258 MiB，包含运行时、Git 和 Git LFS。下载后放在固定位置运行；首次运行如防火墙询问，请按实际网络用途允许访问。
 
 1. **设置存储位置。** 首次启动选择资料目录，填写昵称和头像。以后启动会沿用已保存配置；设备身份不随昵称或头像改变。
 2. **连接设备。** 在“设备”刷新局域网设备，或手动填写对方地址和端口，默认 TCP `37642`。候选设备、身份验证与资源加载分阶段显示；暂时离线的设备仍保留在列表。
@@ -129,7 +131,7 @@ Windows 1.9.0 起，选择立即更新会先显示进度，安装完成后等新
 
 ## AI / MCP 接入
 
-Windows 1.19.2 提供 [173 个本机 MCP 工具](docs/mcp.md)，其中 26 个用于资源管理，15 个用于 [Git 项目](docs/git-projects.md)。Agent 可用 `resource_manager_get_capabilities` 按关键词查找工具。可操作范围沿用当前客户端身份与权限，涵盖设备与服务器连接、发布与传输、聊天、收藏、项目协作与版本、网站部署和访问检查、本机定时提醒和备忘录、个人反馈、服务器提醒、AI 请求、设置和客户端更新。独立服务端管理网页不在 MCP 范围内。
+Windows 1.19.3 提供 [173 个本机 MCP 工具](docs/mcp.md)，其中 26 个用于资源管理，15 个用于 [Git 项目](docs/git-projects.md)。Agent 可用 `resource_manager_get_capabilities` 按关键词查找工具。可操作范围沿用当前客户端身份与权限，涵盖设备与服务器连接、发布与传输、聊天、收藏、项目协作与版本、网站部署和访问检查、本机定时提醒和备忘录、个人反馈、服务器提醒、AI 请求、设置和客户端更新。独立服务端管理网页不在 MCP 范围内。
 
 在每台电脑上运行 Windows 客户端，点主窗口顶部的 **复制 AI 接入提示词**，粘贴给同一台电脑上的 Agent。**帮助 → MCP 与 AI** 也提供完整指令。提示词含当前程序的绝对路径、MCP 配置示例和两个 Skill 模板。只支持本地 stdio MCP 的宿主可以跳过 Skill 安装。无法访问本机程序的云端 AI 需要另行接入。
 

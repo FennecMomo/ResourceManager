@@ -1,4 +1,8 @@
-# ResourceManager.Server 0.13.3
+# ResourceManager.Server 0.14.0
+
+## 服务监测与自动恢复
+
+受管的 Windows 安装可自动守护异常退出的服务。管理页的“服务端更新”显示进程和局域网状态。回测需要同网段另一台开启自动连接的 Windows 1.19.3 客户端，建议两台。需要自动刷新原入站规则时，在服务端本机用管理员权限运行签名包中的 `Install.cmd -EnableLanRepair`。详细说明见安装包内的 DEPLOYMENT.md。正常更新和搬迁不会触发重复启动。
 
 ## Git 项目
 
