@@ -1,4 +1,4 @@
-# ResourceManager.Server 0.14.0
+# ResourceManager.Server 0.14.1
 
 ## 服务监测与自动恢复
 

@@ -30,7 +30,27 @@ public sealed class ServerRecoveryTests
     [InlineData("/health/ready", false)]
     [InlineData("/admin/api/monitor", false)]
     public void ActiveTransferAndMaintenanceRoutesAreProtected(string route, bool protectedRoute)
-        => Assert.Equal(protectedRoute, ServerRecovery.IsTransfer(route));
+        => Assert.Equal(protectedRoute, ServerRecovery.IsTransfer(route, "POST"));
+
+    [Theory]
+    [InlineData("/admin/api/updates", false)]
+    [InlineData("/admin/api/notices", false)]
+    [InlineData("/admin/api/workspace/resources", false)]
+    [InlineData("/api/v1/workspace/library/catalog", false)]
+    [InlineData("/api/v1/workspace/projects", false)]
+    [InlineData("/api/v1/workspace/websites", false)]
+    [InlineData("/api/v1/workspace/projects/sample.git/info/refs", true)]
+    [InlineData("/api/v1/workspace/projects/sample.git/info/lfs/objects/id", true)]
+    [InlineData("/admin/api/attachments/sample", true)]
+    public void ReadOnlyPollingDoesNotPreventRecovery(string route, bool protectedRoute)
+        => Assert.Equal(protectedRoute, ServerRecovery.IsTransfer(route, "GET"));
+
+    [Fact]
+    public void MonitorCountersIncludeUnansweredProbesOnTheWire()
+    {
+        var data = JsonSerializer.SerializeToElement(new LanEvidence(3, 1, 0, 1, false), ResourceManager.Core.WorkspaceProtocol.Json);
+        Assert.Equal(1, data.GetProperty("unknown").GetInt32());
+    }
 
     [Theory]
     [InlineData(200, "{\"status\":\"ready\",\"serverId\":\"abc\"}", "Ready")]

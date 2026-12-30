@@ -36,7 +36,7 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
                 if (!restarting) signals.Stop.Set();
         });
         app.Use((HttpContext context, RequestDelegate next) =>
-            IsTransfer(context.Request.Path) ? ProtectAsync(context, next) : next(context));
+            IsTransfer(context.Request.Path, context.Request.Method) ? ProtectAsync(context, next) : next(context));
     }
 
     internal async Task ProtectAsync(HttpContext context, RequestDelegate next)
@@ -57,15 +57,23 @@ internal sealed partial class ServerRecovery(ManagedInstallation? installation, 
         }
     }
 
-    internal static bool IsTransfer(PathString path) =>
-        path.StartsWithSegments("/api/v1/workspace/storage") ||
-        path.StartsWithSegments(GitProject.Route) ||
-        path.StartsWithSegments("/api/v1/workspace/websites") ||
-        path.StartsWithSegments("/api/v1/workspace/library") ||
-        path.StartsWithSegments("/api/v1/workspace/relay") && path != "/api/v1/workspace/relay/poll" ||
-        path.StartsWithSegments("/api/v1/issues") || path.StartsWithSegments("/admin/api/updates") ||
-        path.StartsWithSegments("/admin/api/workspace") || path.StartsWithSegments("/admin/api/import") ||
-        path.StartsWithSegments("/admin/api/attachments") || path.StartsWithSegments("/admin/api/notices");
+    internal static bool IsTransfer(PathString path, string method)
+    {
+        // Polling lists, health and monitoring must not continuously renew the quiet period.
+        // Stored file bytes use POST /storage/read. Git HTTP and attachments also use GET.
+        if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
+            return path.StartsWithSegments("/admin/api/attachments") ||
+                path.StartsWithSegments(GitProject.Route, out var tail) &&
+                tail.Value?.Contains(".git/", StringComparison.OrdinalIgnoreCase) == true;
+        return path.StartsWithSegments("/api/v1/workspace/storage") ||
+            path.StartsWithSegments(GitProject.Route) ||
+            path.StartsWithSegments("/api/v1/workspace/websites") ||
+            path.StartsWithSegments("/api/v1/workspace/library") ||
+            path.StartsWithSegments("/api/v1/workspace/relay") && path != "/api/v1/workspace/relay/poll" ||
+            path.StartsWithSegments("/api/v1/issues") || path.StartsWithSegments("/admin/api/updates") ||
+            path.StartsWithSegments("/admin/api/workspace") || path.StartsWithSegments("/admin/api/import") ||
+            path.StartsWithSegments("/admin/api/library") || path.StartsWithSegments("/admin/api/notices");
+    }
 
     private bool WaitingForUpdate => updateGate != null && File.Exists(updateGate);
     internal bool Busy => transfers != 0 || lastTransfer != 0 && Environment.TickCount64 - lastTransfer < 30000;

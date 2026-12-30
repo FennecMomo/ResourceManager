@@ -10,7 +10,7 @@ internal sealed record LanPeer(string Device, string Client, string Server, int 
 
 internal sealed record LanEvidence(int Asked, int Ready, int Unreachable, int Mismatch, bool OtherTraffic)
 {
-    internal int Unknown => Asked - Ready - Unreachable - Mismatch;
+    public int Unknown => Asked - Ready - Unreachable - Mismatch;
     internal bool Connected => Ready > 0 || OtherTraffic;
     internal bool Failed => !Connected && Mismatch == 0 && Unreachable > 0;
 }

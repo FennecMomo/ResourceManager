@@ -175,7 +175,7 @@ function renderMonitor(info) {
   if (lan.checkedAt) parts.push('上次回测 ' + monitorTime(lan.checkedAt));
   const e = lan.evidence;
   if (e && e.asked) parts.push('回测 ' + e.asked + ' 台，成功 ' + e.ready + '，无法访问 ' + e.unreachable +
-      '，身份不符 ' + e.mismatch + '，无有效应答 ' + e.unknown);
+      '，身份不符 ' + e.mismatch + '，无有效应答 ' + (e.unknown ?? Math.max(0,e.asked - e.ready - e.unreachable - e.mismatch)));
   if (e?.otherTraffic) parts.push('近期有外部客户端连接');
   if (info.transfers) parts.push('正在处理 ' + info.transfers + ' 个请求');
   monitorText('monitorDetail',parts.join('　'));
