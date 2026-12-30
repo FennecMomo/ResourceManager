@@ -114,7 +114,7 @@ internal static partial class Program
         await Select("常用/标定");
         var selected = (TreeViewItem)w.LibraryTree.SelectedItem;
         Require(((Border)selected.Template.FindName("Row", selected)).Background is GradientBrush, "selected directory surface");
-        foreach (var term in new[] { "标定工程", "MachineVision", "视觉工作站", "常用/标定", "视觉/实训" })
+        foreach (var term in new[] { "标定工程", "MachineVision", "视觉工作站", "常用/标定", "视觉/实训", "wdbdgc", "sjgzz", "changybd", "sj实训" })
         {
             w.LibraryQuery.Text = term;
             Require(v.Catalog.Items.Count == 1, "search " + term);

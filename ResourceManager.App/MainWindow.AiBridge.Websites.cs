@@ -26,8 +26,10 @@ public partial class MainWindow
             var start = Offset(args);
             var limit = Limit(args, 20);
             var sites = await client.WebsitesAsync(binding, session, token);
+            var search = new ChineseSearch(query);
+            if (search.Alternate != null) await ChineseSearch.PrepareAsync().WaitAsync(token);
             var matches = sites.Where(s => s.Id.Equals(query, StringComparison.OrdinalIgnoreCase) ||
-                WebsitesView.Matches(s, s.Link(binding.Address), query)).ToArray();
+                WebsitesView.Matches(s, s.Link(binding.Address), search)).ToArray();
             return new(true, Data: new { serverId = binding.Id, total = matches.Length,
                 websites = matches.Skip(start).Take(limit).Select(Info).ToArray() });
         }

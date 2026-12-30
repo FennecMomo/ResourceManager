@@ -182,10 +182,11 @@ public partial class ProjectsView : System.Windows.Controls.UserControl
         if (server == null) return;
         if (selected != null && query.Length > 0 && !Locked) Display(null);
         var local = store.ProjectCheckouts(server.Binding.ServerId).ToLookup(x => x.Project);
+        var search = new ChineseSearch(query);
         var rows = projects.Select(Present).Where(item => item.InDirectory(directoryScope) &&
-            (item.Matches(query) || FolderName(item.Project).Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             MemberName(item.Project.Owner).Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             item.Project.Members.Any(m => MemberName(m.DeviceId).Contains(query, StringComparison.OrdinalIgnoreCase))))
+            (item.Matches(query, search.Alternate) || search.Matches(FolderName(item.Project)) ||
+             search.Matches(MemberName(item.Project.Owner)) ||
+             item.Project.Members.Any(m => search.Matches(MemberName(m.DeviceId)))))
             .Select(item =>
             {
                 var p = item.Project;

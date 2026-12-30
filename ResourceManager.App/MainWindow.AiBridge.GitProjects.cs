@@ -55,10 +55,12 @@ public partial class MainWindow
             var limit = Limit(args, 20);
             var all = await client.ProjectsAsync(binding, session, token);
             var local = store.ProjectCheckouts(binding.ServerId).ToLookup(c => c.Project);
-            bool Matches(string? value) => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+            var search = new ChineseSearch(query);
+            if (search.Alternate != null) await ChineseSearch.PrepareAsync().WaitAsync(token);
+            bool Matches(string? value) => search.Matches(value);
             var scope = Optional(args, "directory", ProjectOrganization.MaxPath);
             if (scope != null) scope = ProjectOrganization.Directory(scope);
-            var matches = all.Where(p => Present(p).InDirectory(scope) && (Present(p).Matches(query) ||
+            var matches = all.Where(p => Present(p).InDirectory(scope) && (Present(p).Matches(query, search.Alternate) ||
                 Matches(p.Owner) || Matches(Nickname(p.Owner)) ||
                 p.Members.Any(m => Matches(m.DeviceId) || Matches(Nickname(m.DeviceId))))).ToArray();
             return new(true, Data: new

@@ -99,6 +99,7 @@ public partial class WebsitesView : System.Windows.Controls.UserControl
             reading?.Cancel();
             return;
         }
+        _ = ChineseSearch.PrepareAsync();
         refreshTimer.Start();
         if (current == null) SelectServer();
         if (reading == null || reading.IsCancellationRequested) _ = RefreshAsync();
@@ -189,15 +190,16 @@ public partial class WebsitesView : System.Windows.Controls.UserControl
         Scroll.ScrollToTop();
     }
 
-    internal static bool Matches(Website site, Uri link, string query) => query.Length == 0 ||
-        new[] { site.Name, site.Publisher, site.Description, link.AbsoluteUri, site.Kind }
-            .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
+    internal static bool Matches(Website site, Uri link, ChineseSearch query) =>
+        query.Matches(site.Name) || query.Matches(site.Publisher) || query.Matches(site.Description) ||
+        query.Matches(link.AbsoluteUri) || query.Matches(site.Kind);
 
     private void Filter()
     {
         var query = Search.Text.Trim();
         Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var result = query.Length == 0 ? cards : cards.Where(c => Matches(c.Site, c.Link, query)).ToArray();
+        var search = new ChineseSearch(query);
+        var result = query.Length == 0 ? cards : cards.Where(c => Matches(c.Site, c.Link, search)).ToArray();
         Cards.ItemsSource = result;
         Empty.Visibility = result.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (current is { SupportsWebsites: true, Status: "在线" })

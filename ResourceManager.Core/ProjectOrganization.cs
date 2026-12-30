@@ -13,9 +13,9 @@ public sealed record ProjectPresentation(GitProject Project, PersonalProjectInfo
     public bool InDirectory(string? scope) => scope == null ||
         Directory.Equals(scope, StringComparison.OrdinalIgnoreCase) ||
         scope.Length > 0 && Directory.StartsWith(scope + "/", StringComparison.OrdinalIgnoreCase);
-    public bool Matches(string query) => new[] { Project.Id, Project.Name, Project.TeamAlias, Personal.Alias,
+    public bool Matches(string query, Func<string, bool>? alternate = null) => new[] { Project.Id, Project.Name, Project.TeamAlias, Personal.Alias,
             Project.TeamDirectory, Directory, Project.DefaultBranch, Project.Description }
-        .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
+        .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase) || alternate?.Invoke(value) == true);
 }
 
 public static class ProjectOrganization

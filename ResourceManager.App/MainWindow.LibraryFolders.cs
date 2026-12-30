@@ -115,9 +115,8 @@ public partial class MainWindow
     private void ResetLibraryFilters(bool skillsHub = false)
     {
         LibraryQuery.Clear();
-        if (skillsHub) LibraryFilter.SelectedItem = LibrarySkill.Category;
-        else LibraryFilter.SelectedIndex = 0;
-        LibraryTagFilter.SelectedIndex = 0;
+        LibraryFilter.SelectValue(skillsHub ? LibrarySkill.Category : null);
+        LibraryTagFilter.SelectValue(null);
     }
 
     private Wpf.TreeViewItem NavigationNode(string? id, string name, string glyph)
@@ -154,18 +153,14 @@ public partial class MainWindow
         try
         {
             var supported = row.SupportsLibraryFolders;
-            var category = LibraryFilter.SelectedItem as string;
-            LibraryFilter.ItemsSource = AvailableLibraryCategories(row).Prepend("全部分类").ToArray();
-            LibraryFilter.SelectedItem = category;
-            if (LibraryFilter.SelectedIndex < 0) LibraryFilter.SelectedIndex = 0;
+            var reset = clearFilters || libraryTreeServer != row;
+            LibraryFilter.SetOptions(AvailableLibraryCategories(row), reset);
             LibraryInbox.Visibility = libraryIndex.Catalog.Collaboration ? Visibility.Visible : Visibility.Collapsed;
             LibraryGrip.Visibility = LibraryNavigation.Visibility = LibraryScopeBar.Visibility = LibraryTagFilter.Visibility =
                 supported ? Visibility.Visible : Visibility.Collapsed;
-            var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
             var tags = libraryIndex.Catalog.Items.SelectMany(i => i.Tags ?? [])
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
-            LibraryTagFilter.ItemsSource = new[] { "全部标签" }.Concat(tags).ToArray();
-            LibraryTagFilter.SelectedIndex = 1 + tags.FindIndex(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase));
+            LibraryTagFilter.SetOptions(tags, reset);
             if (clearFilters) ResetLibraryFilters(keepSkillsHub);
 
             // Rebuilding the same server's directory must not pull the view back to the
@@ -321,8 +316,7 @@ public partial class MainWindow
                 ToolTip = "筛选标签 #" + tag, Height = 28, MaxWidth = 208, Margin = new Thickness(0, 7, 6, 0),
                 Padding = new Thickness(8, 0, 8, 0), Style = (Style)FindResource("SecondaryButton")
             };
-            chip.Click += (_, _) => LibraryTagFilter.SelectedIndex = LibraryTagFilter.Items.Cast<string>()
-                .Skip(1).TakeWhile(t => !t.Equals(tag, StringComparison.OrdinalIgnoreCase)).Count() + 1;
+            chip.Click += (_, _) => LibraryTagFilter.SelectValue(tag);
             LibraryTagChips.Children.Add(chip);
         }
         if (choosingReference) return;

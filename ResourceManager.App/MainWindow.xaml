@@ -250,6 +250,78 @@
         </Style>
         <!-- An expanded node can be taller than the entire viewport. Scroll its actual
              content, never one logical top-level item at a time. -->
+        <Style x:Key="FilterPicker" TargetType="{x:Type local:LibraryPicker}" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock x:Name="Choice" Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="">
+                                <Setter TargetName="Choice" Property="Text" Value="{Binding Tag, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}"/>
+                                <Setter TargetName="Choice" Property="ToolTip" Value="{x:Null}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type local:LibraryPicker}">
+                        <Grid>
+                            <Border x:Name="InputBorder" CornerRadius="9" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="28"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="PART_EditableTextBox" Style="{x:Null}" BorderThickness="0" Background="Transparent"
+                                             CaretBrush="{StaticResource Ink}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                                             Padding="11,0,0,0" HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
+                                             IsReadOnly="{TemplateBinding IsReadOnly}" MaxLength="128" Cursor="IBeam">
+                                        <TextBox.Template><ControlTemplate TargetType="TextBox">
+                                            <Border Background="Transparent"><ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                                HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/></Border>
+                                        </ControlTemplate></TextBox.Template>
+                                    </TextBox>
+                                    <TextBlock x:Name="Prompt" Text="{TemplateBinding Tag}" IsHitTestVisible="False"
+                                               Foreground="{StaticResource Muted}" Margin="13,0,0,0" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" FontSize="{TemplateBinding FontSize}" Visibility="Collapsed"/>
+                                    <ToggleButton x:Name="Arrow" Grid.Column="1" Focusable="False" ClickMode="Press" Cursor="Hand"
+                                                  IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                        <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent">
+                                                <TextBlock x:Name="Mark" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                           Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Mark" Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+                                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Mark" Property="Opacity" Value=".62"/></Trigger>
+                                                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Text" Value="&#xE70E;"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate></ToggleButton.Template>
+                                    </ToggleButton>
+                                </Grid>
+                            </Border>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
+                                <Border x:Name="DropSurface" Margin="0,6,0,8" Padding="2" Background="{StaticResource PaperSurface}"
+                                        BorderThickness="1" BorderBrush="#DCE4EE" CornerRadius="10"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxWidth="460">
+                                    <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                  CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger SourceName="PART_EditableTextBox" Property="Text" Value=""><Setter TargetName="Prompt" Property="Visibility" Value="Visible"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputBorder" Property="BorderBrush" Value="#AFC4E4"/></Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputBorder" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="InputBorder" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="InputBorder" Property="Opacity" Value="0.5"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="DirectoryItem" TargetType="TreeViewItem">
             <EventSetter Event="RequestBringIntoView" Handler="DirectoryItem_BringIntoView"/>
         </Style>
@@ -1160,8 +1232,10 @@
                                 <Button x:Name="LibraryNew" DockPanel.Dock="Right" Content="＋  新建资源" Click="NewLibraryItem" Padding="12,0" Margin="8,0,0,0"/>
                                 <Button x:Name="LibraryReload" DockPanel.Dock="Right" Content="刷新" Padding="12,0" Style="{StaticResource SecondaryButton}" Click="RefreshLibrary"/>
                                 <Button x:Name="LibraryJoinGit" DockPanel.Dock="Right" Content="申请加入" Padding="12,0" Margin="8,0" Visibility="Collapsed" Style="{StaticResource SecondaryButton}" Click="RequestGitProject"/>
-                                <ComboBox x:Name="LibraryFilter" Width="106" Margin="8,0,0,0" SelectionChanged="FilterLibrary"/>
-                                <ComboBox x:Name="LibraryTagFilter" Width="116" Visibility="Collapsed" Margin="8,0,0,0" SelectionChanged="FilterLibrary" AutomationProperties.Name="标签筛选"/>
+                                <local:LibraryPicker x:Name="LibraryFilter" Width="106" Margin="8,0,0,0" Style="{StaticResource FilterPicker}"
+                                                     Tag="全部分类" AutomationProperties.Name="分类筛选" FilterChanged="FilterLibrary"/>
+                                <local:LibraryPicker x:Name="LibraryTagFilter" Width="116" Visibility="Collapsed" Margin="8,0,0,0" Style="{StaticResource FilterPicker}"
+                                                     Tag="全部标签" AutomationProperties.Name="标签筛选" FilterChanged="FilterLibrary"/>
                                 <Grid Margin="10,0">
                                     <TextBox x:Name="LibraryQuery" TextChanged="FilterLibrary" AutomationProperties.Name="{Binding Text, ElementName=LibraryHint}"/>
                                     <TextBlock x:Name="LibraryHint" Text="搜索资源或标签" IsHitTestVisible="False" VerticalAlignment="Center" Margin="14,0,8,0" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}">
@@ -1377,7 +1451,8 @@
                                             <TextBlock Text="资源名称" Margin="0,16,0,6"/>
                                             <TextBox x:Name="LibraryName" MaxLength="100"/>
                                             <TextBlock Text="分类" Margin="0,12,0,6"/>
-                                            <ComboBox x:Name="LibraryCategory" SelectionChanged="LibraryCategoryChanged"/>
+                                            <local:LibraryPicker x:Name="LibraryCategory" Style="{StaticResource FilterPicker}" IncludeAll="False" Tag="选择分类"
+                                                                 AutomationProperties.Name="资源分类" FilterChanged="LibraryCategoryChanged"/>
                                             <TextBlock Text="资源简介" Margin="0,12,0,6"/>
                                             <TextBox x:Name="LibraryIntro" MaxLength="1000" Height="92" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
                                         </StackPanel>

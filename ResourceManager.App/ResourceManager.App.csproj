@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ResourceManager.Core\ResourceManager.Core.csproj" />
+    <PackageReference Include="ToolGood.Words.Pinyin" Version="3.1.0.4" />
+    <EmbeddedResource Include="Assets\ToolGood.Words.Pinyin.LICENSE.txt" LogicalName="ResourceManager.PinyinLicense" />
     <PackageReference Include="ModelContextProtocol" Version="1.4.0" />
     <EmbeddedResource Include="Assets\ResourceManager.ico" LogicalName="ResourceManager.AppIcon.ico" />
     <EmbeddedResource Include="Assets\Ai\resource-manager\SKILL.md" LogicalName="ResourceManager.AiSkill.md" />

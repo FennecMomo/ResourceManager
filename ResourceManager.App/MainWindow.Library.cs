@@ -12,6 +12,7 @@ public partial class MainWindow
 {
     private LibraryIndex libraryIndex = new(new([], [], []));
     private bool libraryBusy;
+    private bool reloadSelectedLibrary;
     private LibraryItem? SelectedLibrary => (LibraryList.SelectedItem as LibraryCard)?.Item;
     private LibraryItem? editingItem;
     private byte[]? pendingCover;
@@ -114,8 +115,10 @@ public partial class MainWindow
             var index = new LibraryIndex(await ReadLibraryCatalog(row, token));
             var scope = index.ResolveScope(folder);
             var mine = OptionalBool(args, "mine") == true;
+            var search = new ChineseSearch(query);
+            if (search.Alternate != null) await ChineseSearch.PrepareAsync().WaitAsync(token);
             var matches = index.Catalog.Items.Where(i => (!mine || i.Owner == LibraryDevice) &&
-                index.Matches(i, scope, query, tag, category)).ToArray();
+                index.Matches(i, scope, query, tag, category, search.Alternate)).ToArray();
             var page = matches.Skip(offset).Take(20).ToArray();
             return new(true, Data: new
             {
@@ -148,6 +151,7 @@ public partial class MainWindow
 
     private void OpenLibrary()
     {
+        _ = ChineseSearch.PrepareAsync();
         if (gitProjects)
         {
             if (Projects.Locked) return;
@@ -234,7 +238,16 @@ public partial class MainWindow
             if (libraryNaming) { LibraryFeedback.Clear(); LibraryFolderError.Text = ex.Message; }
             else LibraryFeedback.Text = ex.Message;
         }
-        finally { libraryBusy = false; LibraryTab.IsEnabled = true; }
+        finally
+        {
+            libraryBusy = false;
+            LibraryTab.IsEnabled = true;
+            if (reloadSelectedLibrary)
+            {
+                reloadSelectedLibrary = false;
+                if (!exiting && LibraryServer.SelectedItem is ServerTabRow) ReloadLibrary();
+            }
+        }
     }
 
     private void LibraryServerChanged(object sender, RoutedEventArgs e)
@@ -258,7 +271,8 @@ public partial class MainWindow
         LibraryList.ItemsSource = null;
         DisplayLibrary();
         LibraryNote.Clear();
-        ReloadLibrary();
+        if (libraryBusy) reloadSelectedLibrary = true;
+        else ReloadLibrary();
     }
 
     private void RefreshLibrary(object sender, RoutedEventArgs e)
@@ -391,11 +405,11 @@ public partial class MainWindow
             return;
         }
         var scope = choosingReference ? "" : libraryScope;
-        var tag = LibraryTagFilter.SelectedIndex > 0 ? LibraryTagFilter.SelectedItem as string : null;
-        var category = LibraryFilter.SelectedIndex > 0 ? LibraryFilter.SelectedItem as string : null;
         var query = LibraryQuery.Text;
+        var search = new ChineseSearch(query);
         var list = cards.Where(c => (!myLibrary || c.Item.Owner == LibraryDevice) &&
-            libraryIndex.Matches(c.Item, scope, query, tag, category) &&
+            LibraryFilter.Includes(c.Item.Category) && LibraryTagFilter.IncludesAny(c.Item.Tags) &&
+            libraryIndex.Matches(c.Item, scope, query, null, alternate: search.Alternate) &&
             (!choosingReference || !libraryIndex.References(c.Item.Id).Any(r => r.FolderId == libraryScope)))
             .OrderByDescending(c => c.Item.Downloads ?? 0).ToArray();
         foreach (var card in list)
@@ -425,7 +439,7 @@ public partial class MainWindow
         finally { showingLibrary = false; }
         LibraryEmpty.Visibility = list.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         LibraryEmpty.Text = choosingReference ? "没有可引用的全局资源" :
-            !string.IsNullOrEmpty(libraryScope) && LibraryQuery.Text.Length == 0 && LibraryFilter.SelectedIndex <= 0 && tag == null
+            !string.IsNullOrEmpty(libraryScope) && LibraryQuery.Text.Length == 0 && !LibraryFilter.HasFilter && !LibraryTagFilter.HasFilter
             ? "此目录还没有资源" : "没有匹配的资源";
         DisplayLibrary();
         QueueLibraryPictures();
@@ -501,9 +515,8 @@ public partial class MainWindow
         LibraryName.Text = item?.Name ?? "";
         LibraryIntro.Text = item?.Description ?? "";
         FillLibraryLocationEditor(row, item);
-        LibraryCategory.ItemsSource = AvailableLibraryCategories(row);
-        LibraryCategory.SelectedItem = item?.Category ?? (LibraryFilter.SelectedItem is string selected &&
-            LibraryCategory.Items.Contains(selected) ? selected : LibraryItem.Categories[0]);
+        LibraryCategory.SetOptions(AvailableLibraryCategories(row), reset: true);
+        LibraryCategory.SelectValue(item?.Category ?? LibraryFilter.Value);
         LibraryNote.Clear();
         pendingCover = null;
         pendingSource = null;

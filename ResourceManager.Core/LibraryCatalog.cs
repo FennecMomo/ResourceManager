@@ -105,7 +105,8 @@ public sealed class LibraryIndex
         return candidate.Length > path.Length && candidate[path.Length] == '/' && candidate.StartsWith(path, StringComparison.Ordinal);
     }
 
-    public bool Matches(LibraryItem item, string? scope, string query, string? tag, string? category = null)
+    public bool Matches(LibraryItem item, string? scope, string query, string? tag, string? category = null,
+        Func<string, bool>? alternate = null)
     {
         if (!string.IsNullOrEmpty(category) && !item.Category.Equals(category, StringComparison.OrdinalIgnoreCase)) return false;
         if (!string.IsNullOrWhiteSpace(tag) && !(item.Tags ?? []).Contains(tag.Trim().TrimStart('#', '＃'), StringComparer.OrdinalIgnoreCase))
@@ -122,6 +123,13 @@ public sealed class LibraryIndex
         if (PathOf(item.FolderId).AsSpan().Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
         foreach (var link in References(item.Id))
             if (PathOf(link.FolderId).AsSpan().Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+        if (alternate == null) return false;
+        if (alternate(item.Name) || alternate(item.Category) || alternate(PathOf(item.FolderId))) return true;
+        foreach (var name in item.Tags ?? []) if (alternate(name)) return true;
+        foreach (var link in References(item.Id)) if (alternate(PathOf(link.FolderId))) return true;
+        if (alternate(item.Description)) return true;
+        foreach (var version in item.Versions)
+            if (alternate(version.FileName) || alternate(version.Note)) return true;
         return false;
     }
 }

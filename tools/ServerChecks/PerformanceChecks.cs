@@ -117,6 +117,12 @@ internal static partial class Program
             "re-deserialized catalog retains gallery containers and directory nodes");
         Measure("search", i => { window.LibraryQuery.Text = i % 2 == 0 ? "工作站" : "工作站 01"; Layout(); }, 10);
         Measure("same-results", i => { window.LibraryQuery.Text = i % 2 == 0 ? "工作" : "工作站"; Layout(); }, 10);
+        await ChineseSearch.PrepareAsync();
+        Measure("search-initials", i => { window.LibraryQuery.Text = i % 2 == 0 ? "gzz" : "gzz01"; Layout(); }, 10);
+        Require(window.LibraryList.Items.Count == 313, "full initials match the original results");
+        Measure("search-syllables", i => { window.LibraryQuery.Text = i % 2 == 0 ? "gongzuo" : "gongzuozhan"; Layout(); }, 10);
+        Measure("search-miss", i => { window.LibraryQuery.Text = "wuperf" + i; Layout(); });
+        Require(window.LibraryList.Items.Count == 0, "unmatched romanized text keeps the result empty");
         window.LibraryQuery.Clear();
         Layout();
         window.LibraryList.SelectedIndex = 0;
