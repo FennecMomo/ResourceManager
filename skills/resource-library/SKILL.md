@@ -1,6 +1,6 @@
 ---
 name: resource-library
-description: 通过资源管理器的 MCP 查找、复用、上传、编辑、删除或还原团队资源库中的模型、音频、图像、代码模块、软件、插件和 SkillsHub 独立 Skill。适用于资源版本、回收站、授权、标签、项目目录、Git 仓库接入与克隆、代码和 LFS 版本同步、协作申请与审批、可见性和全局引用管理。
+description: 通过资源管理器的 MCP 查找、复用、上传（自动配封面）、编辑、删除或还原团队资源库中的模型、音频、图像、代码模块、软件、插件和 SkillsHub 独立 Skill。适用于资源版本、回收站、授权、标签、项目目录、Git 仓库接入与克隆、代码和 LFS 版本同步、协作申请与审批、可见性和全局引用管理。
 ---
 
 # 使用团队资源库
@@ -51,10 +51,20 @@ Windows 1.18.0 的“资源库 → 项目”管理真实 Git 仓库。独立资�
 - resource_manager_library_list_trash(serverId, offset) 每次读取本人的 20 项。用结果的 revision 和 currentVersion 调用 resource_manager_library_restore(serverId, itemId, revision, baseVersion)。原目录消失会还原到全局。只有用户明确要求永久清除时才能调用 resource_manager_library_purge，参数同还原。彻底删除无法撤销。发生冲突时先重查。
 - 对可管理目录，resource_manager_library_rename_folder(serverId, folder, name) 修改目录名，resource_manager_library_delete_folder(serverId, folder) 仅删除空目录。先从 resource_manager_library_list_folders 核对 canManage、canDelete 和 ID。不要递归移除内容。
 
+## AI 上传团队资源库时自动配封面
+
+用户授权上传时主动完成配图与核验，无需另问。用户明确给定封面、要求无图或保留旧图时按其要求执行。个人分享、服务器普通副本、Git 推送、仅引用现有资源时不触发。
+
+1. 先查重、确认用途。Windows 1.19.5 起，library_publish 和 library_edit 内置下列样式，无需 Python、外部脚本或另行下载模板。按下列规则逐条传参，批量上传也要逐项核对。
+2. 所有项目交付包、构建包、工程归档及配套归档资料传 coverStyle="project"，共用同一张固定封面，不另传图标、标题或标识。独立软件和模块即使压成 ZIP 仍按实际用途配图。
+3. 其他新资源默认传 coverStyle="auto" 和 coverTitle（简短资源名，最多 20 字，去掉冗余版本、日期及后缀）。900×540 设计画布，深色渐变、细环点阵、居中图标或标识、醒目标题及类别，按客户端标准缩放保存。软件、插件优先用程序真实图标，模型和图像优先用对应预览，将图片绝对路径传 coverPath，禁止运行未知程序取图。无图时传 coverBadge（最多 10 字），代码用 C#、Unity、Vue 等语言或框架，Skill 用能力简称，音频默认波形。临时图片放在上传目录外，不带个人信息或本机路径。
+4. 用户指定完整封面时仅传 coverPath，不传样式。更新已有资源先查 library_get，保留合适封面。缺图、项目包未统一或明确要求换图时，用 library_edit 传 serverId、itemId、最新 revision 和上述封面参数。library_commit 仅追加文件版本，之后重读再补图。换图不增加文件版本，冲突先重读，不覆盖并发修改。
+5. 用 library_get 核对 hasCover，用 library_get_cover 检查回图和缩略图可读性，确保无裁字、变形或串图。失败先回查，禁止重复发布。旧客户端缺少样式参数时用本机完整封面绝对路径 coverPath，缺模板或无权编辑时明确报告，勿声称已配图。核验后清理本次临时图片。
+
 ## 发布、编辑和提交版本
 
 - 仅执行用户要求的写入。先核对服务器、目录、文件范围及共享授权。检查文件夹内是否有凭据、缓存或无关私有文件。使用本机绝对路径，发布目录时只选择预期共享的内容。普通设备共享用 resource_manager_publish，团队资源库使用下面的工具。
-- 发布新资源用 resource_manager_library_publish(serverId, path, name, category)。category 选模型、音频、图像、代码模块、软件、插件、Skill 或其他。软件和插件要求 list_servers 返回 supportsSoftwareCategories=true（服务端 0.14.2 起），不支持时说明版本要求，不擅自改分类。可附 note、description、tags 数组、folder 和 coverPath。省略 folder 存为全局资源。先搜索同名资源，区分新建和更新。上传结果不确定时先回查，防止重复发布。
+- 发布新资源用 resource_manager_library_publish(serverId, path, name, category)。category 选模型、音频、图像、代码模块、软件、插件、Skill 或其他。软件和插件要求 list_servers 返回 supportsSoftwareCategories=true（服务端 0.14.2 起），不支持时说明版本要求，不擅自改分类。按上节自动配图，可附 note、description、tags 数组和 folder。省略 folder 存为全局资源。先搜索同名资源，区分新建和更新。上传结果不确定时先回查，防止重复发布。
 - 修改已有资料前用 resource_manager_library_get 取得 canEdit 和 item.revision。调用 resource_manager_library_edit(serverId, itemId, revision)，仅传要改的 name、category、description、tags 或 coverPath。tags 整体替换，追加前合并现有标签。显式 [] 清空标签，clearCover=true 移除封面。封面路径用本机图片绝对路径。
 - 追加文件版本用 resource_manager_library_commit(serverId, itemId, baseVersion, path, note)，baseVersion 取已核对的 currentVersion，note 写明变更。资料修订号和文件版本号分别使用。遇到冲突先重读并比较差异，保留他人修改，避免盲目重试。完成后回读详情，报告实际版本和变更。
 

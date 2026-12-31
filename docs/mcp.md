@@ -342,3 +342,7 @@ Windows 1.10.0 增加资料编辑、提交版本和组织资源的接口。连�
 先调用 resource_manager_list_servers 取得在线服务器的绑定 id 和 supportsLibrary。resource_manager_library_search(serverId, query, offset, tag, folder, category) 每页返回 20 个条目及其版本，仅 serverId 必填。resource_manager_library_fetch(serverId, itemId, version, targetDirectory) 加入本机下载队列，完成校验后返回 path 和 jobId。version 为 0 表示最新。targetDirectory 可指定已存在的本机绝对目录，省略时使用客户端资料目录下的 library-downloads。resource_manager_list_downloads 返回 library、running 和 queued，可按任务 ID 暂停或继续。详见 [资源库](library.md)。
 
 Windows 1.7.0 连接服务端 0.8.0 起，supportsLibraryFolders 为 true。可传入 `tag="Unity"` 精确匹配单个标签，`folder="训练平台/通用模块"` 搜索指定目录及其子目录。folder 也可使用目录 ID 或“全局资源”，省略表示全部。引用按原资源 ID 去重，locations 按 itemId 返回原始 path 和 references 中的引用目录。旧服务端收到目录或标签筛选时返回 `library_folders_require_server_0.8.0`。
+
+## AI 上传封面（Windows 1.19.5）
+
+内置 resource-library 指导 AI 在 library_publish 或 library_edit 传 coverStyle。project 使用固定归档图，auto 按类别生成，可传 coverTitle（20 字以内）、coverBadge（10 字以内）和图标 coverPath。省略样式时 coverPath 仍是完整封面。library_commit 不改变资料。手动上传不受影响。更新后重连 MCP，已安装的未修改官方 Skill 会自动同步，自定义副本需合并新规则。

@@ -31,8 +31,17 @@ internal static class LibraryArtwork
     internal static byte[] Encode(string path)
     {
         using var source = File.OpenRead(path);
+        return Encode(source);
+    }
+
+    internal static byte[] Encode(Stream source)
+    {
         var decoder = BitmapDecoder.Create(source, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-        var frame = decoder.Frames[0];
+        return Encode(decoder.Frames[0]);
+    }
+
+    internal static byte[] Encode(BitmapSource frame)
+    {
         if ((long)frame.PixelWidth * frame.PixelHeight > 80_000_000) throw new InvalidDataException("图片过大，请选择较小的封面。");
         var scale = Math.Min(1, Math.Min(640d / frame.PixelWidth, 400d / frame.PixelHeight));
         var scaled = new TransformedBitmap(frame, new ScaleTransform(scale, scale));

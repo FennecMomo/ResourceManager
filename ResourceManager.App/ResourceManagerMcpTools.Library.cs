@@ -49,17 +49,18 @@ public static partial class ResourceManagerMcpTools
         LibraryCall("library_create_folder", new { serverId, name, parent });
 
     [McpServerTool(Name = "resource_manager_library_publish", Destructive = false),
-     Description("将本机文件或文件夹上传为资源库新资源 v1。path 和封面 coverPath 用绝对路径。category 为模型、音频、图像、代码模块、软件、插件、Skill 或其他。软件与插件需服务器支持 supportsSoftwareCategories。SkillsHub 只收录独立 Skill，选择根目录有 SKILL.md 的完整目录或单文件 SKILL.md。folder 省略时存入全局资源，也可指定项目/子目录路径或 ID。")]
+     Description("将本机文件或文件夹上传为资源库新资源 v1。path 和封面 coverPath 用绝对路径。AI 配图传 coverStyle=auto（可附短标题 coverTitle、标识 coverBadge 或图标 coverPath），项目交付与归档包传 coverStyle=project 共用固定图。省略样式时 coverPath 是完整封面。category 为模型、音频、图像、代码模块、软件、插件、Skill 或其他。软件与插件需服务器支持 supportsSoftwareCategories。SkillsHub 只收录独立 Skill，选择根目录有 SKILL.md 的完整目录或单文件 SKILL.md。folder 省略时存入全局资源，也可指定项目/子目录路径或 ID。")]
     public static Task<string> LibraryPublish(string serverId, string path, string name, string category, string note = "",
         string description = "", string[]? tags = null, string? folder = null, string? coverPath = null,
-        CancellationToken cancellationToken = default) =>
-        LibraryCall("library_publish", new { serverId, path, name, category, note, description, tags, folder, coverPath }, cancellationToken);
+        string? coverStyle = null, string? coverTitle = null, string? coverBadge = null, CancellationToken cancellationToken = default) =>
+        LibraryCall("library_publish", new { serverId, path, name, category, note, description, tags, folder, coverPath, coverStyle, coverTitle, coverBadge }, cancellationToken);
 
     [McpServerTool(Name = "resource_manager_library_edit"),
-     Description("按 library_get 的 item.revision 修改资料。省略字段保留原值。tags 整体替换，[] 清空。coverPath 用本机绝对路径，clearCover=true 清除封面。不会提交文件版本。")]
+     Description("按 library_get 的 item.revision 修改资料。省略字段保留原值。tags 整体替换，[] 清空。coverPath 用本机绝对路径，clearCover=true 清除封面。AI 配图传 coverStyle=auto（可附短标题 coverTitle、标识 coverBadge 或图标 coverPath），项目交付与归档包传 coverStyle=project 共用固定图。省略样式时 coverPath 是完整封面。不会提交文件版本。")]
     public static Task<string> LibraryEdit(string serverId, string itemId, int revision, string? name = null, string? category = null,
-        string? description = null, string[]? tags = null, string? coverPath = null, bool clearCover = false) =>
-        LibraryCall("library_edit", new { serverId, itemId, revision, name, category, description, tags, coverPath, clearCover });
+        string? description = null, string[]? tags = null, string? coverPath = null, bool clearCover = false,
+        string? coverStyle = null, string? coverTitle = null, string? coverBadge = null) =>
+        LibraryCall("library_edit", new { serverId, itemId, revision, name, category, description, tags, coverPath, clearCover, coverStyle, coverTitle, coverBadge });
 
     [McpServerTool(Name = "resource_manager_library_commit", Destructive = false),
      Description("给已有资源追加版本。baseVersion 必须等于 library_get 的 currentVersion。path 为本机绝对路径，note 为此版说明。保留历史、资料和授权，冲突后先核对。")]

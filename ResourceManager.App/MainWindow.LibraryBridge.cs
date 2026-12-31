@@ -215,7 +215,14 @@ public partial class MainWindow
             throw new InvalidOperationException("library_software_categories_require_server_0.14.2");
         var description = Optional(args, "description", 1000);
         var cover = Optional(args, "coverPath", 32700);
+        var style = Optional(args, "coverStyle", 16);
+        var title = Optional(args, "coverTitle", 20);
+        var badge = Optional(args, "coverBadge", 10);
         var clear = OptionalBool(args, "clearCover") == true;
+        if (style is not (null or "auto" or "project")) throw new ArgumentException("coverStyle 仅支持 auto 或 project。");
+        if (style != "auto" && (title != null || badge != null)) throw new ArgumentException("coverTitle 和 coverBadge 需要 coverStyle=auto。");
+        if (style == "project" && cover != null) throw new ArgumentException("统一项目封面不能同时指定 coverPath。");
+        if (clear && (cover != null || style != null)) throw new ArgumentException("不能同时清除与设置封面。");
         string[]? tags = null;
         if (args.TryGetProperty("tags", out var value) && value.ValueKind != JsonValueKind.Null)
         {
@@ -226,14 +233,18 @@ public partial class MainWindow
             tags = LibraryCatalog.NormalizeTags(value.EnumerateArray().Select(t => t.GetString()!));
             if (tags.Length == 0 && value.GetArrayLength() != 0) throw new ArgumentException("清空标签请使用 []。");
         }
-        if (item != null && name == null && category == null && description == null && tags == null && cover == null && !clear && folder == null)
+        if (item != null && name == null && category == null && description == null && tags == null && cover == null && style == null && !clear && folder == null)
             throw new ArgumentException("请指定要修改的资料。");
         name ??= item?.Name;
         category ??= item?.Category;
         if (string.IsNullOrEmpty(name) || category == null)
             throw new ArgumentException("请填写名称和资源分类。");
-        if (clear && cover != null) throw new ArgumentException("请勿同时指定 coverPath 和 clearCover。");
-        byte[]? picture = clear ? [] : cover == null ? null : LibraryArtwork.Encode(LocalLibrarySource(cover));
+        byte[]? picture = style switch
+        {
+            "project" => LibraryCoverRenderer.Project(),
+            "auto" => LibraryCoverRenderer.Render(title ?? name, category, badge, cover == null ? null : LocalLibrarySource(cover)),
+            _ => clear ? [] : cover == null ? null : LibraryArtwork.Encode(LocalLibrarySource(cover))
+        };
         return new(name, category, description ?? item?.Description ?? "", item?.Revision ?? 0, picture, tags, folder);
     }
 

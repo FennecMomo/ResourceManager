@@ -19,6 +19,8 @@ description: 使用 ResourceManager 的本机 MCP 操作 Windows 客户端。适
 
 ## 发布和资源库
 
+- AI 上传团队资源库时按 resource-library 的配图规范自动加封面并回查。Windows 1.19.5 起，library_publish / library_edit 对项目交付包和归档包传 coverStyle="project"，其他新资源传 coverStyle="auto"。已有合适封面保留，用户指定的完整封面单传 coverPath。个人发布和普通服务器副本不受影响。
+
 - 发布前用 list_publications 和 get_publication_permissions 核对分组、继承、白名单与各服务器可见范围。publish 需绝对路径，Reference 依赖原件，Copy 创建受管副本。用 get_publication_operation 确认完成。
 - 更换引用时用 replace_publication_reference 和同类型新路径，保留发布 ID、名称、备注与权限，检查 cleanupWarning。撤销用 revoke_publication。delete_group 会影响子树，核对 revokePublications 的选项和默认组权限。
 - Windows 1.19.4 起，library_search、project_list 和 list_websites 的 query 支持拼音和首字母。资源标签和分类参数仍用原值精确筛选。先查 list_servers 的 supportsSoftwareCategories，保存“软件”和“插件”分类需要服务端 0.14.2。

@@ -37,6 +37,21 @@ internal static partial class Program
             var metadata = Path.Combine(git, "config");
             File.WriteAllText(metadata, "fixture");
             await Denied(LibraryPublish(server, metadata, "错误选择", "其他"), "Git 元数据");
+            await Denied(LibraryPublish(server, source, "错误样式", "其他", coverStyle: "wrong"), "coverStyle");
+            var auto = Item(await LibraryPublish(server, source, "程序包", "代码模块", coverStyle: "auto", coverTitle: "视觉模块", coverBadge: "C#"));
+            var preview = (ImageContentBlock)(await LibraryGetCover(server, auto.Id)).Content.Single();
+            Require(auto.HasCover && LibraryArtwork.Decode(preview.DecodedData.ToArray()).PixelWidth == 640, "generated cover round trip");
+            File.WriteAllBytes(Path.Combine(Output, "library-auto-cover.png"), preview.DecodedData.ToArray());
+            await Denied(LibraryEdit(server, auto.Id, auto.Revision, clearCover: true, coverStyle: "project"), "同时");
+            var icon = Item(await LibraryEdit(server, auto.Id, auto.Revision, coverStyle: "auto",
+                coverPath: Path.Combine(Output, "library-auto-cover.png"), coverTitle: "图标测试"));
+            Require(icon.HasCover && icon.Revision > auto.Revision, "icon path embedded into automatic cover");
+            var project = Item(await LibraryEdit(server, auto.Id, icon.Revision, coverStyle: "project"));
+            var archive = (ImageContentBlock)(await LibraryGetCover(server, auto.Id)).Content.Single();
+            Require(project.HasCover && project.Versions.Length == 1 && archive.DecodedData.Span.SequenceEqual(LibraryCoverRenderer.Project()),
+                "fixed project cover without a new file version");
+            var removed = Parse(await LibraryDelete(server, project.Id, project.Revision, 1));
+            await LibraryPurge(server, project.Id, removed.GetProperty("revision").GetInt32(), 1);
             var published = Item(await LibraryPublish(server, source, "模块", "代码模块", "初版", "保留简介", ["C#", "Unity", "unity"]));
             var id = published.Id;
             Require(published.Owner == local && published.Tags!.Length == 2 && published.Versions.Length == 1 &&
