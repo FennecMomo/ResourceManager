@@ -314,11 +314,22 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     frame(g, "sites");
     check(g, Cmd("editSite", 0), true);
     press(g, "editSite");
-    cancel(g);
+    check(g, Cmd("siteRemove", 0), true);
+    edit(g, "siteIntro", "隔离工作区的网站说明");
+    frame(g, "website-edit");
+    press(g, "saveSite");
+    until(g, "manage website", |g| {
+        !g.work.wait("write")
+            && !g.work.wait("sites")
+            && g.work.responses["sites"]["websites"][0]["description"] == "隔离工作区的网站说明"
+    });
     press(g, "addSite");
-    press(g, "applyForm");
-    edit(g, "name", "新网站");
-    cancel(g);
+    edit(g, "siteName", "新网站");
+    click(g, Chooser("siteMode"));
+    click(g, Cmd("option", 1));
+    frame(g, "website-create");
+    check(g, Cmd("saveSite", 0), false);
+    press(g, "cancelSite");
     nav(g, 4);
     frame(g, "published");
     press(g, "publishMenu");

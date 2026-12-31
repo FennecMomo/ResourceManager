@@ -109,6 +109,7 @@ impl Gallery {
                 self.reset_project();
                 self.work.responses["projects"] = V::Null;
                 self.work.responses["sites"] = V::Null;
+                self.work.responses["siteStates"] = V::Null;
                 self.work.mode = 0;
                 if value.is_empty() {
                     self.use_sample()
@@ -269,6 +270,7 @@ impl Gallery {
         if self.tree_command(key, i)
             || self.page_command(key, i)
             || self.server_command(key, i)
+            || self.site_command(key, i)
             || self.editor_command(key, i)
             || self.review_command(key, i)
             || self.library_command(key, i)
@@ -364,31 +366,6 @@ impl Gallery {
                 }
             }
             "select_feedback_target" | "update_website" => {}
-            "manageSite" => {
-                let site = self.work.selection["site"].clone();
-                let params = json!({"serverId":self.work.server(),"websiteId":site["id"],"revision":site["revision"]});
-                match text(&a["action"]) {
-                    "replace" => {
-                        self.present(
-                            Dialog::new("replace_website_package", "替换网站包", "替换", params)
-                                .path("path", "网站 ZIP", false),
-                        )
-                    }
-                    "remove" => self.present(Dialog::confirm(
-                        "remove_website",
-                        "移除网站",
-                        "网站将从工作区下架，托管内容将停止服务。",
-                        params,
-                    )),
-                    _ => self.site_editor(Some(&site), flag(&site, "hosted")),
-                }
-                return;
-            }
-            "pickSite" => {
-                self.work.dialog = None;
-                self.site_editor(None, a["kind"] == "package");
-                return;
-            }
             "connectLan" => {
                 self.submit("connect_peer", a);
                 return;

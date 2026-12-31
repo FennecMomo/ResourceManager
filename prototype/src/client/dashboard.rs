@@ -80,6 +80,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_site_ip" | "ui_websites" | "ui_site_states" => websites::execute(h, op, a),
         "ui_directory" => {
             let id = arg(a, "resourceId")?;
             let item = h

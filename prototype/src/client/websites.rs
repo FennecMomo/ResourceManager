@@ -50,9 +50,76 @@ fn info(h: &Hub, b: &V, site: &V) -> Result<V> {
     }
     Ok(v)
 }
+fn reachable(site: &V) -> Result<String> {
+    let url = arg(site, "address")?;
+    let result: String = if site["running"] == false {
+        "未运行".into()
+    } else {
+        // Never attach workspace credentials to a hosted or external page.
+        let checked = wire::send("HEAD", url, &[], &[]).and_then(|r| {
+            if matches!(r.status().as_u16(), 405 | 501) {
+                wire::send("GET", url, &[], &[])
+            } else {
+                Ok(r)
+            }
+        });
+        match checked.map(|r| r.status().as_u16()) {
+            Ok(200..=399) => "在线".into(),
+            Ok(401 | 403) => "需授权".into(),
+            Ok(n) => format!("HTTP {n}"),
+            Err(_) => "无法连接".into(),
+        }
+    };
+    Ok(result)
+}
+fn status_list(h: &Hub, b: &V, sites: &[V]) -> Result<V> {
+    use std::sync::atomic::AtomicUsize;
+    let statuses = Mutex::new(json!({}));
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..sites.len().min(4) {
+            scope.spawn(|| {
+                while let Some(row) = sites.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let Ok(site) = info(h, b, row) else { continue };
+                    let link = text(&site["address"]);
+                    if !flag(&site, "hosted")
+                        && (flag(&h.config, "offlineUpdates") || link.contains(".invalid/"))
+                    {
+                        continue;
+                    }
+                    let state = reachable(&site).unwrap_or_else(|_| "无法连接".into());
+                    statuses.lock().unwrap()[text(&site["id"])] = json!(state);
+                }
+            });
+        }
+    });
+    Ok(statuses.into_inner().unwrap())
+}
 pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     let b = workspace::bound(h, a)?;
     let b = &b;
+    if op == "ui_site_ip" {
+        let endpoint = url::Url::parse(arg(b, "address")?)?;
+        let ip = endpoint
+            .host_str()
+            .unwrap_or_default()
+            .parse::<std::net::Ipv4Addr>()
+            .map_err(|_| "请手动填写本机 IP 和端口")?;
+        if !ip.is_private() {
+            return Err("请直接填写本机的局域网 IP 和端口。".into());
+        }
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+        socket.connect((ip, endpoint.port_or_known_default().unwrap_or(80)))?;
+        let local = socket.local_addr()?.ip();
+        let old = text(&a["url"]).trim();
+        let mut uri = url::Url::parse(if old.is_empty() {
+            "http://127.0.0.1"
+        } else {
+            old
+        })?;
+        uri.set_ip_host(local).map_err(|_| "地址无效")?;
+        return Ok(json!({"address":external(uri.as_str())?}));
+    }
     let mut draft = json!({"name":text(&a["name"]).trim(),"description":text(&a["description"]).trim(),"address":null,"id":null,"revision":0});
     if op == "publish_website" {
         draft["address"] = json!(external(arg(a, "address")?)?)
@@ -60,7 +127,10 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     if !matches!(op, "deploy_website" | "publish_website") {
         let items = get(h, b, "websites")?;
         let list = items.as_array().ok_or("网站清单有误")?;
-        if op == "list_websites" {
+        if op == "ui_site_states" {
+            return status_list(h, b, list);
+        }
+        if matches!(op, "list_websites" | "ui_websites") {
             let mut sites = Vec::new();
             for site in list {
                 let v = info(h, b, site)?;
@@ -68,7 +138,11 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                     sites.push(v);
                 }
             }
-            let mut out = page("websites", a, sites, 100);
+            let mut out = if op == "ui_websites" {
+                json!({"websites":sites,"total":sites.len()})
+            } else {
+                page("websites", a, sites, 100)
+            };
             out["serverId"] = b["id"].clone();
             return Ok(out);
         }
@@ -76,25 +150,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
         let previous = list.iter().find(|s| s["id"] == key).ok_or("找不到网站")?;
         let site = info(h, b, previous)?;
         if op == "check_website" {
-            let url = arg(&site, "address")?;
-            let result = if site["running"] == false {
-                "未运行".into()
-            } else {
-                // Never attach workspace credentials to a hosted or external page.
-                let checked = wire::send("HEAD", url, &[], &[]).and_then(|r| {
-                    if matches!(r.status().as_u16(), 405 | 501) {
-                        wire::send("GET", url, &[], &[])
-                    } else {
-                        Ok(r)
-                    }
-                });
-                match checked.map(|r| r.status().as_u16()) {
-                    Ok(200..=399) => "在线".into(),
-                    Ok(401 | 403) => "需授权".into(),
-                    Ok(n) => format!("HTTP {n}"),
-                    Err(_) => "无法连接".into(),
-                }
-            };
+            let result = reachable(&site)?;
             return Ok(json!({"website":site,"status":result,"serverId":b["id"]}));
         }
         if !flag(&site, "canManage") {

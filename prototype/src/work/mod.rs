@@ -13,6 +13,7 @@ mod projects;
 mod review;
 mod settings;
 mod shell;
+mod sites;
 mod software;
 mod tree;
 mod workspace;
@@ -464,11 +465,9 @@ impl Gallery {
                     self.load_live()
                 }
             }
-            5 if !sid.is_empty() => self.rpc(
-                "sites",
-                "list_websites",
-                json!({"serverId":sid,"limit":100}),
-            ),
+            5 if !sid.is_empty() => {
+                self.rpc("sites", "ui_websites", json!({"serverId":sid,"limit":100}))
+            }
             6 => self.load_messages(),
             9 => self.rpc("storage", "get_storage", json!({})),
             _ => {}
@@ -482,6 +481,9 @@ impl Gallery {
         self.offsets[Area::Body as usize] = 0;
         self.offsets[Area::Side as usize] = 0;
         self.offsets[Area::ResourceX as usize] = 0;
+        if tab != 5 {
+            self.work.selection["siteEditing"] = V::Null;
+        }
         if tab != 0 {
             if self.library.choosing.take().is_some() {
                 self.filter(self.catalog.scope);
@@ -768,6 +770,7 @@ impl Gallery {
             self.load_live();
         }
         if cmd.contains("website") {
+            self.end_website();
             self.reload_tab();
         }
         if cmd.contains("ai_") {
@@ -1056,6 +1059,23 @@ impl Gallery {
                     continue;
                 }
                 "sites" | "projects" if data["serverId"] != self.work.server() => continue,
+                "sites" => {
+                    if !self.work.wait("siteStates") {
+                        self.rpc(
+                            "siteStates",
+                            "ui_site_states",
+                            json!({"serverId":self.work.server()}),
+                        );
+                    }
+                }
+                "siteIp" => {
+                    if self.work.selection["siteEditing"] == true
+                        && args["serverId"] == self.work.selection["siteBinding"]
+                    {
+                        self.work.fields["siteAddress"] = data["address"].clone();
+                    }
+                }
+                "siteStates" | "siteCheck" if args["serverId"] != self.work.server() => continue,
                 "projects" => self.update_project(&data),
                 "serverFiles" if args["serverId"] != self.work.selection["deviceSource"] => {
                     continue;
@@ -1080,6 +1100,8 @@ impl Gallery {
                     self.work.selection["owner"] = json!(owner.unwrap_or(0));
                 }
                 "siteCheck" => {
+                    self.work.responses["siteStates"][text(&data["website"]["id"])] =
+                        data["status"].clone();
                     self.notice = format!(
                         "{}    ·    {}",
                         text(&data["website"]["name"]),
