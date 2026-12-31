@@ -15,7 +15,16 @@ impl Gallery {
         self.offsets[a as usize] = value.clamp(0, max);
     }
     pub fn filter(&mut self, scope: usize) {
-        self.catalog.apply(scope);
+        if self.library.choosing.is_some() {
+            self.catalog.apply(GLOBAL);
+            let catalog = &mut self.catalog;
+            catalog
+                .hits
+                .retain(|&i| !catalog.items[i].paths.contains(&catalog.folders[scope]));
+            catalog.scope = scope;
+        } else {
+            self.catalog.apply(scope);
+        }
         self.selected = self.catalog.hits.first().copied();
         self.library.version = 0;
         self.offsets[Area::Grid as usize] = 0;
@@ -27,6 +36,7 @@ impl Gallery {
         self.filter(self.catalog.scope);
     }
     fn select_scope(&mut self, n: usize) {
+        self.library.choosing = None;
         self.catalog.filters = Default::default();
         self.filter(n);
         if n > GLOBAL {

@@ -559,9 +559,12 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
             if g.work.picker.take().is_some() {
             } else if g.work.dialog.is_some() && !g.work.wait("write") {
                 g.work.dialog = None;
-            } else if g.work.overlay.is_some() {
+            } else if g.work.overlay.is_some() && !g.work.wait("write") {
                 g.close_panel();
+            } else if g.library.choosing.take().is_some() {
+                g.filter(g.catalog.scope);
             }
+
             g.dismiss();
         } else if key == VK_RETURN && g.work.field.is_some_and(|f| f.1) {
             if g.work.field == Some(("compose", true)) && GetKeyState(VK_SHIFT as i32) >= 0 {

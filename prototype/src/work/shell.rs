@@ -2,6 +2,13 @@ use super::*;
 
 impl Gallery {
     pub fn draw_page(&self, c: &mut Canvas) {
+        if self.pages.tab == 0
+            && let Some(sub @ ("libraryEdit" | "inbox" | "trash" | "folderRights" | "proposal")) =
+                self.work.overlay
+        {
+            self.library_workspace(c, sub);
+            return;
+        }
         match self.pages.tab {
             0 if self.work.mode == 1 => self.project_page(c),
             0 => self.library_page(c),
@@ -31,7 +38,10 @@ impl Gallery {
         let Some(name) = self.work.overlay else {
             return;
         };
-        if name == "software" {
+        if matches!(
+            name,
+            "software" | "libraryEdit" | "inbox" | "trash" | "folderRights" | "proposal"
+        ) {
             return;
         }
         let f = c.f;
@@ -44,8 +54,6 @@ impl Gallery {
             "uploads" => "上传任务",
 
             "photo" => "图片预览",
-            "trash" => "我的回收站",
-            "inbox" => "申请与修改意见",
             "diagnose" => "连接诊断",
             "git" => "本地工程",
             "gitHistory" => "提交记录",
@@ -53,7 +61,6 @@ impl Gallery {
             "calendar" => "选择日期",
             "clock" => "选择时间",
             "permission" => "权限设置",
-            "libraryEdit" => "编辑资源",
             "chatPublish" => "发送资源",
             "feedbackHistory" => "反馈详情",
             "serverFiles" => "服务器资源",
@@ -79,7 +86,7 @@ impl Gallery {
             "uploads" => self.queue_page(c, true),
             "ai" | "scopes" | "chatPublish" | "photo" => self.chat_panel(c, body, name),
             "clientUpdate" | "feedbackHistory" | "diagnose" => self.settings_panel(c, body, name),
-            "trash" | "inbox" | "updates" | "libraryEdit" => self.library_panel(c, body, name),
+            "updates" => self.library_updates(c, body),
             "git" | "gitHistory" | "gitMembers" => self.git_panel(c, body, name),
             "calendar" | "clock" | "notifications" => self.personal_panel(c, body, name),
             _ => {}
@@ -92,6 +99,7 @@ impl Gallery {
         }
         match key {
             "server" | "librarySource" => {
+                self.library.choosing = None;
                 self.work.selection["server"] = json!(value);
                 self.work.selection["loaded"] = json!(value);
                 self.reset_project();
@@ -106,6 +114,10 @@ impl Gallery {
             }
             "publishFiles" | "uploadFiles" => {
                 self.work.ext = Some(External::Choose(key, value == "directory"))
+            }
+            "libStyle" | "libCategory" => {
+                self.work.set(key, json!(value));
+                self.cover_preview();
             }
             "repo" => self.repo(value),
             "appPolicy" => self.update_policy(value),
@@ -192,6 +204,15 @@ impl Gallery {
             Cmd("aiSetup", _) => self.rpc("aiSetup", "ui_ai_config", json!({})),
             Cmd(key, i) => self.do_command(key, i),
             Refresh if !self.work.server().is_empty() => self.reload_tab(),
+            Tree(n) if self.library.choosing.is_some() => {
+                self.library.choosing = None;
+                if n == crate::catalog::PROJECTS {
+                    self.project_dir("");
+                } else {
+                    self.catalog.filters = Default::default();
+                    self.filter(n);
+                }
+            }
             Tree(crate::catalog::PROJECTS) => {
                 self.project_dir("");
             }
@@ -236,6 +257,8 @@ impl Gallery {
     fn do_command(&mut self, key: &'static str, i: usize) {
         if self.page_command(key, i)
             || self.server_command(key, i)
+            || self.editor_command(key, i)
+            || self.review_command(key, i)
             || self.library_command(key, i)
             || self.project_command(key, i)
             || self.chat_command(key, i)

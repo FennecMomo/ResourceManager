@@ -1,5 +1,6 @@
 //! Shared desktop state and asynchronous, explicitly scoped operations.
 mod chat;
+mod editor;
 mod files;
 mod forms;
 mod library;
@@ -8,6 +9,7 @@ mod personal;
 pub mod platform;
 mod progress;
 mod projects;
+mod review;
 mod settings;
 mod shell;
 mod software;
@@ -305,6 +307,8 @@ impl Gallery {
             && !matches!(
                 topic,
                 "picture"
+                    | "coverPreview"
+                    | "requests"
                     | "preview"
                     | "detail"
                     | "reports"
@@ -475,6 +479,9 @@ impl Gallery {
         self.offsets[Area::Body as usize] = 0;
         self.offsets[Area::Side as usize] = 0;
         if tab != 0 {
+            if self.library.choosing.take().is_some() {
+                self.filter(self.catalog.scope);
+            }
             self.work.mode = 0;
         }
         let before = self.pages.tab;
@@ -576,6 +583,11 @@ impl Gallery {
             }
             "library_list_requests" | "library_review_requests" => self.requests(),
             "library_restore" | "library_purge" => self.trash(),
+            "library_ignore_update" => self.rpc(
+                "reports",
+                "library_check_updates",
+                json!({"serverId":args["serverId"]}),
+            ),
             "send_message" | "send_resource_card" => {
                 if args["deviceId"] == self.work.device()
                     && cmd == "send_message"
@@ -666,6 +678,22 @@ impl Gallery {
                 self.work.responses["gitState"] = V::Null;
                 self.load_projects();
             }
+            "library_propose_change" => {
+                self.close_panel();
+                self.notice = "已提交，可在申请与修改意见中查看进度。".into();
+            }
+            "library_set_editor" => {
+                self.work.fields["libGrant"] = V::Null;
+                self.work.fields["libRevision"] = data["item"]["revision"].clone();
+            }
+            "library_set_project_member" => {
+                self.work.fields["folderGrant"] = V::Null;
+            }
+            "library_reference" => {
+                self.library.choosing = None;
+                self.catalog.filters = Default::default();
+                self.work.selection["reveal"] = data["itemId"].clone();
+            }
             "library_create_folder" | "library_rename_folder" => {
                 self.work.selection["openFolder"] = data["path"].clone()
             }
@@ -678,7 +706,6 @@ impl Gallery {
             | "library_commit"
             | "library_edit"
             | "library_move"
-            | "library_set_editor"
             | "library_set_visibility" => {
                 if self.work.overlay == Some("libraryEdit") {
                     self.close_panel();
@@ -743,6 +770,8 @@ impl Gallery {
             }
             if matches!(self.pages.tab, 0 | 5)
                 && self.work.dialog.is_none()
+                && self.work.overlay.is_none()
+                && self.library.choosing.is_none()
                 && now.duration_since(self.work.last_sync) > Duration::from_secs(15)
             {
                 self.work.last_sync = now;
@@ -894,8 +923,34 @@ impl Gallery {
                     }
                 }
                 "picture" => {
+                    if !flag(&data, "hasCover") {
+                        self.work
+                            .marks
+                            .insert(format!("missing:{}", text(&args["itemId"])));
+                        continue;
+                    }
                     if args["serverId"] == self.work.server() {
-                        self.images.invalidate(text(&args["itemId"]), &self.catalog);
+                        let id = text(&args["itemId"]);
+                        if let Some(i) =
+                            self.catalog.items.iter().position(|it| {
+                                it.id == id && it.meta["revision"] == args["revision"]
+                            })
+                        {
+                            self.work.marks.remove(&format!("refresh:{id}"));
+                            if let Some(next) =
+                                Image::load(&self.directory.join(format!("{id}.img")))
+                            {
+                                if self.work.overlay == Some("libraryEdit")
+                                    && self.work.fields["libId"] == id
+                                    && self.work.fields["libStyle"] == "keep"
+                                {
+                                    self.work.image = next.duplicate();
+                                }
+                                self.images.entries.insert(i, (next, 0));
+                            } else {
+                                self.images.invalidate(id, &self.catalog);
+                            }
+                        }
                     }
                     changed = true;
                     continue;
@@ -917,7 +972,19 @@ impl Gallery {
                         self.offsets[Area::Body as usize] = 1_000_000;
                     }
                 }
-                "preview" | "avatar" | "chatThumb" | "coverPreview" => {
+                "coverPreview" => {
+                    if self.work.overlay == Some("libraryEdit")
+                        && self.work.fields["libStyle"] == args["style"]
+                        && args["itemId"] == self.work.fields["libId"]
+                    {
+                        self.work.image = crate::client::wire::un64(text(&data["_image"]))
+                            .ok()
+                            .and_then(|b| Image::bytes(&b, 640));
+                        changed = true;
+                    }
+                    continue;
+                }
+                "preview" | "avatar" | "chatThumb" => {
                     self.picture_result(topic, &args, &data);
                     changed = true;
                     continue;

@@ -96,7 +96,8 @@ fn enrichment(h: &Hub, mut cat: V) -> Result<V> {
         f["canDelete"] = json!(manage && empty);
         f["canWork"] = json!(work);
         f["canAdd"] = json!(work || ancestor["projectMembers"].is_null());
-        f["canManageMembers"] = json!(f["parentId"] == "" && f["owner"] == h.device());
+        f["canManageMembers"] = json!(ancestor["owner"] == h.device());
+        f["projectId"] = ancestor["id"].clone();
     }
     folders.sort_by(|a, b| text(&a["path"]).cmp(text(&b["path"])));
     cat["folders"] = json!(folders);
@@ -222,6 +223,7 @@ pub fn cache(h: &Hub, b: &V) -> Result<V> {
     for item in items.as_array_mut().ok_or("无效资源清单")? {
         let mut meta = describe(h, b, &cat, item);
         meta.as_object_mut().unwrap().remove("item");
+        meta.as_object_mut().unwrap().remove("eligibleEditors");
         item["permissions"] = meta;
         let id = require_id(arg(item, "id")?)?;
         let revision = number(item, "revision", 0);
@@ -331,11 +333,21 @@ fn upload(h: &Hub, b: &V, cat: &V, a: &V, prev: &V) -> Result<V> {
     if !add && prev["versions"][0]["number"] != a["baseVersion"] {
         return Err("版本冲突，请核对后提交".into());
     }
-    let category = if add {
+    let with_details = add || a["name"].is_string();
+    if !add && with_details && a["revision"] != prev["revision"] {
+        return Err("资源资料已变化，请刷新后重新提交".into());
+    }
+    let category = if with_details {
         arg(a, "category")?
     } else {
         arg(prev, "category")?
     };
+    if matches!(category, "软件" | "插件") && b["supportsSoftwareCategories"] != true {
+        return Err("保存软件或插件需要服务端 0.14.2 或更高版本".into());
+    }
+    if category == "Skill" && b["supportsLibrarySkills"] != true {
+        return Err("服务器尚不支持 SkillsHub".into());
+    }
     if category == "Skill" {
         let p = Path::new(path);
         let entry = if p.is_dir() {
@@ -351,15 +363,20 @@ fn upload(h: &Hub, b: &V, cat: &V, a: &V, prev: &V) -> Result<V> {
             return Err("Skill 根目录必须包含非空 SKILL.md".into());
         }
     }
-    let details = if add {
-        edit(h, a, prev, Some(resolve(cat, text(&a["folder"]), true)?))?
+    let details = if with_details {
+        let folder = if add || a["folder"].is_string() {
+            Some(resolve(cat, text(&a["folder"]), true)?)
+        } else {
+            None
+        };
+        edit(h, a, prev, folder)?
     } else {
         V::Null
     };
     let job = transfer::store_for_library(h, b, path)?;
     let key = arg(&job, "id")?;
     let info = json!({"id":text(&prev["id"]),"baseVersion":number(a,"baseVersion",0),"storage":key,
-        "name":if add{arg(a,"name")?}else{arg(prev,"name")?},"category":category,"note":text(&a["note"]),"details":details});
+        "name":if with_details{arg(a,"name")?}else{arg(prev,"name")?},"category":category,"note":text(&a["note"]),"details":details});
     match request(h, b, "POST", "library", info) {
         Ok(item) => {
             h.store.remove("uploads", "id", key)?;
@@ -465,7 +482,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             }
         });
     }
-    if op == "library_list_requests" {
+    if matches!(op, "library_list_requests" | "ui_requests") {
         let list = get(h, b, "library/requests")?;
         let filter = a["filter"].as_str().unwrap_or("pending");
         let selected = list
@@ -479,7 +496,12 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             })
             .cloned()
             .collect();
-        let mut data = page("requests", a, selected, 20);
+        let mut data = page(
+            "requests",
+            a,
+            selected,
+            if op == "ui_requests" { 200 } else { 20 },
+        );
         data["filter"] = json!(filter);
         return Ok(data);
     }

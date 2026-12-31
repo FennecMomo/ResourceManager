@@ -29,6 +29,17 @@ impl Drop for Source {
     }
 }
 impl Image {
+    pub fn duplicate(&self) -> Option<Self> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CopyImage, IMAGE_BITMAP, LR_CREATEDIBSECTION,
+        };
+        let copy = unsafe { CopyImage(self.0, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION) };
+        if copy.is_null() {
+            None
+        } else {
+            Some(Self(copy, self.1, self.2))
+        }
+    }
     pub fn bytes(bytes: &[u8], max: u32) -> Option<Self> {
         let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
             .with_guessed_format()

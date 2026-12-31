@@ -125,7 +125,18 @@ pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
             Ok(json!({"count":count,"failures":failures}))
         }
         "ui_start_files" | "ui_files" | "ui_cancel_files" => batch::dispatch(h, op, a),
-        "ui_download_item" => library::execute(h, op, a),
+        "ui_download_item" | "ui_requests" => library::execute(h, op, a),
+        "ui_preview_cover" => {
+            let bytes = match text(&a["style"]) {
+                "project" => {
+                    include_bytes!("../../../ResourceManager.App/Assets/Ai/ProjectCover.png")
+                        .to_vec()
+                }
+                "image" => art::picture(&share::source(h, arg(a, "path")?)?)?,
+                _ => art::render(text(&a["name"]), text(&a["category"]), "", "")?,
+            };
+            Ok(json!({"_image":wire::b64(bytes)}))
+        }
         "ui_check_apps" => {
             let mut checked = 0;
             for id in library::rows(a, "instances") {

@@ -586,18 +586,35 @@ impl Gallery {
                 }
             }
             "libCover" => {
-                self.work.image = Image::load(&p);
-                if self.work.image.is_some() {
-                    self.work.set(k, json!(p));
-                    self.work.fields["libStyle"] = json!("image");
-                } else {
-                    self.work.error = "无法读取封面图片".into();
-                }
+                self.work.set(k, json!(p));
+                self.work.fields["libStyle"] = json!("image");
+                self.cover_preview();
             }
             "libPath" => {
-                if self.work.fields["libName"] == "" {
+                if text(&self.work.fields["libName"]).is_empty() {
                     self.work.fields["libName"] =
-                        json!(p.file_stem().and_then(|v| v.to_str()).unwrap_or_default());
+                        json!(p.file_stem().and_then(|s| s.to_str()).unwrap_or_default());
+                }
+                let image = p.extension().is_some_and(|s| {
+                    matches!(
+                        s.to_string_lossy().to_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "bmp" | "webp"
+                    )
+                });
+                if image
+                    && self.work.fields["libStyle"] == "keep"
+                    && self.work.fields["libCategory"] != "Skill"
+                    && (self.work.fields["libId"].is_null()
+                        || self
+                            .selected
+                            .is_some_and(|i| self.catalog.items[i].meta["hasCover"] != true))
+                {
+                    if self.work.fields["libId"].is_null() {
+                        self.work.fields["libCategory"] = json!("图像");
+                    }
+                    self.work.fields["libStyle"] = json!("image");
+                    self.work.fields["libCover"] = json!(p);
+                    self.cover_preview();
                 }
                 self.work.set(k, json!(p));
             }

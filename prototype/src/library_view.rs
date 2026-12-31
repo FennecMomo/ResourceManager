@@ -14,6 +14,7 @@ pub struct Library {
     pub preferred: i32,
     pub closed: BTreeSet<usize>,
     pub version: usize,
+    pub choosing: Option<String>,
 }
 pub struct Geometry {
     pub navigation: Rect,
@@ -153,7 +154,11 @@ impl Gallery {
             Subtle,
             self.live(),
         );
-        if self.live() && self.work.mode == 0 && !current.is_null() {
+        if self.live()
+            && self.library.choosing.is_none()
+            && self.work.mode == 0
+            && !current.is_null()
+        {
             if current["canManage"] == true {
                 bottom -= 38;
                 c.button(
@@ -371,13 +376,22 @@ impl Gallery {
         let cat = &self.catalog;
         let r = g.grid;
         let title = cat.folders[cat.scope].replace('/', " / ");
+        let title = if self.library.choosing.is_some() {
+            format!("为「{title}」选择全局资源")
+        } else {
+            title
+        };
         let mut space = g.detail.right() - r.x - 96;
         if self.live() && self.current_folder()["canAdd"] == true {
             space -= 114;
             c.button(
                 rect(g.detail.right() - 191, 166, 110, 31),
                 Cmd("reference", 0),
-                "引用全局资源",
+                if self.library.choosing.is_some() {
+                    "取消引用"
+                } else {
+                    "引用全局资源"
+                },
                 Secondary,
                 true,
             );
@@ -425,7 +439,9 @@ impl Gallery {
                 c.box_fill(tile, 12, edge, top, bottom);
                 let version = &item.versions[0];
                 let kind = format!("{}   v{}", item.category, item.versions.len());
-                let link = cat.scope > GLOBAL && item.paths[0] == "全局资源";
+                let link = self.library.choosing.is_none()
+                    && cat.scope > GLOBAL
+                    && item.paths[0] == "全局资源";
                 let count = item
                     .downloads
                     .map(|n| format!("下载 {n}"))
@@ -499,7 +515,16 @@ impl Gallery {
         let can = |k: &str| self.live() && perms[k] == true;
         let writable = item.mine || can("canEdit") || can("canDelete");
         let mut left = actions.x;
-        if writable {
+        let reference = self.library.choosing.is_some();
+        if reference {
+            c.button(
+                actions,
+                Cmd("confirmReference", 0),
+                "引用到当前目录",
+                Primary,
+                self.live() && !self.work.wait("write"),
+            );
+        } else if writable {
             let part = actions.w / 3;
             c.button(
                 rect(left, actions.y, part - 4, 38),
@@ -525,17 +550,19 @@ impl Gallery {
             );
             left += part * 2;
         }
-        c.button(
-            rect(left, actions.y, actions.right() - left, 38),
-            if self.live() {
-                Cmd("downloadItem", 0)
-            } else {
-                Disabled("从快照下载原件")
-            },
-            "下载此版本",
-            Primary,
-            self.live() && (item.availability.is_empty() || item.mine),
-        );
+        if !reference {
+            c.button(
+                rect(left, actions.y, actions.right() - left, 38),
+                if self.live() {
+                    Cmd("downloadItem", 0)
+                } else {
+                    Disabled("从快照下载原件")
+                },
+                "下载此版本",
+                Primary,
+                self.live() && (item.availability.is_empty() || item.mine),
+            );
+        }
         let body = rect(
             actions.x,
             r.y + 16,
@@ -558,57 +585,59 @@ impl Gallery {
                 0,
                 MUTED,
             ) + 8;
-            if item.mine {
-                c.button(
-                    rect(x, y, 80, 31),
-                    if self.live() {
-                        Cmd("visibility", 0)
-                    } else {
-                        Disabled("改变资源可见性")
-                    },
-                    if item.availability.is_empty() {
-                        "关闭资源"
-                    } else {
-                        "开放资源"
-                    },
-                    Subtle,
-                    can("canSetVisibility"),
-                );
-                if can("canManageEditors") {
+            if !reference {
+                if item.mine {
                     c.button(
-                        rect(x + 86, y, 94, 31),
-                        Cmd("editor", 0),
-                        "编辑权限",
+                        rect(x, y, 80, 31),
+                        if self.live() {
+                            Cmd("visibility", 0)
+                        } else {
+                            Disabled("改变资源可见性")
+                        },
+                        if item.availability.is_empty() {
+                            "关闭资源"
+                        } else {
+                            "开放资源"
+                        },
                         Subtle,
-                        true,
+                        can("canSetVisibility"),
+                    );
+                    if can("canManageEditors") {
+                        c.button(
+                            rect(x + 86, y, 94, 31),
+                            Cmd("editor", 0),
+                            "编辑权限",
+                            Subtle,
+                            true,
+                        );
+                    }
+                } else {
+                    c.button(
+                        rect(x, y, 98, 31),
+                        if self.live() {
+                            Cmd("ask", 0)
+                        } else {
+                            Disabled("申请修改权限")
+                        },
+                        "申请修改权限",
+                        Subtle,
+                        can("canRequestEdit"),
+                    );
+                    c.button(
+                        rect(x + 104, y, 85, 31),
+                        if self.live() {
+                            Cmd("suggest", 0)
+                        } else {
+                            Disabled("提修改意见")
+                        },
+                        "提修改意见",
+                        Subtle,
+                        can("canSuggest"),
                     );
                 }
-            } else {
-                c.button(
-                    rect(x, y, 98, 31),
-                    if self.live() {
-                        Cmd("ask", 0)
-                    } else {
-                        Disabled("申请修改权限")
-                    },
-                    "申请修改权限",
-                    Subtle,
-                    can("canRequestEdit"),
-                );
-                c.button(
-                    rect(x + 104, y, 85, 31),
-                    if self.live() {
-                        Cmd("suggest", 0)
-                    } else {
-                        Disabled("提修改意见")
-                    },
-                    "提修改意见",
-                    Subtle,
-                    can("canSuggest"),
-                );
+                y += 37;
             }
-            y += 37;
-            let linked = self.catalog.scope > GLOBAL && item.paths[0] == "全局资源";
+            let linked = !reference && self.catalog.scope > GLOBAL && item.paths[0] == "全局资源";
             let origin = if linked {
                 "来自全局资源 · 跟随最新版本".into()
             } else {
@@ -767,7 +796,9 @@ impl Gallery {
             },
             "＋  新建资源",
             Primary,
-            self.live(),
+            self.live()
+                && self.library.choosing.is_none()
+                && self.current_folder()["canAdd"] != false,
         );
         self.tree(c, &g);
         if self.live() && self.work.first_running().is_none() {

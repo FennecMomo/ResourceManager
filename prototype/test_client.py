@@ -818,7 +818,7 @@ def desktop(t):
     (t/'sample/library.json').write_text('{"folders":[],"items":[],"references":[]}',encoding='utf8')
     (t/'sample/display.json').write_text('{"name":"只读演示"}',encoding='utf8')
     if sample.exists():
-        for f in sample.glob("default*.png"):shutil.copyfile(f,t/'sample'/f.name)
+        if (sample/'artwork').exists():shutil.copytree(sample/'artwork',t/'sample/artwork')
     folder=t/'本地仓库'
     folder.mkdir()
     (folder/'装配说明.md').write_text('关联测试\n',encoding='utf8')
@@ -829,7 +829,8 @@ def desktop(t):
         a.rpc('connect_server',serverId=sid)
         a.rpc('connect_peer',address=b.addr)
         a.rpc('library_create_folder',name='独立项目',serverId=sid)
-        a.rpc('library_publish',name='私有资料',path=str(src),description='回归用资料',category='其他',tags=['试验'],coverStyle='auto',serverId=sid)
+        own=a.rpc('library_publish',name='私有资料',path=str(src),description='回归用资料',category='其他',tags=['试验'],coverStyle='auto',serverId=sid)
+        b.rpc('library_propose_change',serverId=bid,itemId=own['item']['id'],requestEdit=False,message='修改说明')
         b.rpc('library_publish',name='对照资源',path=str(src),category='其他',serverId=bid)
         a.rpc('project_create',name='机械臂',teamAlias="装配",teamDirectory="实训/机械",serverId=sid)
         a.rpc('publish_website',serverId=sid,name='隔离站点',address='https://rm-test.invalid/preview')
@@ -854,6 +855,13 @@ def desktop(t):
         assert a.rpc("list_feedback")['feedback'][0]['title']=='隔离界面反馈'
         assert a.rpc("project_list",serverId=sid)['projects'][0]['displayName']=='本机装配'
         assert a.rpc('library_search',serverId=sid,query='新增资源')['total']==1
+        ownid=own['item']['id']
+        current=a.rpc('library_get',serverId=sid,itemId=ownid)
+        assert current['item']['description']=='资料和文件同一次更新' and current['currentVersion']==2 and current['item']['tags']==['保存','二版'],current
+        for version,expect in [(1,src),(2,t/'第二版.txt')]:
+            result=b.rpc('library_fetch',serverId=bid,itemId=ownid,version=version,targetDirectory=str(t))
+            assert Path(result['path']).read_bytes()==expect.read_bytes()
+        assert a.rpc('library_list_requests',serverId=sid,filter='handled')['total']==1
         print('PASS hidden window writes verified via separate API reader',a.p.pid)
 
 def queue(t):

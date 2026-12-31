@@ -93,7 +93,12 @@ fn library(g: &mut Gallery, t: &std::path::Path) {
     click(g, Card(other));
     check(g, Cmd("ask", 0), true);
     press(g, "ask");
-    cancel(g);
+    frame(g, "proposal");
+    edit(g, "libReason", "申请补充说明");
+    press(g, "submitProposal");
+    until(g, "send proposal", |g| {
+        g.work.overlay.is_none() && !g.work.wait("live")
+    });
     assert!(g.layout.target(Cmd("editItem", 0)).is_none());
     click(g, Card(mine));
     check(g, Cmd("editItem", 0), true);
@@ -104,7 +109,70 @@ fn library(g: &mut Gallery, t: &std::path::Path) {
     until(g, "edit resource", |g| {
         g.work.overlay.is_none() && g.catalog.items.iter().any(|r| r.desc == "独立验证的描述")
     });
+    press(g, "editItem");
+    press(g, "grantEditor");
+    until(g, "grant editor", |g| {
+        !g.work.wait("write")
+            && !g.work.wait("live")
+            && g.layout.target(Cmd("closePanel", 0)).is_some()
+    });
+    g.paint();
+    if g.layout.target(Cmd("removeEditor", 0)).is_none() {
+        drag(g, Area::Panel, true);
+    }
+    press(g, "removeEditor");
+    until(g, "revoke editor", |g| {
+        !g.work.wait("write") && !g.work.wait("live")
+    });
+    let next = t.join("第二版.txt");
+    std::fs::write(&next, "第二版的内容").unwrap();
+    drag(g, Area::Panel, false);
+    g.external_file("libPath", next.clone());
+    g.paint();
+    press(g, "clearSource");
+    assert!(g.work.fields["libPath"].is_null());
+    g.external_file("libPath", next);
+    edit(g, "libIntro", "资料和文件同一次更新");
+    edit(g, "libTags", "保存 二版");
+    edit(g, "libNote", "版本二");
+    assert!(
+        g.work.image.is_some(),
+        "editor cover should survive an access change"
+    );
+    frame(g, "commit");
+    press(g, "submitEdit");
+    until(g, "version + metadata", |g| {
+        g.work.overlay.is_none() && g.catalog.items.iter().any(|r| r.versions.len() == 2)
+    });
     click(g, Tree(5));
+    press(g, "projectMember");
+    frame(g, "folder-grant");
+    press(g, "grantFolder");
+    until(g, "folder grant", |g| {
+        !g.work.wait("write") && !g.work.wait("live")
+    });
+    press(g, "removeFolderGrant");
+    until(g, "folder revoke", |g| {
+        !g.work.wait("write") && !g.work.wait("live")
+    });
+    press(g, "closePanel");
+    press(g, "reference");
+    assert!(g.library.choosing.is_some());
+    frame(g, "reference");
+    let selected = g.catalog.items[g.selected.unwrap()].id.clone();
+    press(g, "confirmReference");
+    until(g, "reference", |g| {
+        g.library.choosing.is_none() && !g.work.wait("live")
+    });
+    assert_eq!(g.catalog.items[g.selected.unwrap()].id, selected);
+    press(g, "reference");
+    assert!(
+        g.catalog
+            .hits
+            .iter()
+            .all(|&i| g.catalog.items[i].id != selected)
+    );
+    press(g, "reference");
     check(g, Cmd("childFolder", 0), true);
     press(g, "childFolder");
     edit(g, "name", "内层目录");
@@ -120,6 +188,9 @@ fn library(g: &mut Gallery, t: &std::path::Path) {
     click(g, Chooser("libStyle"));
     click(g, Cmd("option", 2));
     assert_eq!(g.work.fields["libStyle"], "auto");
+    until(g, "automatic artwork", |g| {
+        !g.work.wait("coverPreview") && g.work.image.is_some()
+    });
     frame(g, "publish");
     press(g, "submitEdit");
     until(g, "publish", |g| {
@@ -141,6 +212,16 @@ fn library(g: &mut Gallery, t: &std::path::Path) {
     press(g, "closePanel");
     press(g, "inbox");
     until(g, "inbox", |g| !g.work.wait("requests"));
+    check(g, Cmd("approveSelection", 0), false);
+    press(g, "reviewAll");
+    frame(g, "requests");
+    check(g, Cmd("approveSelection", 0), true);
+    press(g, "approveSelection");
+    until(g, "review", |g| {
+        !g.work.wait("write")
+            && !g.work.wait("requests")
+            && g.work.responses["requests"]["total"] == 0
+    });
     click(g, Cmd("requestMode", 1));
     until(g, "mode", |g| {
         g.work.responses["requests"]["filter"] == "sent"
