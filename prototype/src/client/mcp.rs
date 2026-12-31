@@ -47,6 +47,9 @@ fn response(root: &Path, req: &V) -> Result<V> {
                     return Err("指定 PID 不是此独立资料的 Rust 核心".into());
                 }
             }
+            if op == "library_fetch" {
+                args["_mcpWaiter"] = json!(std::process::id());
+            }
             let r = crate::service::call(root, json!({"op":"rpc","command":op,"arguments":args}))?;
             if r["success"] != true {
                 return Ok(json!({"isError":true,"content":[{"type":"text","text":r["error"]}]}));

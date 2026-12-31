@@ -608,7 +608,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             })?;
             return Ok(json!({"ignored":true,"itemId":key,"version":a["version"]}));
         }
-        "library_fetch" | "library_download" => {
+        "library_fetch" | "library_download" | "ui_download_item" => {
             let n = number(a, "version", 0);
             let v = rows(item, "versions")
                 .iter()
@@ -622,14 +622,14 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             let data = json!({"serverId":b["id"],"serverStored":true,"source":"server","deviceId":v["author"],"resourceId":v["storage"],
                 "targetDirectory":dir,"fileName":a["fileName"],"library":{"bindingId":b["id"],"serverIdentity":b["serverIdentity"],"serverName":b["name"],
                 "itemId":key,"name":item["name"],"version":v["number"],"note":v["note"],"countDownloads":true,"software":op=="library_download"}});
+            let mut data = data;
+            if op == "library_fetch" {
+                data["_mcpWaiter"] = a["_mcpWaiter"].clone();
+            }
+            if op == "ui_download_item" {
+                return transfer::fetch_to(h, &data, false);
+            }
             let task = transfer::fetch_to(h, &data, true)?;
-            let _ = request(
-                h,
-                b,
-                "POST",
-                &format!("{route}/downloads"),
-                json!({"jobId":task["id"],"storage":v["storage"]}),
-            );
             return Ok(
                 json!({"id":key,"jobId":task["id"],"number":v["number"],"storage":v["storage"],"path":task["targetPath"],"bytes":v["bytes"]}),
             );

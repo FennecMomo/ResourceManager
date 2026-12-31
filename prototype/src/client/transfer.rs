@@ -24,7 +24,13 @@ pub fn recover(h: &Hub) -> Result<()> {
             for row in rows {
                 if matches!(
                     text(&row["status"]),
-                    "上传中" | "下载中" | "准备上传" | "等待下载" | "等待上传" | "准备下载"
+                    "排队中"
+                        | "上传中"
+                        | "下载中"
+                        | "准备上传"
+                        | "等待下载"
+                        | "等待上传"
+                        | "准备下载"
                 ) {
                     row["status"] = json!(PAUSED);
                 }
@@ -227,7 +233,7 @@ pub fn fetch(h: &Hub, src: &V, op: &str, path: &str) -> Result<V> {
         )?)
     }
 }
-fn unique(dir: &Path, name: &str, folder: bool, h: &Hub) -> Result<PathBuf> {
+pub(super) fn unique(dir: &Path, name: &str, folder: bool, h: &Hub) -> Result<PathBuf> {
     if !valid_file(name) {
         return Err("文件名不可用".into());
     }
@@ -248,9 +254,9 @@ fn unique(dir: &Path, name: &str, folder: bool, h: &Hub) -> Result<PathBuf> {
             dir.join(format!("{stem} ({n}){suffix}"))
         };
         if !file.try_exists()?
-            && !existing
-                .iter()
-                .any(|j| j["status"] != DONE && Path::new(text(&j["targetPath"])) == file)
+            && !existing.iter().any(|j| {
+                j["status"] != DONE && local::same(Path::new(text(&j["targetPath"])), &file)
+            })
         {
             return Ok(file);
         }
@@ -653,7 +659,7 @@ fn upload(h: &Hub, row: &mut V) -> Result<()> {
     row["sent"] = json!(total);
     Ok(())
 }
-fn run(h: &Hub, uploading: bool, mut row: V) -> Result<V> {
+pub(super) fn run(h: &Hub, uploading: bool, mut row: V) -> Result<V> {
     let table = if uploading { "uploads" } else { "downloads" };
     let key = arg(&row, "id")?.to_owned();
     let active_key = format!("job:{key}");
@@ -681,6 +687,20 @@ fn run(h: &Hub, uploading: bool, mut row: V) -> Result<V> {
     h.remove_active(&format!("pause:{key}"));
     saved?;
     result?;
+    if !uploading
+        && flag(&row["library"], "countDownloads")
+        && let Ok(binding) = workspace::bound(h, &row)
+        && binding["serverIdentity"] == row["library"]["serverIdentity"]
+        && let Ok(item_id) = require_id(text(&row["library"]["itemId"]))
+    {
+        let _ = workspace::request(
+            h,
+            &binding,
+            "POST",
+            &format!("library/{item_id}/downloads"),
+            json!({"jobId":row["id"],"storage":row["resourceId"]}),
+        );
+    }
     Ok(row)
 }
 pub fn start(h: &Hub, upload: bool, mut row: V, wait: bool) -> Result<V> {
@@ -703,6 +723,7 @@ pub fn start(h: &Hub, upload: bool, mut row: V, wait: bool) -> Result<V> {
     if !upload {
         row["peerId"] = row["deviceId"].clone();
         row["server"] = row["serverId"].clone();
+        return downloads::enqueue(h, row, wait, reservation);
     }
     status(h, if upload { "uploads" } else { "downloads" }, &row)?;
     h.set_active(&key, json!(true));
@@ -837,6 +858,9 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             }
             if h.active(&format!("job:{key}")) == true {
                 h.set_active(&format!("pause:{key}"), json!(true));
+                if !up {
+                    downloads::cancel(h, key, false);
+                }
                 for _ in 0..200 {
                     if h.active(&format!("job:{key}")) != true {
                         break;

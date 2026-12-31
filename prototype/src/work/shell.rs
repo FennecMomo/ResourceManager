@@ -177,6 +177,7 @@ impl Gallery {
                 self.panel("help");
                 self.select_help(0, 0);
             }
+            Cmd("downloadFloat", _) => self.open_active_download(),
             Cmd("closePanel", _) => self.close_panel(),
             Cmd("aiSetup", _) => self.rpc("aiSetup", "ui_ai_config", json!({})),
             Cmd(key, i) => self.do_command(key, i),

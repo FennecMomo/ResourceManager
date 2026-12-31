@@ -770,7 +770,7 @@ impl Gallery {
             self.live(),
         );
         self.tree(c, &g);
-        if self.live() {
+        if self.live() && self.work.first_running().is_none() {
             c.button(
                 rect(f.w - 125, f.h - 85, 106, 32),
                 Cmd("resourceUpdates", 0),

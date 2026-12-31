@@ -73,6 +73,19 @@ fn library(g: &mut Gallery, t: &std::path::Path) {
         g.live() && g.catalog.items.len() == 2
     });
     assert!(g.current_folder().is_null());
+    g.settle();
+    until(g, "download visible covers", |g| {
+        g.work.in_flight.is_empty()
+    });
+    g.settle();
+    assert!(
+        g.catalog
+            .items
+            .iter()
+            .enumerate()
+            .any(|(i, r)| r.meta["hasCover"] == true && g.images.entries.contains_key(&i)),
+        "live cover missing"
+    );
     frame(g, "library");
     check(g, Cmd("newItem", 0), true);
     let other = g.catalog.items.iter().position(|v| !v.mine).unwrap();
@@ -255,12 +268,13 @@ fn devices(g: &mut Gallery) {
     until(g, "favorite", |g| !g.work.rows("favorites").is_empty());
     click(g, Get);
     until(g, "download complete", |g| {
-        g.pages.tab == 3
+        g.pages.tab == 1
             && g.work
                 .rows("downloads")
                 .iter()
                 .any(|j| j["status"] == "已完成")
     });
+    nav(g, 3);
     frame(g, "downloads");
     press(g, "software");
     frame(g, "software");
@@ -444,6 +458,22 @@ pub fn run(g: &mut Gallery) {
             .iter()
             .all(|s| s["id"] == spec["peer"] && s["ip"] == "127.0.0.1")
     );
+    if spec["purpose"] == "queue" {
+        until(g, "queue", |g| {
+            g.work.running_downloads().count() == 3 && g.live()
+        });
+        let first = g.work.first_running().unwrap()["id"].clone();
+        frame(g, "float");
+        check(g, Cmd("downloadFloat", 0), true);
+        press(g, "downloadFloat");
+        assert_eq!(g.pages.tab, 3);
+        assert_eq!(g.work.selection["download"], first);
+        frame(g, "queue");
+        println!(
+            "PASS download float hover/press/cancel, aggregate progress and navigation to the first running job"
+        );
+        return;
+    }
     if spec["purpose"] == "software" {
         nav(g, 3);
         press(g, "software");

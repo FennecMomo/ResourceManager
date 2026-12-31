@@ -342,7 +342,7 @@ impl Gallery {
             let cmd = if source["messageId"].is_string() {
                 "download_message_resource"
             } else if source["itemId"].is_string() {
-                "library_fetch"
+                "ui_download_item"
             } else {
                 "download_resource"
             };

@@ -856,6 +856,76 @@ def desktop(t):
         assert a.rpc('library_search',serverId=sid,query='新增资源')['total']==1
         print('PASS hidden window writes verified via separate API reader',a.p.pid)
 
+def queue(t):
+    """Delay only our temporary workspace's test chunks so queue order is deterministic."""
+    import urllib.parse
+    with workspace(t) as (address,_):
+        peer=urllib.parse.urlsplit(address)
+        release=threading.Event()
+        waiting=threading.Barrier(3,timeout=20)
+        class HoldChunks(http.server.BaseHTTPRequestHandler):
+            def relay(self):
+                raw=self.rfile.read(int(self.headers.get('Content-Length',0)))
+                if self.path.endswith('/storage/read') and raw:
+                    v=json.loads(raw)
+                    if v.get('operation')=='chunk' and not release.is_set():
+                        if not v.get('offset'):time.sleep(.29)
+                        else:
+                            waiting.wait()
+                            release.wait(20)
+                target=http.client.HTTPConnection('127.0.0.1',peer.port,timeout=10)
+                try:
+                    keep={k:v for k,v in self.headers.items() if k.lower() not in {'host','connection','content-length','accept-encoding'}}
+                    target.request(self.command,self.path,raw or None,keep)
+                    res=target.getresponse();body=res.read()
+                    self.send_response(res.status)
+                    for k,v in res.getheaders():
+                        if k.lower() not in {'connection','content-length','transfer-encoding','date','server'}:self.send_header(k,v)
+                    self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+                finally:target.close()
+            do_GET=do_POST=do_PUT=do_DELETE=do_PATCH=relay
+            def log_message(self,*args):pass
+        slow=http.server.ThreadingHTTPServer(('127.0.0.1',0),HoldChunks)
+        threading.Thread(target=slow.serve_forever,daemon=True).start()
+        try:
+            with Client(t/'runtime',offlineUpdates=True) as a:
+                server=a.rpc("add_server",name="本地验证",address="http://127.0.0.1:"+str(slow.server_port))["id"]
+                src=t/'装配工程.bin';src.write_bytes(os.urandom(2*1024*1024))
+                item=a.rpc("library_publish",serverId=server,path=str(src),name="工程资料",category="其他")["item"]
+                into=t/'dest';into.mkdir()
+                request=dict(serverId=server,itemId=item['id'],targetDirectory=str(into),version=1)
+                def jobs():return a.rpc('list_downloads')['downloads']
+                try:
+                    tasks=[a.rpc("ui_download_item",**request) for _ in range(3)]
+                    waiting.wait()
+                    assert len(set(r['targetPath'] for r in tasks))==3
+                    snapshot=jobs()
+                    assert sum(1 for r in snapshot if r['status']=='下载中')==2,snapshot
+                    assert sum(1 for r in snapshot if r['status']=='排队中')==1,snapshot
+                    (t/'sample').mkdir();(t/'sample/library.json').write_text('{"folders":[],"items":[],"references":[]}')
+                    (t/'runtime/ui-check.json').write_text(json.dumps(dict(device=a.device,server=server,purpose='queue',root=str(t))))
+                    result=subprocess.run([EXE,'--check-work',t/'sample'],env=dict(os.environ,RM_PREVIEW_DIR=str(ROOT.parent/'dist/port')),capture_output=True,timeout=10,creationflags=subprocess.CREATE_NO_WINDOW)
+                    print(result.stdout.decode(errors='ignore')[-800:])
+                    assert result.returncode==0,result.stderr.decode(errors='ignore')[-900:]
+                    waiter=t/'waiter';waiter.mkdir()
+                    with subprocess.Popen([EXE,'--mcp',a.folder],stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW) as mcp:
+                        mcp.stdin.write(json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name='resource_manager_library_fetch',arguments={**request,'targetDirectory':str(waiter)}))).encode()+b'\n')
+                        mcp.stdin.flush()
+                        a.wait(lambda:len(jobs())==4,4)
+                        assert any(r['status']=='排队中' and r.get('targetDirectory')==str(waiter) for r in jobs())
+                        mcp.terminate();mcp.wait(4)
+                    a.wait(lambda:len(jobs())==3,4)
+                    assert not list(waiter.iterdir())
+                    assert a.rpc('pause_download',jobId=tasks[2]['id'])['status']=='已暂停'
+                    assert a.rpc('resume_download',jobId=tasks[2]['id'])['status']=='排队中'
+                finally:release.set()
+                for r in tasks:
+                    assert Path(done(a,r['id'])['targetPath']).read_bytes()==src.read_bytes()
+                assert len(jobs())==3
+                print('PASS two slots, queued pause/resume, disconnected MCP waiter cleanup, no lost desktop jobs, three unique intact outputs')
+        finally:
+            release.set();slow.shutdown();slow.server_close()
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
         with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop') else ROOT.parent/'dist')) as d:

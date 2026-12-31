@@ -624,3 +624,29 @@ impl Drop for Frame {
         }
     }
 }
+
+impl Frame {
+    pub fn progress_arc(&self, r: crate::ui::Rect, ratio: f32) {
+        let r = self.scaled(r.inset(2));
+        unsafe {
+            let mut g = null_mut();
+            if GdipCreateFromHDC(self.dc, &mut g) != 0 {
+                return;
+            }
+            GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+            for (color, span) in [(0xffe1ebfc, 360.), (0xff2867d9, 360. * ratio)] {
+                if span <= 0. {
+                    continue;
+                }
+                let mut pen = null_mut();
+                if GdipCreatePen1(color, self.px(4) as f32, UnitPixel, &mut pen) == 0 {
+                    GdipSetPenStartCap(pen, LineCapRound);
+                    GdipSetPenEndCap(pen, LineCapRound);
+                    GdipDrawArcI(g, pen, r.x, r.y, r.w, r.h, -90., span);
+                    GdipDeletePen(pen);
+                }
+            }
+            GdipDeleteGraphics(g);
+        }
+    }
+}

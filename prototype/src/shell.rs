@@ -162,14 +162,11 @@ impl Gallery {
                     c.center(badge, &unread.min(999).to_string(), 10, 0xffffff);
                 }
                 if index == 3
-                    && (self.pages.receiving()
-                        || self.work.data["activeTransfers"]
-                            .as_u64()
-                            .unwrap_or_default()
-                            > 0)
+                    && let Some((label, upper, lower)) = self.work.download_badge()
                 {
-                    c.fill(rect(110, y + (r.h - 20) / 2, 24, 20), 9, 0x3674e5, BLUE);
-                    c.center(rect(110, y + (r.h - 20) / 2, 24, 20), "1", 10, 0xffffff);
+                    let r = rect(111, y + (r.h - 21) / 2, 51, 21);
+                    c.fill(r, 10, upper, lower);
+                    c.center(r, &label, 10, 0xffffff);
                 }
             }
         });
@@ -294,6 +291,15 @@ impl Gallery {
         let n = self.work.rows("pending").len()
             + self.work.rows("notices").len()
             + self.work.rows("reminders").len();
+        let w = if self.work.first_running().is_some()
+            && self.pages.tab != 3
+            && self.work.overlay.is_none()
+            && self.work.dialog.is_none()
+        {
+            w - 271
+        } else {
+            w
+        };
         if n > 0 {
             c.button(
                 rect(w - 260, h - 37, 95, 32),
@@ -318,6 +324,7 @@ impl Gallery {
             Quiet,
             can_stop,
         );
+        let w = c.f.w;
         if !self.maximized {
             for edge in [
                 rect(0, 0, w, 1),

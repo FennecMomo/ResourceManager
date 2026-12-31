@@ -493,6 +493,7 @@ impl Gallery {
             {
                 self.frame.select_row(r, k);
             }
+            self.download_overlay(&mut c);
             self.draw_panel(&mut c);
             self.overlay(&mut c);
             if let Some(dialog) = &self.work.dialog {

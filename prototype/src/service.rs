@@ -312,6 +312,7 @@ pub fn run(root: &Path) -> Result<()> {
     fs::write(root.join("stopping"), std::process::id().to_string())?;
     hub.quitting
         .store(true, std::sync::atomic::Ordering::Release);
+    crate::client::downloads::shutdown(&hub);
     crate::tray::stop(&hub);
     for _ in 0..200 {
         if crate::client::transfer::active(&hub) == 0 {

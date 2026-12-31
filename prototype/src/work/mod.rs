@@ -5,6 +5,7 @@ mod library;
 mod pages;
 mod personal;
 pub mod platform;
+mod progress;
 mod projects;
 mod settings;
 mod shell;
@@ -72,6 +73,7 @@ pub struct Work {
     pub folded: HashSet<String>,
     pub original: PathBuf,
     pub dirty: HashSet<&'static str>,
+    pub badge: Option<(bool, Instant)>,
     pub operation: Option<(&'static str, String)>,
 }
 impl Work {
@@ -108,6 +110,7 @@ impl Work {
             original: dir,
             dirty: HashSet::new(),
             operation: None,
+            badge: None,
         }
     }
     pub fn value(&self, key: &str) -> &V {
@@ -399,6 +402,21 @@ impl Gallery {
                 self.work.selection[key] = V::Null;
             }
         }
+        if !first
+            && let Some(item) = rows(&data, "downloads").iter().find(|n| {
+                matches!(text(&n["status"]), "已完成" | "失败")
+                    && !rows(&previous, "downloads")
+                        .iter()
+                        .any(|o| o["id"] == n["id"] && o["status"] == n["status"])
+            })
+        {
+            self.work.badge = Some((item["status"] == "已完成", Instant::now()));
+            self.notice = if item["status"] == "已完成" {
+                format!("下载完成   {}", text(&item["resourceName"]))
+            } else {
+                format!("下载失败   {}", text(&item["error"]))
+            };
+        }
         let change = data["conversations"] != previous["conversations"];
         self.work.data = data;
         self.work.connected = true;
@@ -520,8 +538,15 @@ impl Gallery {
             "download_resource"
             | "download_message_resource"
             | "download_reminder_resource"
-            | "library_fetch" => {
-                self.switch_to(3);
+            | "ui_download_item" => {
+                self.work.selection["download"] = data["id"].clone();
+                if matches!(
+                    self.work.overlay,
+                    Some("notifications" | "photo" | "updates")
+                ) {
+                    self.close_panel();
+                }
+                self.notice = "已加入下载任务".into();
             }
             "library_list_requests" | "library_review_requests" => self.requests(),
             "library_restore" | "library_purge" => self.trash(),
@@ -649,6 +674,14 @@ impl Gallery {
     }
     pub fn poll_work(&mut self) -> bool {
         let mut changed = self.pages.poll();
+        if self
+            .work
+            .badge
+            .is_some_and(|(_, t)| t.elapsed() >= Duration::from_secs(4))
+        {
+            self.work.badge = None;
+            changed = true;
+        }
         if self.pages.state["stopping"] == true {
             return true;
         }

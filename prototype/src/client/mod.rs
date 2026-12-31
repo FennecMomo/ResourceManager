@@ -4,6 +4,7 @@ pub mod api;
 pub mod art;
 pub mod chat;
 pub mod dashboard;
+pub mod downloads;
 pub mod feedback;
 pub mod gateway;
 pub mod git;
@@ -139,6 +140,7 @@ pub struct Engine {
     pub sessions: Mutex<HashMap<String, V>>,
     pub active: Mutex<HashMap<String, V>>,
     pub quitting: AtomicBool,
+    pub downloads: Mutex<downloads::Queue>,
     pub locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 impl Engine {
@@ -180,6 +182,7 @@ impl Engine {
             sessions: Default::default(),
             active: Default::default(),
             quitting: AtomicBool::new(false),
+            downloads: Default::default(),
             locks: Default::default(),
         }))
     }
