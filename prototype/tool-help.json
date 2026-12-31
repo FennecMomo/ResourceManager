@@ -1,0 +1,694 @@
+{
+ "resource_manager_status": {
+  "description": "查看正在运行的客户端状态",
+  "keywords": ""
+ },
+ "resource_manager_list_devices": {
+  "description": "查看设备、在线状态和连接入口",
+  "keywords": ""
+ },
+ "resource_manager_refresh_devices": {
+  "description": "后台刷新设备连接",
+  "keywords": ""
+ },
+ "resource_manager_list_device_resources": {
+  "description": "浏览指定设备的可见资源",
+  "keywords": ""
+ },
+ "resource_manager_search_resources": {
+  "description": "按名称、类型和大小检索可见资源",
+  "keywords": ""
+ },
+ "resource_manager_list_publications": {
+  "description": "查看本机发布和分组",
+  "keywords": ""
+ },
+ "resource_manager_publish": {
+  "description": "发布指定文件或文件夹",
+  "keywords": ""
+ },
+ "resource_manager_get_publication_operation": {
+  "description": "查询后台发布是否完成",
+  "keywords": ""
+ },
+ "resource_manager_list_conversations": {
+  "description": "列出聊天会话与未读数量",
+  "keywords": ""
+ },
+ "resource_manager_list_messages": {
+  "description": "查看指定会话的消息和状态",
+  "keywords": ""
+ },
+ "resource_manager_send_message": {
+  "description": "发送文字消息",
+  "keywords": ""
+ },
+ "resource_manager_send_resource_card": {
+  "description": "发送已发布资源卡片",
+  "keywords": ""
+ },
+ "resource_manager_library_search": {
+  "description": "按分类、目录、标签和关键词搜索资源与历史版本",
+  "keywords": "查找资源 检索资源 我的资源 SkillsHub 搜索技能 tag"
+ },
+ "resource_manager_library_fetch": {
+  "description": "下载资源库指定版本并校验文件",
+  "keywords": "保存资源 下载资源"
+ },
+ "resource_manager_library_check_updates": {
+  "description": "检查已下载的资源库资源是否有新版本",
+  "keywords": ""
+ },
+ "resource_manager_library_get": {
+  "description": "查看资源详情、版本、权限、在线授权候选和引用位置",
+  "keywords": ""
+ },
+ "resource_manager_library_get_cover": {
+  "description": "读取资源封面示例图",
+  "keywords": "预览"
+ },
+ "resource_manager_library_publish": {
+  "description": "上传本机文件或文件夹，发布资源 v1",
+  "keywords": "上传资源 新建资源 新增资源 SkillsHub 发布技能"
+ },
+ "resource_manager_library_edit": {
+  "description": "编辑资源名称、分类、简介、标签或封面，需资料修订号",
+  "keywords": "修改资源 重命名资源 tag"
+ },
+ "resource_manager_library_commit": {
+  "description": "为已有资源上传并提交新版本",
+  "keywords": "更新资源 上传新版 追加版本"
+ },
+ "resource_manager_library_list_folders": {
+  "description": "查看项目目录和引用",
+  "keywords": "文件夹"
+ },
+ "resource_manager_library_create_folder": {
+  "description": "新建项目资源目录或子目录",
+  "keywords": "新建目录 新建文件夹"
+ },
+ "resource_manager_library_move": {
+  "description": "按资料修订号移动资源",
+  "keywords": ""
+ },
+ "resource_manager_library_reference": {
+  "description": "在项目中引用全局资源",
+  "keywords": ""
+ },
+ "resource_manager_library_unreference": {
+  "description": "移除项目引用并保留全局资源",
+  "keywords": "移除引用 解除引用 删除引用 取消引用"
+ },
+ "resource_manager_library_set_editor": {
+  "description": "授权在线设备编辑资源或撤销已有授权",
+  "keywords": "编辑权限 添加编辑者"
+ },
+ "resource_manager_library_delete": {
+  "description": "删除资源库原件，按 canDelete 判断并移至发布者回收站",
+  "keywords": "删除原件 移除资源 删除资源 原件删除"
+ },
+ "resource_manager_library_rename_folder": {
+  "description": "重命名可管理的项目或目录",
+  "keywords": "改名 重命名目录 重命名文件夹"
+ },
+ "resource_manager_library_delete_folder": {
+  "description": "移除可管理的空目录或空项目",
+  "keywords": "删除项目 删除目录 删除文件夹"
+ },
+ "resource_manager_library_list_trash": {
+  "description": "查看本人资源库回收站",
+  "keywords": ""
+ },
+ "resource_manager_library_restore": {
+  "description": "从本人回收站还原资源和所有版本",
+  "keywords": "恢复资源 恢复原件"
+ },
+ "resource_manager_library_purge": {
+  "description": "彻底删除本人回收站中的原件和所有历史文件，无法撤销",
+  "keywords": "永久删除 永久清除 彻底清理"
+ },
+ "resource_manager_library_ignore_update": {
+  "description": "忽略已下载资源的指定新版提醒",
+  "keywords": ""
+ },
+ "resource_manager_project_list": {
+  "description": "按名称、备注、目录或成员查找 Git 项目",
+  "keywords": "资源库 Git 项目 仓库 搜索 列表 权限"
+ },
+ "resource_manager_project_create": {
+  "description": "新建空 Git 项目并可关联资源目录",
+  "keywords": "资源库 Git 项目 创建 仓库"
+ },
+ "resource_manager_project_organize": {
+  "description": "整理 Git 项目的个人和团队备注名与分类目录",
+  "keywords": "资源库 Git 项目 整理 目录 备注 别名 分组 归类"
+ },
+ "resource_manager_project_request_access": {
+  "description": "申请加入 Git 项目",
+  "keywords": "资源库 Git 项目 申请权限 加入仓库"
+ },
+ "resource_manager_project_set_member": {
+  "description": "授权 Git 项目成员、审批、撤销或转交",
+  "keywords": "资源库 Git 项目 权限 审批 开发成员 管理员"
+ },
+ "resource_manager_project_archive": {
+  "description": "归档或恢复 Git 项目",
+  "keywords": "资源库 Git 项目 仓库 停用 恢复"
+ },
+ "resource_manager_project_attach": {
+  "description": "关联已有 Git 仓库或初始化本机工程",
+  "keywords": "资源库 Git 项目 工程 仓库 接入 导入 LFS"
+ },
+ "resource_manager_project_clone": {
+  "description": "克隆 Git 项目和 LFS 文件到本机",
+  "keywords": "资源库 Git 项目 clone 仓库 下载工程"
+ },
+ "resource_manager_project_unlink": {
+  "description": "解除本机 Git 项目关联",
+  "keywords": "资源库 Git 项目 移除绑定 断开仓库"
+ },
+ "resource_manager_project_status": {
+  "description": "查看 Git 修改、当前分支和同步状态",
+  "keywords": "资源库 Git 项目 状态 待提交 变更 工作区"
+ },
+ "resource_manager_project_commit": {
+  "description": "在本地 Git 提交所选文件",
+  "keywords": "资源库 Git 项目 commit 提交代码"
+ },
+ "resource_manager_project_fetch": {
+  "description": "检查 Git 仓库更新",
+  "keywords": "资源库 Git 项目 fetch 获取远程"
+ },
+ "resource_manager_project_pull": {
+  "description": "快进拉取 Git 项目",
+  "keywords": "资源库 Git 项目 pull 拉取代码 更新工程"
+ },
+ "resource_manager_project_push": {
+  "description": "推送 Git 分支和 LFS 文件",
+  "keywords": "资源库 Git 项目 push 推送代码 上传工程"
+ },
+ "resource_manager_project_history": {
+  "description": "查看 Git 项目的服务器或本机提交历史",
+  "keywords": "资源库 Git 项目 log 提交记录 仓库历史"
+ },
+ "resource_manager_list_websites": {
+  "description": "搜索网站并查看地址、发布者和权限",
+  "keywords": "网站列表 查找网站 查询网站 获取网址 托管网站 站点"
+ },
+ "resource_manager_check_website": {
+  "description": "检查网站从本机能否访问",
+  "keywords": "检测网站 网站状态 访问网站 网站连通性 打开网站 探测站点"
+ },
+ "resource_manager_publish_website": {
+  "description": "发布网站链接",
+  "keywords": "已有网址 添加网站 分享网站 发布网址"
+ },
+ "resource_manager_deploy_website": {
+  "description": "部署网站运行包到服务器",
+  "keywords": "上传网站 静态网站 后端网站 托管网站 发布网站 ZIP"
+ },
+ "resource_manager_update_website": {
+  "description": "修改网站信息或已有网址",
+  "keywords": "编辑网站 更新网站 改名 网站地址"
+ },
+ "resource_manager_replace_website_package": {
+  "description": "替换网站运行包并重启",
+  "keywords": "更新网站 重新部署网站 升级网站 替换网站 后端 ZIP"
+ },
+ "resource_manager_remove_website": {
+  "description": "撤下网站并停止托管",
+  "keywords": "移除网站 删除网站 停止网站 下架网站"
+ },
+ "resource_manager_library_set_visibility": {
+  "description": "关闭资源或重新开放本人上传的资源",
+  "keywords": "资源开关 开放资源 隐藏资源 恢复可见"
+ },
+ "resource_manager_library_set_project_member": {
+  "description": "管理项目成员和项目权限",
+  "keywords": "添加项目成员 授权项目 撤销项目权限"
+ },
+ "resource_manager_library_propose_change": {
+  "description": "申请修改权限或提交修改意见",
+  "keywords": "协作申请 申请编辑权限 反馈意见"
+ },
+ "resource_manager_library_list_requests": {
+  "description": "查看待处理、已处理和我发出的协作请求",
+  "keywords": "申请与修改意见 审批列表 查看申请"
+ },
+ "resource_manager_library_review_requests": {
+  "description": "批量审批申请或处理修改意见",
+  "keywords": "协作审批 批量处理 通过申请 拒绝申请"
+ },
+ "resource_manager_get_skill": {
+  "description": "读取随客户端更新的内置 Skill 和启动时的同步结果",
+  "keywords": "配套技能 使用说明 更新Skill 同步Skill 安装Skill"
+ },
+ "resource_manager_list_personal_reminders": {
+  "description": "查看工具箱里的本机定时提醒",
+  "keywords": "个人提醒 查询提醒 每日提醒 定时任务"
+ },
+ "resource_manager_save_personal_reminder": {
+  "description": "新建或修改工具箱定时提醒，启停本机提醒",
+  "keywords": "添加提醒 创建提醒 设置提醒 每日提醒 个人提醒 停用提醒 设置定时提醒"
+ },
+ "resource_manager_respond_personal_reminder": {
+  "description": "确认或延后工具箱中的到期提醒",
+  "keywords": "确认提醒 延时提醒 本机提醒 稍后提醒"
+ },
+ "resource_manager_delete_personal_reminder": {
+  "description": "移除工具箱的本机定时提醒",
+  "keywords": "删除提醒 删除定时提醒 个人提醒"
+ },
+ "resource_manager_list_memos": {
+  "description": "查看工具箱备忘录",
+  "keywords": "查找备忘录 桌面备忘 便签"
+ },
+ "resource_manager_save_memo": {
+  "description": "新建或修改工具箱备忘录及置顶设置",
+  "keywords": "添加备忘录 创建备忘录 编辑备忘 透明度 截止时间 桌面便签"
+ },
+ "resource_manager_delete_memo": {
+  "description": "移除工具箱备忘录和对应的桌面横条",
+  "keywords": "删除备忘录 删除便签"
+ },
+ "resource_manager_get_stored_permission": {
+  "description": "查看本人上传副本的当前权限",
+  "keywords": ""
+ },
+ "resource_manager_set_device_note": {
+  "description": "设置设备的本机备注，空字符串清除备注",
+  "keywords": ""
+ },
+ "resource_manager_remove_device": {
+  "description": "从本机移除设备和该设备的备注、收藏、白名单与 AI 授权",
+  "keywords": ""
+ },
+ "resource_manager_refresh_publications": {
+  "description": "刷新本机发布列表及文件可用状态",
+  "keywords": ""
+ },
+ "resource_manager_get_publication_permissions": {
+  "description": "查看分组或发布资源的配置权限、生效权限、继承来源及各服务器发布范围",
+  "keywords": ""
+ },
+ "resource_manager_create_group": {
+  "description": "在我的发布中新建分组，省略 parentId 时在顶层创建",
+  "keywords": ""
+ },
+ "resource_manager_rename_group": {
+  "description": "重命名我的发布分组，保留上级和已有权限",
+  "keywords": ""
+ },
+ "resource_manager_move_group": {
+  "description": "移动我的发布分组及子树，省略 parentId 移到顶层",
+  "keywords": ""
+ },
+ "resource_manager_delete_group": {
+  "description": "删除分组及其全部子分组",
+  "keywords": ""
+ },
+ "resource_manager_remove_download": {
+  "description": "停止并移除下载记录，保留本地成品，仅清理该任务可核对的临时文件",
+  "keywords": ""
+ },
+ "resource_manager_remove_upload": {
+  "description": "删除本人上传任务和对应服务器临时文件或已上传副本，保留本机源文件",
+  "keywords": ""
+ },
+ "resource_manager_mark_conversation_read": {
+  "description": "将指定聊天会话标为已读，按客户端逻辑更新回执",
+  "keywords": ""
+ },
+ "resource_manager_clear_conversation": {
+  "description": "清空指定会话的本机历史、待发送消息和私发副本，保留对方记录与已下载文件",
+  "keywords": ""
+ },
+ "resource_manager_cancel_message": {
+  "description": "取消本人排队消息或撤销本人已私发的资源，后者会停止提供下载并清理受管副本",
+  "keywords": ""
+ },
+ "resource_manager_cancel_private_resource_operation": {
+  "description": "取消正在准备的私发文件或文件夹",
+  "keywords": ""
+ },
+ "resource_manager_clean_private_copies": {
+  "description": "清理本机失去记录的私发残留，保留有消息记录的有效附件",
+  "keywords": ""
+ },
+ "resource_manager_get_message_resource": {
+  "description": "核对聊天资源卡片、图片或私发文件",
+  "keywords": ""
+ },
+ "resource_manager_download_message_resource": {
+  "description": "下载收到的图片、资源卡片或私发资源",
+  "keywords": ""
+ },
+ "resource_manager_list_server_directory": {
+  "description": "列出客户端的已保存服务器和局域网发现结果，含来源、连接状态和错误",
+  "keywords": ""
+ },
+ "resource_manager_discover_servers": {
+  "description": "按客户端设置刷新局域网服务器，未绑定时沿用当前用户的自动连接偏好",
+  "keywords": ""
+ },
+ "resource_manager_add_server": {
+  "description": "按完整地址添加并启动连接",
+  "keywords": ""
+ },
+ "resource_manager_edit_server": {
+  "description": "修改已保存服务器的显示名或地址并重连",
+  "keywords": ""
+ },
+ "resource_manager_connect_server": {
+  "description": "连接或重连已保存的服务器，连接新发现的服务器请传 list_server_directory 的 serverIdentity",
+  "keywords": ""
+ },
+ "resource_manager_remove_server": {
+  "description": "断开并从本机移除服务器绑定及该绑定的发布选择，保留本地发布和服务器原件",
+  "keywords": ""
+ },
+ "resource_manager_diagnose_server": {
+  "description": "按客户端连接诊断逐步检查资源管理器服务器地址，只有匹配已有连接时才检查会话",
+  "keywords": ""
+ },
+ "resource_manager_list_notices": {
+  "description": "只查看当前设备到期且尚未确认的定时提醒，返回 id、number 和允许的延时分钟数",
+  "keywords": ""
+ },
+ "resource_manager_acknowledge_notice": {
+  "description": "代本人确认指定的这一次定时提醒，关闭对应弹窗",
+  "keywords": ""
+ },
+ "resource_manager_snooze_notice": {
+  "description": "按发信方允许的时长延后本次定时提醒",
+  "keywords": "稍后提醒我 稍后延时 延时提醒"
+ },
+ "resource_manager_get_settings": {
+  "description": "读取当前用户的昵称、监听端口、头像状态、开机自启、关窗到托盘、服务器自动连接和未保存编辑标志",
+  "keywords": ""
+ },
+ "resource_manager_update_settings": {
+  "description": "修改指定的客户端设置",
+  "keywords": "改昵称 更换头像 开机自启 关闭到托盘 监听端口 自动连接服务器"
+ },
+ "resource_manager_get_storage": {
+  "description": "查看当前及上次存储目录、磁盘空间、已统计的程序占用和迁移状态",
+  "keywords": ""
+ },
+ "resource_manager_migrate_storage": {
+  "description": "按用户明确要求迁移本机全部资料到空目录并重启客户端",
+  "keywords": ""
+ },
+ "resource_manager_list_gateways": {
+  "description": "读取用户已保存的路由器入口、扫描状态和已关联设备",
+  "keywords": ""
+ },
+ "resource_manager_save_gateway": {
+  "description": "添加路由器入口或按 gatewayId 修改名称、WAN IPv4 地址",
+  "keywords": ""
+ },
+ "resource_manager_remove_gateway": {
+  "description": "移除本机保存的指定路由器入口和关联端点缓存",
+  "keywords": ""
+ },
+ "resource_manager_refresh_gateway": {
+  "description": "按客户端既有发现规则刷新指定的已保存入口，可用 list_gateways 跟踪",
+  "keywords": ""
+ },
+ "resource_manager_cancel_gateway_refresh": {
+  "description": "取消当前正在进行的路由器入口刷新",
+  "keywords": ""
+ },
+ "resource_manager_get_router": {
+  "description": "读取本机当前路由器、WAN 地址和本客户端已有的端口映射",
+  "keywords": ""
+ },
+ "resource_manager_remove_router_mapping": {
+  "description": "移除当前路由器上的本客户端外部端口映射",
+  "keywords": ""
+ },
+ "resource_manager_list_feedback_targets": {
+  "description": "查看客户端当前反馈目标、局域网服务器身份、GitHub 登录和提交冷却状态",
+  "keywords": ""
+ },
+ "resource_manager_refresh_feedback_targets": {
+  "description": "使用客户端查找当前可用的局域网反馈服务并刷新绑定",
+  "keywords": ""
+ },
+ "resource_manager_select_feedback_target": {
+  "description": "选择个人反馈目标 LanServer 或 Github，不会提交草稿",
+  "keywords": ""
+ },
+ "resource_manager_get_feedback_draft": {
+  "description": "读取客户端当前反馈草稿及附件列表，返回 draftVersion",
+  "keywords": ""
+ },
+ "resource_manager_save_feedback_draft": {
+  "description": "基于 draftVersion 修改指定内容，类别为 Problem、Suggestion、Experience 或 Other",
+  "keywords": ""
+ },
+ "resource_manager_submit_feedback": {
+  "description": "仅在用户明确要求提交时调用",
+  "keywords": ""
+ },
+ "resource_manager_list_feedback": {
+  "description": "分页查看本客户端反馈历史、远端链接、可关闭与可删除状态",
+  "keywords": ""
+ },
+ "resource_manager_get_feedback": {
+  "description": "按本机提交标识读取本人反馈详情、附件名及状态",
+  "keywords": ""
+ },
+ "resource_manager_refresh_feedback": {
+  "description": "刷新本机反馈记录的远端状态，可限定为一条反馈",
+  "keywords": ""
+ },
+ "resource_manager_close_feedback": {
+  "description": "按客户端规则关闭本人的反馈或对应 GitHub Issue，保留记录",
+  "keywords": ""
+ },
+ "resource_manager_delete_feedback_history": {
+  "description": "仅移除客户端允许删除的本地反馈历史记录，保留远端反馈",
+  "keywords": ""
+ },
+ "resource_manager_start_feedback_github_login": {
+  "description": "启动反馈页 GitHub 设备登录",
+  "keywords": ""
+ },
+ "resource_manager_logout_feedback_github": {
+  "description": "退出本机反馈页的 GitHub 账号，保留反馈历史",
+  "keywords": ""
+ },
+ "resource_manager_get_ai_settings": {
+  "description": "查看本机接收 AI 请求时使用的 Codex CLI 路径、已登记设备的目录范围和免逐次授权开关",
+  "keywords": ""
+ },
+ "resource_manager_set_ai_cli": {
+  "description": "配置已安装的本机 codex.exe 绝对路径，仅用于受限的 AI 文件查找",
+  "keywords": ""
+ },
+ "resource_manager_save_ai_scope": {
+  "description": "仅按本机用户的明确指示为指定设备保存一个现有本地目录",
+  "keywords": ""
+ },
+ "resource_manager_remove_ai_scope": {
+  "description": "撤销本机授予指定设备的目录范围，并取消该范围内尚有效的请求",
+  "keywords": ""
+ },
+ "resource_manager_approve_incoming_ai_request": {
+  "description": "仅按本机用户的明确决定允许收到的一条 AI 查找申请",
+  "keywords": ""
+ },
+ "resource_manager_cancel_incoming_ai_request": {
+  "description": "拒绝本机待批准的查找申请或终止本机运行中的查找会话",
+  "keywords": ""
+ },
+ "resource_manager_get_message_image": {
+  "description": "按当前聊天记录和权限读取图片，默认缩略图，original=true 读取清晰图",
+  "keywords": ""
+ },
+ "resource_manager_save_sent_image": {
+  "description": "将本人已发的聊天图片另存到现有本机目录，遇到同名文件自动避让",
+  "keywords": ""
+ },
+ "resource_manager_send_resource_reminder": {
+  "description": "按客户端的发送提醒功能向选定设备分享本人已发布资源",
+  "keywords": ""
+ },
+ "resource_manager_list_resource_reminders": {
+  "description": "查看本机当前仍然打开的旧版资源提醒",
+  "keywords": ""
+ },
+ "resource_manager_dismiss_resource_reminder": {
+  "description": "关闭当前对应的旧版资源提醒",
+  "keywords": ""
+ },
+ "resource_manager_mute_resource_reminders": {
+  "description": "将这个设备的旧版即时资源提醒静音一小时或解除静音",
+  "keywords": ""
+ },
+ "resource_manager_download_reminder_resource": {
+  "description": "按当前收到的旧版即时提醒下载资源，校验原资源后创建本机下载任务",
+  "keywords": ""
+ },
+ "resource_manager_get_capabilities": {
+  "description": "列出当前桌面版本支持的 MCP 客户端工具和简要用途，支持中英文关键词查找",
+  "keywords": ""
+ },
+ "resource_manager_get_help": {
+  "description": "查看本版本客户端的帮助目录，指定章节编号或标题读取对应说明",
+  "keywords": ""
+ },
+ "resource_manager_get_help_image": {
+  "description": "读取内置帮助章节的操作示意图，chapter 和 step 使用 get_help 返回的编号",
+  "keywords": ""
+ },
+ "resource_manager_get_release_history": {
+  "description": "查看客户端更新历程，支持精确版本及关键词搜索",
+  "keywords": ""
+ },
+ "resource_manager_prepare_update": {
+  "description": "按 check_updates 返回的完整版本和 SHA-256 下载、校验客户端更新，后台进度用 get_update_status",
+  "keywords": ""
+ },
+ "resource_manager_install_update": {
+  "description": "安装 get_update_status 中已校验的同版本同摘要客户端更新",
+  "keywords": ""
+ },
+ "resource_manager_exit_client": {
+  "description": "按用户明确的退出要求停止当前客户端的共享并正常退出",
+  "keywords": ""
+ },
+ "resource_manager_list_servers": {
+  "description": "查看服务器、成员和目录状态",
+  "keywords": ""
+ },
+ "resource_manager_list_server_resources": {
+  "description": "浏览服务器上的可见资源",
+  "keywords": ""
+ },
+ "resource_manager_list_downloads": {
+  "description": "查看下载任务和进度",
+  "keywords": ""
+ },
+ "resource_manager_download_resource": {
+  "description": "下载设备或服务器资源",
+  "keywords": ""
+ },
+ "resource_manager_pause_download": {
+  "description": "暂停下载",
+  "keywords": ""
+ },
+ "resource_manager_resume_download": {
+  "description": "继续下载",
+  "keywords": ""
+ },
+ "resource_manager_list_favorites": {
+  "description": "查看收藏及可用状态",
+  "keywords": ""
+ },
+ "resource_manager_add_favorite": {
+  "description": "收藏资源",
+  "keywords": ""
+ },
+ "resource_manager_remove_favorite": {
+  "description": "移除收藏",
+  "keywords": ""
+ },
+ "resource_manager_set_publication_note": {
+  "description": "修改发布备注",
+  "keywords": ""
+ },
+ "resource_manager_replace_publication_reference": {
+  "description": "更换发布引用，保留发布身份并清理旧副本",
+  "keywords": ""
+ },
+ "resource_manager_request_ai_search": {
+  "description": "申请远端 AI 文件查找，由接收端授权目录",
+  "keywords": ""
+ },
+ "resource_manager_get_ai_request": {
+  "description": "查询远端 AI 请求状态与结果",
+  "keywords": ""
+ },
+ "resource_manager_continue_ai_request": {
+  "description": "在原授权范围继续追问",
+  "keywords": ""
+ },
+ "resource_manager_send_ai_result": {
+  "description": "请求将已找到的文件作为私发副本传回",
+  "keywords": ""
+ },
+ "resource_manager_cancel_ai_request": {
+  "description": "取消远端 AI 请求",
+  "keywords": ""
+ },
+ "resource_manager_list_ai_requests": {
+  "description": "查看本机收到的 AI 请求",
+  "keywords": ""
+ },
+ "resource_manager_move_publication": {
+  "description": "移动发布项到分组",
+  "keywords": ""
+ },
+ "resource_manager_set_group_permission": {
+  "description": "设置分组访问权限",
+  "keywords": ""
+ },
+ "resource_manager_set_server_publication": {
+  "description": "设置服务器发布范围",
+  "keywords": ""
+ },
+ "resource_manager_revoke_publication": {
+  "description": "撤销发布",
+  "keywords": ""
+ },
+ "resource_manager_list_uploads": {
+  "description": "查看服务器上传任务",
+  "keywords": ""
+ },
+ "resource_manager_upload_to_server": {
+  "description": "上传文件或文件夹到服务器",
+  "keywords": ""
+ },
+ "resource_manager_pause_upload": {
+  "description": "暂停服务器上传",
+  "keywords": ""
+ },
+ "resource_manager_resume_upload": {
+  "description": "继续服务器上传",
+  "keywords": ""
+ },
+ "resource_manager_set_stored_permission": {
+  "description": "修改服务器副本权限",
+  "keywords": ""
+ },
+ "resource_manager_delete_stored_resource": {
+  "description": "删除服务器副本",
+  "keywords": ""
+ },
+ "resource_manager_mute_conversation": {
+  "description": "静音或取消静音会话",
+  "keywords": ""
+ },
+ "resource_manager_retry_message": {
+  "description": "重试失败消息",
+  "keywords": ""
+ },
+ "resource_manager_send_private_resource": {
+  "description": "私发文件或文件夹",
+  "keywords": ""
+ },
+ "resource_manager_get_private_resource_operation": {
+  "description": "查询私发准备状态",
+  "keywords": ""
+ },
+ "resource_manager_check_updates": {
+  "description": "检查更新来源",
+  "keywords": ""
+ },
+ "resource_manager_get_update_status": {
+  "description": "查看当前更新状态",
+  "keywords": ""
+ }
+}

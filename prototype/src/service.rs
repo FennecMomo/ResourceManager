@@ -136,15 +136,24 @@ pub fn run(root: &Path) -> Result<()> {
     if lock.try_lock().is_err() {
         return Ok(());
     }
-    for sub in ["downloads", "shared"] {
-        fs::create_dir_all(root.join(sub))?;
-    }
-    let id_file = root.join("id");
-    if !id_file.exists() {
-        fs::write(&id_file, random_id())?;
-    }
     let cfg = config(root);
-    let me = network::start(root, &cfg, fs::read_to_string(id_file)?)?;
+    let hub = crate::client::Engine::open(root, cfg.clone())?;
+    crate::client::settings::rebase(&hub)?;
+    let _ = crate::client::settings::sync_skills(&hub);
+    crate::client::share::init(&hub)?;
+    crate::client::transfer::recover(&hub)?;
+    let me = network::start(&hub, &cfg)?;
+    *hub.me.write().unwrap() = me.clone();
+    let worker = hub.clone();
+    thread::spawn(move || {
+        loop {
+            if worker.quitting.load(std::sync::atomic::Ordering::Acquire) {
+                break;
+            }
+            crate::client::workspace::maintain(&worker);
+            thread::sleep(Duration::from_secs(15));
+        }
+    });
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let token = random_id();
     let state = Arc::new(Mutex::new(
@@ -181,11 +190,37 @@ pub fn run(root: &Path) -> Result<()> {
         let Ok(mut stream) = conn else { continue };
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let Ok(r) = line(&stream, 8192) else { continue };
+        let Ok(r) = line(&stream, 4 * 1024 * 1024) else {
+            continue;
+        };
         if r["token"] != token {
             continue;
         }
-        let error = execute(&state, &r, root).err();
+        if r["op"] == "rpc" {
+            if r["command"] == "exit_client" {
+                if state.lock().unwrap()["job"]["status"] == "接收中" {
+                    writeln!(
+                        stream,
+                        "{}",
+                        json!({"success":false,"error":"传输仍在进行中"})
+                    )?;
+                    continue;
+                }
+                let result = crate::client::api::invoke(&hub, &r);
+                let _ = writeln!(stream, "{result}");
+                break;
+            }
+            let worker = hub.clone();
+            thread::spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    crate::client::api::invoke(&worker, &r)
+                }))
+                .unwrap_or_else(|_| json!({"success":false,"error":"操作未完成"}));
+                let _ = writeln!(stream, "{result}");
+            });
+            continue;
+        }
+        let error = execute(&state, &r, &hub.root).err();
         let mut reply = state.lock().unwrap().clone();
         if let Some(e) = error {
             reply["message"] = json!(e.to_string());
@@ -197,6 +232,17 @@ pub fn run(root: &Path) -> Result<()> {
             break;
         }
     }
+    hub.quitting
+        .store(true, std::sync::atomic::Ordering::Release);
+    for _ in 0..200 {
+        if crate::client::transfer::active(&hub) == 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    for b in hub.store.list("servers") {
+        crate::client::workspace::leave(&hub, &b);
+    }
     fs::remove_file(ep)?;
     Ok(())
 }
@@ -205,10 +251,14 @@ pub fn call(root: &Path, mut cmd: Value) -> Result<Value> {
     let port = u16::try_from(ep["port"].as_u64().ok_or("invalid port")?)?;
     let mut stream =
         TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400))?;
-    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(if cmd["op"] == "rpc" {
+        3600
+    } else {
+        3
+    })))?;
     cmd["token"] = ep["token"].clone();
     writeln!(stream, "{cmd}")?;
-    line(&stream, 16 * 1024 * 1024)
+    line(&stream, 64 * 1024 * 1024)
 }
 pub struct Bridge {
     tx: std::sync::mpsc::Sender<Value>,
@@ -297,5 +347,17 @@ fn spawn_core(root: &Path) -> std::io::Result<()> {
         CloseHandle(process.hProcess);
         CloseHandle(process.hThread);
     }
+    Ok(())
+}
+
+pub fn rpc_stdio(root: &Path) -> Result<()> {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let mut cmd: Value = serde_json::from_str(&line)?;
+    cmd["op"] = json!("rpc");
+    if cmd["arguments"].is_null() {
+        cmd["arguments"] = json!({});
+    }
+    println!("{}", call(root, cmd)?);
     Ok(())
 }

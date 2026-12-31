@@ -11,7 +11,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tiny_http::{Method, Request, Response, Server};
+use tiny_http::{Response, Server};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const PROTOCOL: &str = "ResourceManager.LanDiscovery.v1";
 pub fn text(v: &Value) -> &str {
@@ -191,7 +191,7 @@ pub fn download(root: &Path, item: &Value, state: &Shared) -> Result<Value> {
     let _ = fs::remove_file(tmp);
     result
 }
-fn shared(dir: &Path) -> Result<Vec<(Value, PathBuf)>> {
+pub fn shared(dir: &Path) -> Result<Vec<(Value, PathBuf)>> {
     use std::os::windows::fs::MetadataExt;
     if dir.symlink_metadata()?.file_attributes() & 0x400 != 0 {
         return Err("共享目录不能是链接".into());
@@ -209,38 +209,8 @@ fn shared(dir: &Path) -> Result<Vec<(Value, PathBuf)>> {
     }
     Ok(files)
 }
-fn serve(req: Request, dir: &Path, me: &Value) -> Result<()> {
-    let url = req.url().to_string();
-    if req.method() == &Method::Get {
-        if url == "/api/v1/health" {
-            req.respond(Response::from_string(me.to_string()))?;
-            return Ok(());
-        }
-        let items = shared(dir)?;
-        if url == "/api/v1/resources" {
-            req.respond(Response::from_string(
-                json!(items.iter().map(|i| &i.0).collect::<Vec<_>>()).to_string(),
-            ))?;
-            return Ok(());
-        }
-        for (v, path) in items {
-            if url == format!("/api/v1/resources/{}/content", text(&v["id"])) {
-                use std::os::windows::fs::OpenOptionsExt;
-                let file = File::options()
-                    .read(true)
-                    .custom_flags(0x00200000)
-                    .open(path)?;
-                if file.metadata()?.is_file() {
-                    req.respond(Response::from_file(file))?;
-                    return Ok(());
-                }
-            }
-        }
-    }
-    req.respond(Response::empty(404))?;
-    Ok(())
-}
-pub fn start(root: &Path, cfg: &Value, id: String) -> Result<Value> {
+pub fn start(h: &crate::client::Hub, cfg: &Value) -> Result<Value> {
+    let id = h.device();
     let allowed = text(&cfg["shareWith"])
         .parse::<Ipv4Addr>()
         .ok()
@@ -260,10 +230,13 @@ pub fn start(root: &Path, cfg: &Value, id: String) -> Result<Value> {
         return Err("端口不正确".into());
     }
     let socket = UdpSocket::bind((host, port))?;
-    let server = Server::http((host, 0))?;
-    let me = json!({"protocol":PROTOCOL,"type":"response","deviceId":id,"nickname":"Rust 原型","port":server.server_addr().to_ip().unwrap().port(),"udp":socket.local_addr()?.port()});
+    let server = Server::http((
+        host,
+        h.settings()["listenPort"].as_u64().unwrap_or_default() as u16,
+    ))?;
+    let me = json!({"protocol":PROTOCOL,"type":"response","deviceId":id,"nickname":h.settings()["nickname"],"port":server.server_addr().to_ip().unwrap().port(),"udp":socket.local_addr()?.port()});
     let is_peer = move |ip: std::net::IpAddr| ip.is_loopback() || allowed.is_some_and(|a| ip == a);
-    let resp = serde_json::to_vec(&me)?;
+    let responder = h.clone();
     thread::spawn(move || {
         let mut buf = [0; 4097];
         while let Ok((n, from)) = socket.recv_from(&mut buf) {
@@ -272,22 +245,20 @@ pub fn start(root: &Path, cfg: &Value, id: String) -> Result<Value> {
             }
             if let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) {
                 if v["protocol"] == PROTOCOL && v["type"] == "query" {
-                    let _ = socket.send_to(&resp, from);
+                    let _ = socket.send_to(responder.me().to_string().as_bytes(), from);
                 }
             }
         }
     });
-    let hello = me.clone();
-    let dir = root.join("shared");
+    *h.me.write().unwrap() = me.clone();
     let server = std::sync::Arc::new(server);
     for _ in 0..3 {
         let server = server.clone();
-        let dir = dir.clone();
-        let hello = hello.clone();
+        let h = h.clone();
         thread::spawn(move || {
             for req in server.incoming_requests() {
                 if req.remote_addr().is_some_and(|a| is_peer(a.ip())) {
-                    let _ = serve(req, &dir, &hello);
+                    let _ = crate::client::peer::serve(&h, req);
                 } else {
                     let _ = req.respond(Response::empty(403));
                 }

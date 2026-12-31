@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
 mod catalog;
+mod client;
 mod covers;
 mod draw;
 mod library_view;
@@ -123,7 +124,31 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
 }
 fn main() {
     let cli: Vec<_> = std::env::args_os().collect();
+    if cli
+        .get(1)
+        .is_some_and(|s| s == "--mcp" || s == "--rpc" || s == "--background")
+    {
+        let root = cli
+            .get(2)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_exe().unwrap().with_file_name("runtime"));
+        let result = if cli[1] == "--mcp" {
+            client::mcp::run(&root)
+        } else if cli[1] == "--background" {
+            service::run(&root)
+        } else {
+            service::rpc_stdio(&root)
+        };
+        if let Err(e) = result {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if cli.get(1).is_some_and(|s| s == "--core") {
+        if cli.len() != 3 {
+            std::process::exit(2)
+        }
         if let Err(e) = service::run(Path::new(&cli[2])) {
             eprintln!("{e}");
             std::process::exit(1)

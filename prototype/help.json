@@ -1,0 +1,366 @@
+[
+ {
+  "number": "01",
+  "title": "设备",
+  "subtitle": "查找设备，浏览对方公开的资源",
+  "intro": "设备页左侧列出已经发现或保存的设备，右侧显示选中设备的资源。刷新会逐步更新可用连接；暂时离线的设备也可以保留在列表中。",
+  "tip": "列表中的“离线”表示此刻无法连接，不等于设备或资源已经永久失效。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "点击刷新",
+    "description": "选择“直连设备”后点击“刷新”。已添加服务器时，也可以在顶部切换到该服务器的设备列表。",
+    "screenshot": "/ResourceManager;component/Assets/Help/01-01.png"
+   },
+   {
+    "number": "02",
+    "title": "选择一台设备",
+    "description": "在左侧选择设备；右侧资源树会显示对方当前公开的文件和文件夹。",
+    "screenshot": "/ResourceManager;component/Assets/Help/01-02.png"
+   },
+   {
+    "number": "03",
+    "title": "使用资源",
+    "description": "选中资源后点击“下载资源”或“加入收藏”。暂时无法连接时可稍后刷新。",
+    "screenshot": "/ResourceManager;component/Assets/Help/01-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "02",
+  "title": "我的发布",
+  "subtitle": "把文件或文件夹分享给其他设备",
+  "intro": "左侧资源树管理你的发布和分组；右侧“发布详情”显示选中项的详情、备注与可用操作。",
+  "tip": "发布文件夹时请先确认其中没有不想分享的内容；撤销发布后，对方将无法继续从这项发布下载。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "点击发布",
+    "description": "在“发布详情”右上角点击“发布 ▾”，选择“发布文件…”或“发布文件夹…”，再用系统选择窗口选取内容。",
+    "screenshot": "/ResourceManager;component/Assets/Help/02-01.png"
+   },
+   {
+    "number": "02",
+    "title": "查看和整理",
+    "description": "在左侧资源树选中发布项；可以新建分组、移动发布，或为资源填写备注。",
+    "screenshot": "/ResourceManager;component/Assets/Help/02-02.png"
+   },
+   {
+    "number": "03",
+    "title": "控制访问",
+    "description": "选中分组可设置权限；选中资源可使用“发送给”提醒设备，或撤销发布。也可以选择“发布到服务器…”。",
+    "screenshot": "/ResourceManager;component/Assets/Help/02-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "03",
+  "title": "聊天",
+  "subtitle": "与已连接设备交流并发送资源卡片",
+  "intro": "聊天页左侧是会话，右侧是消息时间线和输入框。未能立刻送达的消息会保存在本机队列中等待重试。",
+  "tip": "会话可以静音一小时；清空本机记录只处理当前电脑上的聊天记录。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "选择设备",
+    "description": "从会话列表选择要联系的设备，查看历史消息和当前送达状态。",
+    "screenshot": "/ResourceManager;component/Assets/Help/03-01.png"
+   },
+   {
+    "number": "02",
+    "title": "发送文字与图片",
+    "description": "在底部输入框填写文字，Enter 发送、Shift+Enter 换行；文字气泡可选择复制或右键复制整段。图片可直接拖入，或在输入框 Ctrl+V 粘贴。",
+    "screenshot": "/ResourceManager;component/Assets/Help/03-02.png"
+   },
+   {
+    "number": "03",
+    "title": "图片与资源",
+    "description": "图片消息右键可复制图像或另存为；常见格式会显示缩略图。其他文件或文件夹可点“发送资源”，或拖入后选择引用或副本。",
+    "screenshot": "/ResourceManager;component/Assets/Help/03-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "04",
+  "title": "收藏",
+  "subtitle": "保存常用资源的快捷入口",
+  "intro": "收藏会记住资源及其来源，并显示在线、离线或已撤销等状态。你可以在设备页切换到直连设备或指定服务器，选择共享文件加入收藏。",
+  "tip": "收藏是快捷入口，不是资源的本地副本；离线资源仍需来源重新可用后才能下载。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "添加收藏",
+    "description": "在设备页选中资源，点击“加入收藏”或“收藏”。",
+    "screenshot": "/ResourceManager;component/Assets/Help/04-01.png"
+   },
+   {
+    "number": "02",
+    "title": "检查状态",
+    "description": "打开“收藏”页，点击“检查状态”更新资源及来源是否仍可访问。",
+    "screenshot": "/ResourceManager;component/Assets/Help/04-02.png"
+   },
+   {
+    "number": "03",
+    "title": "下载或移除",
+    "description": "选中收藏可点击“下载资源”；不再需要时点击“取消收藏”。",
+    "screenshot": "/ResourceManager;component/Assets/Help/04-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "05",
+  "title": "下载",
+  "subtitle": "查看传输进度和恢复中断任务",
+  "intro": "从设备、收藏、聊天、服务器或资源库下载时可以继续浏览。点击右下角的进度球或左侧“下载”查看全部任务。",
+  "tip": "点击“检查资源更新”对比已下载的资源库版本。点“下载新版”会在原目录另存，重名自动编号。“忽略此版本”保留后续版本提醒。移除最后一条完成记录后停止跟踪，本地文件保留。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "发起任务",
+    "description": "选择资源和保存位置。一次最多传输两项，进度球显示最早启动且仍在传输的任务和排队数。",
+    "screenshot": "/ResourceManager;component/Assets/Help/05-01.png"
+   },
+   {
+    "number": "02",
+    "title": "处理暂停或中断",
+    "description": "选中正在下载或排队的任务可点击“暂停任务”。选中已暂停或中断的任务可点击“继续任务”。",
+    "screenshot": "/ResourceManager;component/Assets/Help/05-02.png"
+   },
+   {
+    "number": "03",
+    "title": "查找结果",
+    "description": "下载完成后点击“打开保存位置”；不再需要的任务可从列表移除。",
+    "screenshot": "/ResourceManager;component/Assets/Help/05-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "06",
+  "title": "反馈",
+  "subtitle": "提交问题和建议并追踪处理状态",
+  "intro": "反馈可发送到已配置的反馈服务端，或在登录个人 GitHub 后提交。页面下方可以查看历史记录和状态。",
+  "tip": "GitHub 目标不支持附件；带附件的反馈请选支持附件的服务端。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "选择目标",
+    "description": "在反馈页选择可用的提交目标；若选 GitHub，先使用自己的账号登录。",
+    "screenshot": "/ResourceManager;component/Assets/Help/06-01.png"
+   },
+   {
+    "number": "02",
+    "title": "填写并提交",
+    "description": "选择类别，填写标题和内容；服务端反馈可添加附件，然后点击“提交反馈”。",
+    "screenshot": "/ResourceManager;component/Assets/Help/06-02.png"
+   },
+   {
+    "number": "03",
+    "title": "查看后续",
+    "description": "在“提交历史”中点击“刷新状态”，查看待处理、已接受或已完成等状态。",
+    "screenshot": "/ResourceManager;component/Assets/Help/06-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "07",
+  "title": "设置",
+  "subtitle": "调整个人资料、连接方式和存储位置",
+  "intro": "“连接与运行”中的“开机自启”和“自动连接服务器”默认开启。需要关闭时，取消勾选并点击“保存设置”。",
+  "tip": "更改存储位置会在校验后重启程序；原目录数据会保留，确认迁移无误后再自行清理。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "修改资料",
+    "description": "编辑昵称、头像或连接偏好，点击页面顶部的“保存设置”。",
+    "screenshot": "/ResourceManager;component/Assets/Help/07-01.png"
+   },
+   {
+    "number": "02",
+    "title": "管理存储和网络",
+    "description": "“存储位置”可迁移资料目录；“当前路由器”可查看外部入口并保存路由器地址。",
+    "screenshot": "/ResourceManager;component/Assets/Help/07-02.png"
+   },
+   {
+    "number": "03",
+    "title": "检查更新",
+    "description": "在“软件更新”中点击“检查更新”，发现新版后按提示下载并安装。",
+    "screenshot": "/ResourceManager;component/Assets/Help/07-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "08",
+  "title": "服务器",
+  "subtitle": "发现服务器并管理连接",
+  "intro": "启动时优先连接已保存的服务器。没有已保存的连接时，自动加入局域网中首个通过验证的服务器。可在设置中关闭自动连接。",
+  "tip": "普通共享文件请在设备页切换到对应服务器，版本化资源请到资源库页查看。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "连接服务器",
+    "description": "选择发现的局域网服务器并点击“连接”，客户端会保留它的 IP 和端口。手动添加时，可信局域网可填 http://内网IP:端口，公网请填 HTTPS 地址。",
+    "screenshot": "/ResourceManager;component/Assets/Help/08-01.png"
+   },
+   {
+    "number": "02",
+    "title": "检查连接",
+    "description": "右侧显示连接状态、地址、版本和服务能力。已保存的服务器可以重新连接、编辑或移除。",
+    "screenshot": "/ResourceManager;component/Assets/Help/08-02.png"
+   },
+   {
+    "number": "03",
+    "title": "上传资源",
+    "description": "选择支持存储的在线服务器，点击“上传…”选择文件或文件夹。在“上传任务”中查看进度、暂停或继续。",
+    "screenshot": "/ResourceManager;component/Assets/Help/08-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "09",
+  "title": "MCP 与 AI",
+  "subtitle": "让 AI 使用本机 ResourceManager 工具",
+  "intro": "点主窗口顶部的「复制 AI 接入提示词」，或复制下方指令，粘贴到本机 AI 对话中。Agent 可以使用当前用户的客户端功能，独立服务器管理页不在接入范围内。",
+  "tip": "升级后重连 MCP。客户端启动时自动更新常用目录中的原版配套 Skill，保留自定义副本。用 get_skill 读取当前说明。资源库原件能否删除以 canDelete 为准，项目引用可以单独移除。原件删除会先进入发布者的回收站，彻底删除会清除所有历史文件。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "保持客户端运行",
+    "description": "先正常启动 ResourceManager。AI 使用工具时，本机客户端需要处于运行状态；最小化到托盘也可以。",
+    "screenshot": "/ResourceManager;component/Assets/Help/09-01.png"
+   },
+   {
+    "number": "02",
+    "title": "注册 MCP 服务",
+    "description": "在支持本机 stdio MCP 的 AI 客户端中，把当前版本的 ResourceManager.exe 设为命令，并添加 --mcp 参数。Codex 可运行：codex mcp add resource-manager -- <EXE 绝对路径> --mcp。",
+    "screenshot": "/ResourceManager;component/Assets/Help/09-02.png"
+   },
+   {
+    "number": "03",
+    "title": "验证并开始使用",
+    "description": "运行 codex mcp get resource-manager 核对路径；在新的 AI 会话中要求它“刷新设备并搜索名称包含报告的资源”。发布或发消息前，请核对目标和内容。",
+    "screenshot": "/ResourceManager;component/Assets/Help/09-03.png"
+   }
+  ],
+  "hasAiPrompt": true
+ },
+ {
+  "number": "10",
+  "title": "网站",
+  "subtitle": "查找和发布团队网站",
+  "intro": "先连接支持网站的服务器。打开“网站”页后，右上方可以刷新或发布网站。网站需要服务端 0.12.0 及以上。",
+  "tip": "发布者可在“管理”中替换同类运行包，原地址和数据目录会保留。撤下托管网站会停止服务。端口放行和签名打包步骤见服务端安装包的 DEPLOYMENT.md。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "查找和打开",
+    "description": "选择服务器，输入网站名称、说明、地址或发布者。卡片显示这台电脑能否访问。点“打开网站”进入浏览器，点“复制地址”取得网址。",
+    "screenshot": "/ResourceManager;component/Assets/Help/10-01.png"
+   },
+   {
+    "number": "02",
+    "title": "分享已有网址",
+    "description": "点“发布网站”，选择“已有网址”。仅登记链接时发布者留空，登记设备仍可管理。可用“填入本机 IP”替换 localhost，核对端口、路径和局域网监听后发布。",
+    "screenshot": "/ResourceManager;component/Assets/Help/10-02.png"
+   },
+   {
+    "number": "03",
+    "title": "让服务器托管",
+    "description": "选择“托管到服务器”，上传根目录含 index.html 的静态 ZIP 或签名的 Windows x64 自包含后端包。点“发布”后等待启动。",
+    "screenshot": "/ResourceManager;component/Assets/Help/10-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "11",
+  "title": "工具箱",
+  "subtitle": "设置提醒和桌面备忘录",
+  "intro": "工具箱数据保存在这台电脑上，断开服务器也可以使用。提醒需要客户端运行，可最小化到托盘。",
+  "tip": "需要调整横条位置时，取消“锁定位置”并保存，拖到合适位置后可再次锁定。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "选择提醒时间",
+    "description": "在“定时提醒”中选日期，点时钟按钮选择时、分、秒，也可以直接输入时间。核对重复和延后设置，再保存提醒。",
+    "screenshot": "/ResourceManager;component/Assets/Help/11-01.png"
+   },
+   {
+    "number": "02",
+    "title": "按需设置截止时间",
+    "description": "在“备忘录”中填写内容。无截止时间的备忘横条保持蓝色。勾选“设置截止时间”后，横条会随剩余时间变化。",
+    "screenshot": "/ResourceManager;component/Assets/Help/11-02.png"
+   },
+   {
+    "number": "03",
+    "title": "减少遮挡",
+    "description": "勾选“桌面置顶”，拖动透明度滑块并保存。每条备忘单独设置。将鼠标移入横条可以暂时看清内容。",
+    "screenshot": "/ResourceManager;component/Assets/Help/11-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "12",
+  "title": "资源库",
+  "subtitle": "用 Git 管理团队项目",
+  "intro": "选择“资源库 → 项目”，点击项目卡片上的“整理”。可以设置个人备注名和目录，选择“新建目录”并输入 机器人/装配 即可分层。项目所有者和管理员可设置团队默认值。个人备注优先，清空后恢复团队备注或仓库名。",
+  "tip": "团队整理需要服务端 0.13.3。分类只改变展示，关联资源目录不会授予源码权限。解除本机关联保留工程文件。归档可恢复，已克隆的副本不会删除。提交分叉时请先用 Git 处理合并。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "创建或加入项目",
+    "description": "点“新建 Git 项目”创建空仓库、关联已有 Git 工程或初始化独立工程。要加入其他项目，向成员取得编号后点“申请加入”，获批后点“克隆”并选择空目录。",
+    "screenshot": "/ResourceManager;component/Assets/Help/12-01.png"
+   },
+   {
+    "number": "02",
+    "title": "检查并提交改动",
+    "description": "核对工程路径和分支，在“本地修改”里勾选文件，填入说明。点“提交”保存在本机，点“提交并推送”同时上传该分支的提交和 LFS 文件。",
+    "screenshot": "/ResourceManager;component/Assets/Help/12-02.png"
+   },
+   {
+    "number": "03",
+    "title": "同步和授权",
+    "description": "点“检查更新”后核对领先和落后的提交。“拉取”只在本地没有改动时快进。可分别查看本机和服务器历史。在“成员”中审批申请或选择设备授予读写权限。",
+    "screenshot": "/ResourceManager;component/Assets/Help/12-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ },
+ {
+  "number": "13",
+  "title": "软件更新",
+  "subtitle": "管理已登记的应用",
+  "intro": "在“下载”页选择“软件更新”。应用安装时或首次运行时完成登记。即使应用已经关闭，资源管理器运行期间也可以定时检查更新。",
+  "tip": "资源管理器等待软件退出并核对安装结果，不会强制关闭窗口。后台自动更新后软件默认保持关闭。",
+  "steps": [
+   {
+    "number": "01",
+    "title": "打开更新中心",
+    "description": "点击“软件更新”，按应用名称和安装目录选择要更新的那一份。同一软件的不同目录各自保留设置。",
+    "screenshot": "/ResourceManager;component/Assets/Help/13-01.png"
+   },
+   {
+    "number": "02",
+    "title": "查看下载进度",
+    "description": "核对当前版本、最新版本和更新说明。进度条按实际下载字节计算。可以立即检查、仅下载或开始更新，失败后查看原因再重试。",
+    "screenshot": "/ResourceManager;component/Assets/Help/13-02.png"
+   },
+   {
+    "number": "03",
+    "title": "选择更新方式",
+    "description": "可以自动下载并安装、下载后通知、仅提醒或暂停自动更新。安装前请先保存工作并正常关闭该应用的所有窗口。",
+    "screenshot": "/ResourceManager;component/Assets/Help/13-03.png"
+   }
+  ],
+  "hasAiPrompt": false
+ }
+]

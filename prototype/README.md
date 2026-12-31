@@ -74,3 +74,9 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 - --gallery-reference 导出原 WPF 四页、布局坐标和八类正式插图，输出须为新目录。复测 Rust 画面可将 RM_PREVIEW_DIR 设为已建的临时目录后运行 --check-window；page0 至 page3 的原始像素用 1260 × 820、BGRX 解读。compare-ui.html 的左侧使用 wpf/{library,devices,servers,downloads}.png 或 v04/page0.png 至 page3.png，右侧使用 rust/page0.png 至 page3.png。部署时将模板作为同级 index.html。图像内可能含设备和网络信息，不入库。
 - 复验用 322 项、33 目录、273 处引用、48 张真实封面。五轮中位数：Rust 首次文字卡片 29.25 ms，可见区六张图就绪 69.69 ms，搜索 11.51 ms，滚动等图 21.22 ms，工作集 27.87 MiB；WPF 预载 48 张后首次绘制 417.06 ms，搜索 50.37 ms，滚动 21.60 ms，工作集 309.19 MiB。Rust 单独串行解码 48 张为 201.22 ms，WPF 为 86.97 ms。口径与功能范围不同，不推算整机帧率或正式版占用。
 - 另验 1010 × 670、1600 × 940 及 100%、125%、150%、200% 离屏绘制和命中区域，双端回环传输 16 MiB、同名保护、截断清理、离开并重开界面复用核心。可见桌面的多显示器切换、输入法候选、实际拖动手感和跨物理设备传输仍待验收。
+
+## 0.6.0 · 完整迁移的服务层检查点
+
+仅限独立工作树。保留 0.5 快照入口作为对照。原型的本机控制和数据都限定在单独的 runtime 中，密钥按 Windows 用户保护。新增 Rust 原生签名设备协议、工作区会话、发布和分组权限、目录传输、分块续传、工作区中继、收藏、提醒和备忘录存储、帮助、设置及校验后切换资料目录。启动时不登记正式 MCP 或开机项，不覆盖其他程序实例。--mcp [资料目录] 的 173 项定义取自原版；工具定义和业务迁移分别验收。这个提交不作为已完成的桌面版交付。
+
+在仓库根目录构建 tools/ServerChecks 后，运行 python prototype/test_client.py stdio base peers files storage resume local。测试生成独立身份和目录、原版 C# 回环对端及 0.14.3 回环服务器，覆盖双向握手、文件夹、空文件、同名保护、指定设备可见性、上传暂停、下载重启续传、资料迁移。SHA-256 与实际文件对照。帮助文本与工具定义通过 python prototype/export_contract.py tools/ServerChecks/bin/Release/net10.0-windows/ResourceManager.exe 从未连接客户端的工具目录导出。

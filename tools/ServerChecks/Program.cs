@@ -24,6 +24,22 @@ internal static partial class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--rust-tool-help"])
+        {
+            var aliases = HelpWindow.CreateChapters().SelectMany(c => c.Tools ?? [])
+                .ToDictionary(t => t.Name, t => new { t.Description, t.Keywords });
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(aliases, WorkspaceProtocol.Json));
+            return 0;
+        }
+        if (args is ["--rust-help"])
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(HelpWindow.CreateChapters().Select(c => new
+                { c.Number, c.Title, c.Subtitle, c.Intro, c.Tip, c.Steps, hasAiPrompt = c.AiSetupPrompt != null }),
+                WorkspaceProtocol.Json));
+            return 0;
+        }
+        if (args is ["--rust-peer", var trialDirectory, var trialPort, var rustPort, var rustId])
+            return RustPeer(trialDirectory, int.Parse(trialPort), int.Parse(rustPort), rustId).GetAwaiter().GetResult();
         if (args is ["--update-signal-fixture", var handoff])
         {
             using var signal = UpdateHandshake.Open(handoff);
