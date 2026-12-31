@@ -1140,15 +1140,10 @@ impl Gallery {
                     }
                 }
                 "messages" => {
-                    if data["deviceId"] != self.work.device() {
-                        continue;
-                    }
-                    if rows(&data, "messages").last().map(|v| &v["messageId"])
-                        != rows(&self.work.responses["messages"], "messages")
-                            .last()
-                            .map(|v| &v["messageId"])
+                    if data["deviceId"] != self.work.device()
+                        || args["offset"] != self.work.index("messageOffset")
                     {
-                        self.offsets[Area::Body as usize] = 1_000_000;
+                        continue;
                     }
                 }
                 "coverPreview" => {

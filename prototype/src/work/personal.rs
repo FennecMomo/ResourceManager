@@ -183,7 +183,7 @@ impl Gallery {
         c.region(form, |c| {
             if !memo {
                 f.text(x, yy, width, "标题", 1, INK);
-                yy += 20;
+                yy += 28;
                 self.textbox(c, rect(x, yy, width, 37), "toolTitle", "", false);
                 yy += 41;
             }
@@ -195,10 +195,15 @@ impl Gallery {
                 1,
                 INK,
             );
-            yy += 22;
-            let body = if memo { 159 } else { 112 };
+            yy += 28;
+            // Keep labels, controls and buttons separate at the smallest supported height.
+            let body = if memo {
+                (form.h - 190).clamp(105, 159)
+            } else {
+                (form.h - 270).clamp(72, 112)
+            };
             self.textbox(c, rect(x, yy, width, body), "toolBody", "", true);
-            yy += body + 3;
+            yy += body + 5;
             if memo {
                 tick(
                     c,
@@ -211,7 +216,7 @@ impl Gallery {
                 yy += 37;
             } else {
                 f.text(x, yy, width, "首次提醒时间", 1, INK);
-                yy += 22;
+                yy += 28;
             }
             let available = !memo || v["toolDeadline"] != false;
             let date_width = width - 223;
@@ -251,6 +256,11 @@ impl Gallery {
                 );
             }
             let date = rect(x + date_width - 32, yy + 3, 29, 30);
+            if self.work.field == Some(("toolDate", false))
+                && let Some(input) = &mut c.layout.edit
+            {
+                input.w = input.w.min(date.x - input.x - 3);
+            }
             c.highlight(date, Cmd("dayPicker", 0), false, available);
             c.center(date, "\u{e787}", 5, if available { INK } else { MUTED });
             let time = rect(end - 128, yy, 34, 36);
@@ -335,13 +345,13 @@ impl Gallery {
                     flag(v, "toolLater"),
                     true,
                 );
-                yy += 24;
+                yy += 27;
                 for (xx, key, label, on, def) in [
                     (x, "toolLimit", "总次数（0 为不限）", "toolDaily", 1),
                     (x2, "toolMinutes", "延时分钟数", "toolLater", 10),
                 ] {
                     f.text(xx, yy, part, label, 1, INK);
-                    let r = rect(xx, yy + 26, part, 36);
+                    let r = rect(xx, yy + 28, part, 36);
                     if flag(v, on) {
                         self.textbox(c, r, key, "", false)
                     } else {
@@ -466,6 +476,29 @@ impl Gallery {
         ));
         self.work.dialog = None;
         self.close_panel();
+    }
+    // Recenter only on opening and height changes. Ordinary wheel movement stays
+    // where the user put it, even when the current selection is far away.
+    pub fn clock_position(&self, bar: &crate::ui::Scroll) -> Option<i32> {
+        if self.work.overlay != Some("clock") {
+            return None;
+        }
+        let field = match bar.area {
+            Area::Panel => "hour",
+            Area::PanelSide => "minute",
+            Area::Bottom => "second",
+            _ => return None,
+        };
+        if self.layout.target(Cmd("clockOK", 0)).is_some()
+            && self
+                .layout
+                .scroll(bar.area)
+                .is_some_and(|old| old.pane.h == bar.pane.h)
+        {
+            return None;
+        }
+        let active = self.work.index(field) as i32;
+        Some((active * 37 + 17 - bar.pane.h / 2).clamp(0, bar.max))
     }
     fn clock(&self, c: &mut Canvas, r: Rect) {
         let ww = (r.w - 36).min(538);
@@ -924,13 +957,12 @@ impl Gallery {
                 let time = chrono::NaiveTime::parse_from_str(text(&v["toolTime"]), "%T")
                     .unwrap_or(local().time());
                 self.panel("clock");
-                for (k, n, area) in [
-                    ("hour", time.hour(), Area::Panel),
-                    ("minute", time.minute(), Area::PanelSide),
-                    ("second", time.second(), Area::Bottom),
+                for (k, n) in [
+                    ("hour", time.hour()),
+                    ("minute", time.minute()),
+                    ("second", time.second()),
                 ] {
                     self.work.selection[k] = json!(n);
-                    self.offsets[area as usize] = (n as i32 * 37 - 72).max(0);
                 }
             }
             "hour" | "minute" | "second" => self.work.selection[k] = json!(i),

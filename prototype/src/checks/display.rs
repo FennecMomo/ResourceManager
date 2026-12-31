@@ -35,7 +35,7 @@ fn sample(g: &Gallery, x: i32, y: i32) -> u32 {
 fn chat(g: &Gallery, tag: &str) {
     let f = &g.frame;
     let pane = g.layout.scroll(Area::Body).unwrap().pane;
-    let header = sample(g, pane.right() - 35, pane.y + 4);
+    let header = sample(g, pane.right() - 22, pane.y + 4);
     let footer = sample(g, f.w - 55, f.h - 33);
     let right = sample(g, f.w - 10, f.h / 2);
     if f.pw == 1735 {
@@ -60,7 +60,7 @@ fn chat(g: &Gallery, tag: &str) {
     assert!(editor.y >= pane.bottom() + 10 && editor.bottom() < f.h - 60);
     for (x, y) in [
         (pane.x + 4, pane.y + 3),
-        (pane.right() - 35, pane.y + 4),
+        (pane.right() - 22, pane.y + 4),
         (pane.x + 5, pane.bottom() - 5),
         (pane.right() - 22, pane.bottom() - 4),
     ] {
@@ -184,12 +184,15 @@ pub(super) fn scene(g: &mut Gallery, tag: &str) {
             .unwrap()
     });
     let saved = std::mem::replace(&mut g.frame, Frame::new(1, 1));
+    let saved_layout = std::mem::take(&mut g.layout);
     for &(pw, ph, dpi) in CASES {
         if dir.is_none() && pw != 1735 {
             continue;
         }
         g.frame = Frame::physical(pw, ph, dpi);
         g.offsets = offsets;
+        g.layout = Default::default();
+        g.layout.chat_view = saved_layout.chat_view.clone();
         g.paint();
         if let Some(base) = &dir {
             if pw == 1735
@@ -209,10 +212,29 @@ pub(super) fn scene(g: &mut Gallery, tag: &str) {
         if matches!(tag, "lab-chat" | "chat" | "page-6") {
             chat(g, tag);
         }
+        if tag == "clock" {
+            for (key, area) in [
+                ("hour", Area::Panel),
+                ("minute", Area::PanelSide),
+                ("second", Area::Bottom),
+            ] {
+                let selected = A::Cmd(key, g.work.index(key));
+                let item = g
+                    .layout
+                    .target(selected)
+                    .expect("selected value scrolled away");
+                let pane = g.layout.scroll(area).unwrap().pane;
+                assert!(
+                    item.h == 34 && item.intersect(pane) == item,
+                    "partial clock choice: {key} {item:?}"
+                );
+            }
+        }
         check_edges(g, tag);
         geometry(g, tag, log.as_mut());
     }
     g.frame = saved;
+    g.layout = saved_layout;
     g.offsets = offsets;
     g.paint();
 }

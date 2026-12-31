@@ -5,6 +5,65 @@ use crate::draw::Frame;
 use std::ops::Range;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_C, VK_ESCAPE, VK_INSERT};
 
+// Keep the first visible message stable while wrapped lines, the composer,
+// or the set of recent messages change. Follow the end only if it was visible.
+#[derive(Clone)]
+pub struct Viewport {
+    pub offset: i32,
+    device: String,
+    page: usize,
+    end: bool,
+    first: Option<(String, bool, i32)>,
+}
+impl Viewport {
+    pub fn messages(g: &Gallery, rows: &[V], heights: &[i32], more: bool, max: i32) -> Self {
+        let device = g.work.device();
+        let page = g.work.index("messageOffset");
+        let requested = g.off(Area::Body);
+        let previous = g
+            .layout
+            .chat_view
+            .as_ref()
+            .filter(|view| view.device == device && view.page == page);
+        let initial = if more { 42 } else { 0 };
+        let offset = match previous {
+            None => max,
+            Some(prev) if prev.offset != requested => requested,
+            Some(prev) if prev.end => max,
+            Some(prev) => {
+                if let Some((id, out, y)) = &prev.first {
+                    rows.iter()
+                        .position(|r| r["messageId"] == *id && flag(r, "outgoing") == *out)
+                        .map(|i| initial + heights[..i].iter().map(|h| h + 64).sum::<i32>() - y)
+                        .unwrap_or(0)
+                } else {
+                    requested
+                }
+            }
+        }
+        .clamp(0, max);
+        let mut top = initial - offset;
+        let first = rows.iter().zip(heights).find_map(|(row, h)| {
+            let y = top;
+            top += h + 64;
+            (top > 0).then(|| {
+                (
+                    text(&row["messageId"]).to_string(),
+                    flag(row, "outgoing"),
+                    y,
+                )
+            })
+        });
+        Self {
+            device: device.into(),
+            page,
+            offset,
+            end: max - offset <= 1,
+            first,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Row {
     range: Range<usize>,

@@ -161,6 +161,7 @@ pub struct Layout {
     pub edit: Option<Rect>,
     pub messages: Vec<crate::work::message_text::Text>,
     pub chat_drop: Option<Rect>,
+    pub chat_view: Option<crate::work::message_text::Viewport>,
 }
 impl Layout {
     pub fn at(&self, x: i32, y: i32) -> Option<Spot> {
@@ -382,6 +383,9 @@ impl<'a> Canvas<'a> {
                 0x8096b4,
             )
         }
+    }
+    pub fn override_scroll(&mut self, area: Area, offset: i32) {
+        self.offsets[area as usize] = offset;
     }
     pub fn bar(&mut self, area: Area, pane: Rect, track: Rect, total: i32) {
         let horizontal = area.horizontal();

@@ -514,11 +514,17 @@ impl Gallery {
             }
             self.picker(&mut c);
             self.focus_ring(&c);
+            if let Some(view) = &c.layout.chat_view {
+                self.offsets[Area::Body as usize] = view.offset;
+            }
             let mut repeat = false;
             for bar in &c.layout.scroll {
-                let offset = &mut self.offsets[bar.area as usize];
-                if *offset > bar.max {
-                    *offset = bar.max;
+                let current = self.off(bar.area);
+                let next = self
+                    .clock_position(bar)
+                    .unwrap_or_else(|| current.clamp(0, bar.max));
+                if current != next {
+                    self.offsets[bar.area as usize] = next;
                     repeat = true;
                 }
             }

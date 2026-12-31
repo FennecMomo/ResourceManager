@@ -854,6 +854,7 @@ fn chat(g: &mut Gallery, hwnd: HWND, t: &std::path::Path) {
         crate::window::sync_editor(hwnd, g);
     }
     send_pictures(g, t);
+    chat_reading(g);
     press(g, "muteChat");
     until(g, "mute", |g| {
         g.work.data["conversations"][0]["mutedUntilUtc"].is_string()
@@ -869,6 +870,90 @@ fn chat(g: &mut Gallery, hwnd: HWND, t: &std::path::Path) {
     press(g, "closePanel");
     press(g, "closePanel");
     println!("PASS signed chat, image preview, text, mute, cancel clear and AI directory dialog");
+}
+fn chat_reading(g: &mut Gallery) {
+    use serde_json::json;
+    let old = g.work.responses["messages"].clone();
+    let new_message = |i: usize| json!({"messageId":format!("display-test-{i}"),"outgoing":false,"kind":"Text","text":format!("{i}  {}", "复查宽度变化后同一条消息仍在原位。".repeat(5)),"sentUtc":"2026-12-31T09:40:00Z"});
+    let list = g.work.responses["messages"]["messages"]
+        .as_array_mut()
+        .unwrap();
+    list.extend((0..12).map(new_message));
+    g.paint();
+    let bottom = |g: &Gallery| g.layout.scroll(Area::Body).unwrap().max;
+    assert_eq!(g.off(Area::Body), bottom(g));
+    g.resize(1010, 670);
+    g.paint();
+    assert!(bottom(g) > 0);
+    assert_eq!(g.off(Area::Body), bottom(g));
+    let original = g.work.fields["compose"].take();
+    g.work.fields["compose"] = json!("第一行\n第二行\n第三行\n第四行\n第五行");
+    g.paint();
+    assert_eq!(g.off(Area::Body), bottom(g));
+    let pos = g
+        .layout
+        .target(Cmd(
+            "messageText",
+            rows(g.work.topic("messages"), "messages").len() - 1,
+        ))
+        .unwrap();
+    assert!(pos.bottom() <= g.layout.scroll(Area::Body).unwrap().pane.bottom());
+    g.work.fields["compose"] = original;
+    g.paint();
+    // Scroll up into history. Wrapping and appending rows should keep the first
+    // visible bubble pinned to its original position inside the conversation.
+    let pane = g.layout.scroll(Area::Body).unwrap().pane;
+    g.wheel(pane.x + 15, pane.y + 22, 960, false);
+    g.paint();
+    let before = g.off(Area::Body);
+    assert!(before > 0 && before < bottom(g));
+    g.work.responses["messages"]["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(new_message(12));
+    g.paint();
+    assert_eq!(before, g.off(Area::Body));
+    let first = g
+        .layout
+        .messages
+        .first()
+        .map(|m| (m.index, m.offset.y))
+        .unwrap();
+    g.resize_px(1735, 1226, 144);
+    g.paint();
+    let after = g
+        .layout
+        .messages
+        .first()
+        .map(|m| (m.index, m.offset.y))
+        .unwrap();
+    assert_eq!(after, first);
+    g.set_off(Area::Body, bottom(g));
+    g.paint();
+    g.work.responses["messages"] = old;
+    g.resize(1260, 820);
+    g.paint();
+    assert_eq!(g.off(Area::Body), bottom(g));
+    // A delayed chat response must not move another page's independent scroller.
+    let previous = g.work.responses["messages"].take();
+    g.rpc(
+        "messages",
+        "list_messages",
+        json!({"deviceId":g.work.device(),"offset":0,"limit":80}),
+    );
+    g.switch_to(9);
+    g.paint();
+    g.set_off(Area::Body, 138);
+    g.paint();
+    until(g, "delayed chat reply", |g| !g.work.wait("messages"));
+    assert_eq!(g.off(Area::Body), 138);
+    assert_eq!(g.work.topic("messages")["total"], previous["total"]);
+    nav(g, 6);
+    until(g, "restored conversation", |g| !g.work.wait("messages"));
+    assert_eq!(g.off(Area::Body), bottom(g));
+    println!(
+        "PASS chat bottom on resize and five-line input, preserved history anchor, no late reply scroll on settings"
+    );
 }
 fn personal(g: &mut Gallery, t: &std::path::Path) {
     nav(g, 8);
@@ -985,12 +1070,26 @@ fn personal(g: &mut Gallery, t: &std::path::Path) {
     frame(g, "toolbox");
     edit(g, "toolTitle", "装配评审");
     edit(g, "toolBody", "核对图纸，测试通知。");
+    edit(g, "toolDate", "2026-12-31");
+    let field = g.layout.edit.unwrap();
+    let calendar = g.layout.target(Cmd("dayPicker", 0)).unwrap();
+    assert!(field.right() < calendar.x);
     press(g, "dayPicker");
     frame(g, "calendar");
     press(g, "closePanel");
     press(g, "inFive");
+    let time = g.work.fields["toolTime"].clone();
+    g.work.fields["toolTime"] = serde_json::json!("23:58:59");
     press(g, "clock");
     frame(g, "clock");
+    let minute = g.layout.scroll(Area::PanelSide).unwrap();
+    let previous = g.off(Area::PanelSide);
+    g.wheel(minute.pane.x + 10, minute.pane.y + 10, 480, false);
+    g.paint();
+    assert!(g.off(Area::PanelSide) < previous);
+    press(g, "closePanel");
+    g.work.fields["toolTime"] = time;
+    press(g, "clock");
     press(g, "clockOK");
     click(g, Toggle("toolDaily"));
     edit(g, "toolLimit", "3");

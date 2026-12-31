@@ -411,7 +411,11 @@ impl Gallery {
         let total = heights.iter().map(|h| h + 64).sum::<i32>()
             + if more { 42 } else { 0 }
             + if later { 42 } else { 0 };
-        let mut y = r.y + 5 - self.off(Area::Body).min((total - r.h + 8).max(0));
+        let view =
+            message_text::Viewport::messages(self, rows, &heights, more, (total + 8 - r.h).max(0));
+        let mut y = r.y + 5 - view.offset;
+        c.override_scroll(Area::Body, view.offset);
+        c.layout.chat_view = Some(view);
         c.region(r, |c| {
             if more {
                 btn(
