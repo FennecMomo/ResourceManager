@@ -3,6 +3,9 @@
 mod catalog;
 mod covers;
 mod draw;
+mod network;
+mod pages;
+mod service;
 use catalog::Catalog;
 use draw::{Frame, Image, wide};
 use std::{
@@ -24,6 +27,7 @@ const ROW: i32 = 230;
 const INK: u32 = 0x162e4c;
 const BLUE: u32 = 0x225ec0;
 struct Gallery {
+    pages: pages::Pages,
     catalog: Catalog,
     images: covers::Covers,
     frame: Frame,
@@ -124,7 +128,9 @@ impl Gallery {
         let c = &self.catalog;
         f.gradient(0, 0, f.w, f.h, 0xf5f8fc, 0xe3ebf6);
         f.gradient(0, 0, LEFT, f.h, 0x193957, 0x0e2038);
-        f.text(22, 18, 208, "资源库", 3, 0xffffff);
+        if self.navigation() {
+            return;
+        }
         for (i, name) in c.folders.iter().enumerate().skip(self.side as usize) {
             let y = 80 + (i as i32 - self.side) * 36;
             if y >= f.h {
@@ -290,6 +296,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         };
         let Some(g) = slot.as_mut() else { return };
         match msg {
+            WM_TIMER if w == 2 => {
+                let before = g.pages.revision;
+                if g.pages.poll() {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+                if g.pages.tab != 0 && g.pages.revision != before {
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                return;
+            }
             WM_TIMER => {
                 if g.pump() {
                     InvalidateRect(hwnd, null(), 0);
@@ -300,8 +316,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 return;
             }
             WM_PAINT => {
-                g.pump();
-                if g.images.pending {
+                if g.pages.tab == 0 {
+                    g.pump();
+                }
+                if g.pages.tab == 0 && g.images.pending {
                     SetTimer(hwnd, 1, 25, None);
                 }
                 let mut ps = PAINTSTRUCT::default();
@@ -315,6 +333,41 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 g.frame = Frame::new(x, y);
                 g.wheel(0, 0);
                 g.wheel(LEFT, 0);
+            }
+            WM_LBUTTONDOWN if g.pages.tab != 0 || y < 65 => {
+                g.pages.down = g.pages.hit(x, y, g.frame.w, g.frame.h);
+                if g.pages.down.is_some() {
+                    windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd);
+                }
+            }
+            WM_LBUTTONUP if g.pages.down.is_some() => {
+                let pressed = g.pages.down.take();
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+                if pressed == g.pages.hit(x, y, g.frame.w, g.frame.h) {
+                    g.pages.activate(pressed.unwrap());
+                    ShowWindow(
+                        GetDlgItem(hwnd, 1),
+                        if g.pages.tab == 0 { SW_SHOWNA } else { SW_HIDE },
+                    );
+                }
+            }
+            WM_CAPTURECHANGED => {
+                g.drag = None;
+                g.pages.down = None;
+            }
+            WM_MOUSEMOVE
+                if g.drag.is_none() && (g.pages.tab != 0 || y < 65 || g.pages.hover.is_some()) =>
+            {
+                let hit = g.pages.hit(x, y, g.frame.w, g.frame.h);
+                if hit == g.pages.hover {
+                    return;
+                }
+                g.pages.hover = hit;
+                g.hot = None;
+                track(hwnd);
+            }
+            WM_MOUSEWHEEL if g.pages.tab != 0 => {
+                g.pages.wheel((w >> 16) as i16 as i32 / 120, g.frame.h)
             }
             WM_LBUTTONDOWN if x >= g.frame.w - 20 && g.max_scroll() > 0 => {
                 let (top, h) = g.thumb();
@@ -331,7 +384,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             WM_LBUTTONUP if g.drag.take().is_some() => {
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
             }
-            WM_CAPTURECHANGED => g.drag = None,
+
             WM_MOUSEWHEEL => {
                 let mut pt = POINT { x, y };
                 ScreenToClient(hwnd, &mut pt);
@@ -345,7 +398,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 g.hot = hit;
                 track(hwnd);
             }
-            WM_MOUSELEAVE => g.hot = None,
+            WM_MOUSELEAVE => {
+                g.hot = None;
+                g.pages.hover = None;
+            }
             WM_COMMAND if w >> 16 == EN_CHANGE as usize && w & 65535 == 1 => {
                 let mut buf = [0; 512];
                 let len = GetWindowTextW(l as HWND, buf.as_mut_ptr(), 512);
@@ -370,9 +426,16 @@ unsafe fn track(hwnd: HWND) {
     };
     TrackMouseEvent(&mut t);
 }
-unsafe fn show(g: Gallery, hidden: bool) {
+unsafe fn show(mut g: Gallery, hidden: bool) {
+    if !hidden
+        || std::env::args_os()
+            .nth(1)
+            .is_some_and(|x| x == "--check-core")
+    {
+        g.pages.bridge = Some(service::Bridge::connect(g.pages.root.clone()));
+    }
     UI.with(|s| s.replace(Some(g)));
-    let class = wide("RM.Rust.OfflineGallery");
+    let class = wide("RM.Rust.Prototype");
     let instance = GetModuleHandleW(null());
     let wc = WNDCLASSW {
         lpfnWndProc: Some(proc),
@@ -385,7 +448,7 @@ unsafe fn show(g: Gallery, hidden: bool) {
     let hwnd = CreateWindowExW(
         0,
         class.as_ptr(),
-        wide("资源管理器   /   Rust 资源库原型    ·    离线只读").as_ptr(),
+        wide("资源管理器   /   Rust 原型 0.3").as_ptr(),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
@@ -426,6 +489,7 @@ unsafe fn show(g: Gallery, hidden: bool) {
         wide("搜索名称、标签或文件").as_ptr() as isize,
     );
     assert!(!edit.is_null());
+    SetTimer(hwnd, 2, 200, None);
     if hidden {
         assert_eq!(IsWindowVisible(hwnd), 0);
         for q in ["机器人", ""] {
@@ -437,6 +501,128 @@ unsafe fn show(g: Gallery, hidden: bool) {
                 g.paint();
             });
         }
+        UI.with(|s| {
+            let mut slot = s.borrow_mut();
+            let g = slot.as_mut().unwrap();
+            if g.pages.bridge.is_some() {
+                let t = Instant::now();
+                while !g.pages.state["pid"].is_number() {
+                    g.pages.poll();
+                    assert!(t.elapsed().as_secs() < 6);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                println!("{}", g.pages.state["pid"]);
+            }
+            for tab in [1usize, 2, 3, 0] {
+                let hit = g.pages.hit(tab as i32 * 61 + 25, 34, g.frame.w, g.frame.h);
+                assert_eq!(hit, Some(tab));
+                g.pages.hover = hit;
+                g.paint();
+                g.pages.down = hit;
+                g.paint();
+                g.pages.down = None;
+                g.pages.hover = None;
+                g.pages.activate(tab);
+                if g.pages.bridge.is_some()
+                    && tab == 1
+                    && std::env::var_os("RM_PREVIEW_DIR").is_some()
+                {
+                    g.pages.activate(5);
+                    let start = Instant::now();
+                    loop {
+                        g.pages.poll();
+                        if g.pages.state["operation"] == "discover"
+                            && g.pages.state["busy"] == false
+                        {
+                            break;
+                        }
+                        assert!(start.elapsed().as_secs() < 6);
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                }
+                if tab == 3
+                    && g.pages.bridge.is_some()
+                    && std::env::var_os("RM_LOOPBACK_CHECK").is_some()
+                {
+                    let input = g.pages.root.join("shared").join("RM-Example.txt");
+                    assert_eq!(std::fs::read(&input).unwrap(), b"RM isolated test file");
+                    g.pages.activate(1);
+                    g.pages.activate(6);
+                    let t = Instant::now();
+                    loop {
+                        g.pages.poll();
+                        if g.pages.state["operation"] == "browse" && g.pages.state["busy"] == false
+                        {
+                            break;
+                        }
+                        assert!(t.elapsed().as_secs() < 7);
+                        std::thread::sleep(std::time::Duration::from_millis(15));
+                    }
+                    assert_eq!(g.pages.state["files"][0]["name"], "RM-Example.txt");
+                    assert_eq!(
+                        g.pages.state["files"][0]["deviceId"],
+                        g.pages.state["me"]["deviceId"]
+                    );
+                    assert_eq!(g.pages.state["files"].as_array().unwrap().len(), 1);
+                    for action in [5, 10] {
+                        g.pages.hover = Some(action);
+                        g.paint();
+                        g.pages.down = Some(action);
+                        g.paint();
+                        g.pages.down = None;
+                        g.pages.hover = None;
+                    }
+                    if g.pages.state["job"]["status"] != "完成" {
+                        g.pages.activate(10);
+                        loop {
+                            g.pages.poll();
+                            if g.pages.state["job"]["status"] == "完成" {
+                                break;
+                            }
+                            assert!(t.elapsed().as_secs() < 9);
+                            std::thread::sleep(std::time::Duration::from_millis(15));
+                        }
+                    } else {
+                        g.pages.activate(3);
+                    }
+                    assert_eq!(
+                        std::fs::read(g.pages.root.join("downloads/RM-Example.txt")).unwrap(),
+                        b"RM isolated test file"
+                    );
+                }
+                g.paint();
+                assert_eq!(g.pages.tab, tab);
+                if tab != 0 {
+                    for action in [4, 5, 6, 7] {
+                        g.pages.hover = Some(action);
+                        g.paint();
+                        g.pages.down = Some(action);
+                        g.paint();
+                        g.pages.down = None;
+                        g.pages.hover = None;
+                    }
+                    g.paint();
+                }
+                if let Some(directory) = std::env::var_os("RM_PREVIEW_DIR") {
+                    let dir = PathBuf::from(directory);
+                    if tab == 2 && g.pages.bridge.is_some() {
+                        let start = Instant::now();
+                        while start.elapsed().as_secs() < 6
+                            && !g.pages.state["server"]["online"].is_boolean()
+                        {
+                            g.pages.poll();
+                            std::thread::sleep(std::time::Duration::from_millis(20));
+                        }
+                    }
+                    if tab == 0 {
+                        g.settle();
+                    }
+                    g.paint();
+                    g.frame.save(&dir.join(format!("page{tab}.raw")));
+                    println!("{} {}", g.frame.w, g.frame.h);
+                }
+            }
+        });
         DestroyWindow(hwnd);
     } else {
         ShowWindow(hwnd, SW_SHOW);
@@ -471,6 +657,7 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     let parse = ms(t);
     let images = covers::Covers::new(dir);
     let mut g = Gallery {
+        pages: pages::Pages::new(dir.with_file_name("runtime")),
         catalog,
         images,
         frame,
@@ -488,7 +675,7 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
                 g,
                 std::env::args_os()
                     .nth(1)
-                    .is_some_and(|x| x == "--check-window"),
+                    .is_some_and(|x| x == "--check-window" || x == "--check-core"),
             )
         };
         return;
@@ -594,10 +781,22 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     );
 }
 fn main() {
+    let cli: Vec<_> = std::env::args_os().collect();
+    if cli.get(1).is_some_and(|s| s == "--core") {
+        if let Err(e) = service::run(Path::new(&cli[2])) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     unsafe {
         let mut args = std::env::args_os().skip(1).peekable();
         let bench = args.peek().is_some_and(|x| x == "--bench");
-        if bench || args.peek().is_some_and(|x| x == "--check-window") {
+        if bench
+            || args
+                .peek()
+                .is_some_and(|x| x == "--check-window" || x == "--check-core")
+        {
             args.next();
         }
         let dir = args

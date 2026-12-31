@@ -1,0 +1,301 @@
+//! Isolated background process. Control endpoint binds loopback only; no production ports.
+use crate::network::{self, Result, text};
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+pub type Shared = Arc<Mutex<Value>>;
+pub fn change(state: &Shared, f: impl FnOnce(&mut Value)) {
+    f(&mut state.lock().unwrap())
+}
+pub fn random_id() -> String {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).unwrap();
+    format!("{:032x}", u128::from_le_bytes(bytes))
+}
+fn config(root: &Path) -> Value {
+    fs::read(root.join("settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(json!({}))
+}
+fn execute(state: &Shared, request: &Value, root: &Path) -> Result<()> {
+    let mut s = state.lock().unwrap();
+    let op = text(&request["op"]);
+    if op == "status" {
+        return Ok(());
+    }
+    if op == "stop" {
+        if s["job"]["status"] == "接收中" {
+            return Err("正在传输，请等待完成".into());
+        }
+        s["stopping"] = json!(true);
+        return Ok(());
+    }
+    let worker = state.clone();
+    let root = root.to_owned();
+    if op == "download" {
+        if s["job"]["status"] == "接收中" {
+            return Err("已有传输任务".into());
+        }
+        let item = s["files"]
+            .as_array()
+            .and_then(|list| {
+                list.iter()
+                    .find(|v| v["id"] == request["id"] && v["deviceId"] == request["deviceId"])
+            })
+            .ok_or("列表已变化，请重新选择")?
+            .clone();
+        s["job"] = json!({"name":item["name"],"status":"接收中","size":item["size"],"bytes":0});
+        thread::spawn(move || {
+            let result = network::download(&root, &item, &worker);
+            change(&worker, |s| {
+                match result {
+                    Ok(value) => s["job"] = value,
+                    Err(e) => s["job"]["status"] = json!(format!("失败 · {e}")),
+                }
+                let entry = s["job"].clone();
+                let history = s["history"].as_array_mut().unwrap();
+                history.insert(0, entry);
+                history.truncate(50);
+            });
+        });
+        return Ok(());
+    }
+    if s["busy"] == true {
+        return Err("上一次查询进行中".into());
+    }
+    let mut me = s["me"].clone();
+    if op == "browse" {
+        if request["deviceId"] == me["deviceId"] {
+            me["address"] = json!(format!("127.0.0.1:{}", me["port"]));
+            me["name"] = json!("本机原型共享");
+        } else {
+            me = s["peers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["deviceId"] == request["deviceId"])
+                .ok_or("设备已离线")?
+                .clone();
+        }
+        s["selected"] = me["name"].clone();
+        s["files"] = json!([]);
+    }
+    let action = op.to_owned();
+    if !matches!(op, "browse" | "discover" | "inspect") {
+        return Err("未知操作".into());
+    }
+    s["busy"] = json!(true);
+    s["operation"] = json!(op);
+    s["message"] = json!("正在查询…");
+    thread::spawn(move || {
+        let cfg = config(&root);
+        let result: Result<(&str, Value)> = match action.as_str() {
+            "browse" => network::browse(&me).map(|v| ("files", json!(v))),
+            "discover" => network::discover(&cfg, &me).map(|v| ("peers", json!(v))),
+            _ => network::inspect(&cfg["server"]).map(|v| ("server", v)),
+        };
+        change(&worker, |s| {
+            s["busy"] = json!(false);
+            match result {
+                Ok((field, data)) => {
+                    s["message"] = json!(match field {
+                        "server" => "连接正常",
+                        "files" if data == json!([]) => "没有可公开读取的单文件",
+                        "peers" if data == json!([]) => "未发现在线设备",
+                        _ => "查询完成",
+                    });
+                    s[field] = data;
+                }
+                Err(e) => {
+                    if action == "inspect" {
+                        s["server"]["online"] = json!(false);
+                    }
+                    s["message"] = json!(format!("查询失败 · {e}"));
+                }
+            }
+        });
+    });
+    Ok(())
+}
+fn line(stream: &TcpStream, max: u64) -> Result<Value> {
+    let mut buf = Vec::new();
+    BufReader::new(stream.take(max)).read_until(b'\n', &mut buf)?;
+    Ok(serde_json::from_slice(&buf)?)
+}
+pub fn run(root: &Path) -> Result<()> {
+    fs::create_dir_all(root)?;
+    let lock = File::create(root.join("core.lock"))?;
+    if lock.try_lock().is_err() {
+        return Ok(());
+    }
+    for sub in ["downloads", "shared"] {
+        fs::create_dir_all(root.join(sub))?;
+    }
+    let id_file = root.join("id");
+    if !id_file.exists() {
+        fs::write(&id_file, random_id())?;
+    }
+    let cfg = config(root);
+    let me = network::start(root, &cfg, fs::read_to_string(id_file)?)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let token = random_id();
+    let state = Arc::new(Mutex::new(
+        json!({"me":me,"pid":std::process::id(),"peers":[],"history":[],"files":[],"server":{"address":cfg["server"]["address"]},"busy":false}),
+    ));
+    // Once connected, periodically check the same pinned workspace even when the UI has closed.
+    let monitor = state.clone();
+    let folder = root.to_owned();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(60));
+            let active = monitor.lock().unwrap()["server"]["id"].is_string();
+            if active {
+                let check = network::inspect(&config(&folder)["server"]);
+                change(&monitor, |v| {
+                    if v["busy"] != true {
+                        match check {
+                            Ok(server) => v["server"] = server,
+                            Err(_) => v["server"]["online"] = json!(false),
+                        }
+                    }
+                });
+            }
+        }
+    });
+    let ep = root.join("control.json");
+    let temp = root.join("control.new");
+    fs::write(
+        &temp,
+        json!({"port":listener.local_addr()?.port(),"token":token}).to_string(),
+    )?;
+    fs::rename(temp, &ep)?;
+    for conn in listener.incoming() {
+        let Ok(mut stream) = conn else { continue };
+        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        let Ok(r) = line(&stream, 8192) else { continue };
+        if r["token"] != token {
+            continue;
+        }
+        let error = execute(&state, &r, root).err();
+        let mut reply = state.lock().unwrap().clone();
+        if let Some(e) = error {
+            reply["message"] = json!(e.to_string());
+            reply["denied"] = json!(true);
+            reply["operation"] = r["op"].clone();
+        }
+        let _ = writeln!(stream, "{reply}");
+        if reply["stopping"] == true {
+            break;
+        }
+    }
+    fs::remove_file(ep)?;
+    Ok(())
+}
+pub fn call(root: &Path, mut cmd: Value) -> Result<Value> {
+    let ep: Value = serde_json::from_slice(&fs::read(root.join("control.json"))?)?;
+    let port = u16::try_from(ep["port"].as_u64().ok_or("invalid port")?)?;
+    let mut stream =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400))?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    cmd["token"] = ep["token"].clone();
+    writeln!(stream, "{cmd}")?;
+    line(&stream, 16 * 1024 * 1024)
+}
+pub struct Bridge {
+    tx: std::sync::mpsc::Sender<Value>,
+    rx: std::sync::mpsc::Receiver<Value>,
+}
+impl Bridge {
+    pub fn connect(root: PathBuf) -> Self {
+        let (tx, queue) = std::sync::mpsc::channel();
+        let (output, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let status = json!({"op":"status"});
+            if call(&root, status.clone()).is_err() {
+                let _ = spawn_core(&root);
+                for _ in 0..40 {
+                    thread::sleep(Duration::from_millis(60));
+                    if call(&root, status.clone()).is_ok() {
+                        break;
+                    }
+                }
+            }
+            let mut last = Value::Null;
+            loop {
+                let wait = if last["busy"] == true || last["job"]["status"] == "接收中" {
+                    250
+                } else {
+                    2500
+                };
+                let cmd = match queue.recv_timeout(Duration::from_millis(wait)) {
+                    Ok(cmd) => cmd,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => status.clone(),
+                    Err(_) => break,
+                };
+                let reply = call(&root, cmd)
+                    .unwrap_or_else(|_| json!({"message":"无法连接后台核心，请重新启动原型"}));
+                if reply != last {
+                    last = reply.clone();
+                    if output.send(reply).is_err() || last["stopping"] == true {
+                        break;
+                    }
+                }
+            }
+        });
+        tx.send(json!({"op":"status"})).unwrap_or_default();
+        Self { tx, rx }
+    }
+    pub fn send(&self, v: Value) {
+        let _ = self.tx.send(v);
+    }
+    pub fn latest(&self) -> Option<Value> {
+        self.rx.try_iter().last()
+    }
+}
+
+// The detached process must not inherit UI pipe writers or unrelated file locks.
+fn spawn_core(root: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
+    let exe = std::env::current_exe()?;
+    let path: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let mut command = crate::draw::wide(&format!(
+        r#""{}" --core "{}""#,
+        exe.display(),
+        root.display()
+    ));
+    let info = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    unsafe {
+        if CreateProcessW(
+            path.as_ptr(),
+            command.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            CREATE_NO_WINDOW,
+            std::ptr::null(),
+            std::ptr::null(),
+            &info,
+            &mut process,
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        CloseHandle(process.hProcess);
+        CloseHandle(process.hThread);
+    }
+    Ok(())
+}
