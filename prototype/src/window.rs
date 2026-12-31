@@ -29,6 +29,15 @@ impl Gallery {
         self.motion.stop();
         self.hot = self.layout.at(x, y).map(|s| s.id);
         self.pressed = self.layout.at(x, y).filter(|s| s.enabled).map(|s| s.id);
+        if let Some(A::Cmd("messageText", i)) = self.pressed {
+            let down = self.pressed;
+            self.dismiss();
+            self.pressed = down;
+            self.hot = down;
+            self.select_text(i, x, y, false);
+            return;
+        }
+        self.work.message_mark = None;
         if let Some(
             id @ (A::Refresh
             | A::Discover
@@ -63,6 +72,7 @@ impl Gallery {
     }
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
         match self.pressed {
+            Some(A::Cmd("messageText", i)) => return self.drag_text(i, x, y),
             Some(A::Cmd("toolAlpha", _)) => {
                 self.slider(x);
                 return true;
@@ -86,6 +96,11 @@ impl Gallery {
     }
     pub fn pointer_up(&mut self, x: i32, y: i32) -> Option<A> {
         let id = self.pressed.take()?;
+        if let A::Cmd("messageText", i) = id {
+            self.drag_text(i, x, y);
+            self.hot = self.layout.at(x, y).map(|s| s.id);
+            return (self.hot == Some(id)).then_some(id);
+        }
         if self
             .layout
             .at(x, y)
@@ -155,7 +170,12 @@ unsafe fn borders(hwnd: HWND, x: i32, y: i32) -> LRESULT {
         HTCLIENT as isize
     }
 }
-unsafe fn sync_editor(hwnd: HWND, g: &mut Gallery) {
+pub(crate) unsafe fn editor_value(edit: HWND) -> String {
+    let mut buf = vec![0; 32769];
+    let n = GetWindowTextW(edit, buf.as_mut_ptr(), 32769);
+    String::from_utf16_lossy(&buf[..n.max(0) as usize]).replace("\r\n", "\n")
+}
+pub(crate) unsafe fn sync_editor(hwnd: HWND, g: &mut Gallery) {
     let multi = g.work.field.is_some_and(|(_, multi)| multi);
     let edit = GetDlgItem(hwnd, if multi { 2 } else { 1 });
     if edit.is_null() {
@@ -172,6 +192,16 @@ unsafe fn sync_editor(hwnd: HWND, g: &mut Gallery) {
         let r = g.frame.scaled(r);
         if !g.input_visible {
             hide_edit(hwnd);
+            SendMessageW(
+                edit,
+                EM_SETLIMITTEXT,
+                if g.work.field == Some(("compose", true)) {
+                    2000
+                } else {
+                    32768
+                },
+                0,
+            );
             SetWindowTextW(
                 edit,
                 wide(&g.edit_value().replace("\r\n", "\n").replace('\n', "\r\n")).as_ptr(),
@@ -184,6 +214,7 @@ unsafe fn sync_editor(hwnd: HWND, g: &mut Gallery) {
             }
             if multi {
                 SendMessageW(edit, EM_SETSEL, usize::MAX, -1);
+                SendMessageW(edit, windows_sys::Win32::UI::Controls::EM_SCROLLCARET, 0, 0);
             } else {
                 SendMessageW(edit, EM_SETSEL, 0, -1);
             }
@@ -251,6 +282,77 @@ unsafe fn command(hwnd: HWND, action: A) {
         _ => {}
     }
 }
+unsafe fn message_menu(hwnd: HWND, mut x: i32, mut y: i32) -> bool {
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let mut pt = POINT { x, y };
+    ScreenToClient(hwnd, &mut pt);
+    let kind = with(|g| {
+        if g.work.overlay.is_some()
+            || g.work.dialog.is_some()
+            || g.work.picker.is_some()
+            || g.pages.tab != 6
+        {
+            return None;
+        }
+        if x == -1 && y == -1 {
+            let r = g.selected_message_rect()?;
+            pt = POINT {
+                x: scale(r.x + 12, dpi),
+                y: scale(r.y + 12, dpi),
+            };
+            ClientToScreen(hwnd, &mut pt);
+            x = pt.x;
+            y = pt.y;
+            return Some(true);
+        }
+        let (lx, ly) = (logical(pt.x, dpi), logical(pt.y, dpi));
+        match g.layout.at(lx, ly)?.id {
+            A::Cmd("messageText", i) => {
+                g.dismiss();
+                g.select_text(i, lx, ly, true).then_some(true)
+            }
+            A::Cmd("photo", i) => g.select_photo(i).then_some(false),
+            _ => None,
+        }
+    })
+    .flatten();
+    let Some(text) = kind else { return false };
+    InvalidateRect(hwnd, null(), 0);
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return false;
+    }
+    let titles = if text {
+        ["复制", "全选"]
+    } else {
+        ["复制图片", "另存为…"]
+    };
+    for (i, title) in titles.iter().enumerate() {
+        AppendMenuW(menu, MF_STRING, i + 1, wide(title).as_ptr());
+    }
+    let cmd = TrackPopupMenu(
+        menu,
+        TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        x,
+        y,
+        0,
+        hwnd,
+        null(),
+    );
+    DestroyMenu(menu);
+    if matches!(cmd, 1 | 2) {
+        with(|g| {
+            if text {
+                g.message_key(if cmd == 1 { VK_C } else { VK_A }, true);
+            } else {
+                g.photo_command(cmd == 1);
+            }
+        });
+        external(hwnd);
+        InvalidateRect(hwnd, null(), 0);
+    }
+    true
+}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let x = l as i16 as i32;
     let y = (l >> 16) as i16 as i32;
@@ -264,9 +366,32 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             });
             return DefWindowProcW(hwnd, msg, w, l);
         }
+        WM_CONTEXTMENU if w == hwnd as usize && IsWindowVisible(hwnd) != 0 => {
+            if message_menu(hwnd, x, y) {
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, w, l);
+        }
         WM_DROPFILES => {
+            let mut pt = POINT::default();
+            let inside = windows_sys::Win32::UI::Shell::DragQueryPoint(w as _, &mut pt) != 0;
+            let dpi = GetDpiForWindow(hwnd).max(96);
             let files = crate::work::platform::drop_paths(w as _);
-            with(|g| g.dropped_files(files));
+            with(|g| {
+                if g.pages.tab == 6
+                    && (!inside
+                        || !g
+                            .layout
+                            .chat_drop
+                            .is_some_and(|r| r.inside(logical(pt.x, dpi), logical(pt.y, dpi)))
+                        || g.work.overlay.is_some()
+                        || g.work.dialog.is_some())
+                {
+                    g.notice = "请把文件拖到所选会话的聊天区".into();
+                    return;
+                }
+                g.dropped_files(files)
+            });
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }
@@ -329,7 +454,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         WM_SETCURSOR if l as u16 == HTCLIENT as u16 => {
             let icon = with(|g| match g.pressed.or(g.hot) {
                 Some(A::Grip) => IDC_SIZEWE,
-                Some(A::Edit) => IDC_IBEAM,
+                Some(A::Edit | A::Input(..) | A::Cmd("messageText", _)) => IDC_IBEAM,
                 _ => IDC_ARROW,
             })
             .unwrap_or(IDC_ARROW);
@@ -500,9 +625,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             WM_COMMAND
                 if w >> 16 == EN_CHANGE as usize && matches!(w & 65535, 1 | 2) && g.editing =>
             {
-                let mut buf = vec![0; 32769];
-                let n = GetWindowTextW(l as HWND, buf.as_mut_ptr(), 32769);
-                g.input(&String::from_utf16_lossy(&buf[..n.max(0) as usize]).replace("\r\n", "\n"));
+                g.input(&editor_value(l as HWND));
             }
             _ => return false,
         }
@@ -523,7 +646,48 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     }
     0
 }
-unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
+unsafe fn paste_chat(hwnd: HWND) -> bool {
+    if IsWindowVisible(hwnd) == 0
+        || !with(|g| {
+            g.work.field == Some(("compose", true))
+                && g.pages.tab == 6
+                && g.editing
+                && g.work.overlay.is_none()
+                && g.work.dialog.is_none()
+        })
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    let raw = crate::work::platform::paste_image(hwnd);
+    let handled = with(|g| match raw {
+        Ok(Some(img)) => g.chat_paste(img, false),
+        Ok(None) => false,
+        Err(e) => {
+            g.notice = e.to_string();
+            true
+        }
+    })
+    .unwrap_or(false);
+    if handled {
+        InvalidateRect(hwnd, null(), 0);
+    }
+    handled
+}
+unsafe extern "system" fn multiline_proc(
+    hwnd: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if msg == WM_PASTE && paste_chat(GetParent(hwnd)) {
+        return 0;
+    }
+    windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, msg, w, l)
+}
+unsafe fn shortcut(hwnd: HWND, key: u16, repeated: bool) -> bool {
     use windows_sys::Win32::UI::Input::Ime::*;
     let edit = GetFocus();
     if !edit.is_null() && (edit == GetDlgItem(hwnd, 1) || edit == GetDlgItem(hwnd, 2)) {
@@ -535,22 +699,11 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
                 return false;
             }
         }
-        if key == VK_V && GetKeyState(VK_CONTROL as i32) < 0 && IsWindowVisible(hwnd) != 0 {
-            let dest = with(|g| {
-                if g.work.field == Some(("compose", true)) {
-                    Some(g.pages.root.join("cache/images"))
-                } else {
-                    None
-                }
-            })
-            .flatten();
-            if let Some(dir) = dest
-                && let Ok(Some(path)) = crate::work::platform::paste_image(hwnd, &dir)
-            {
-                with(|g| g.private_file(path));
-                InvalidateRect(hwnd, null(), 0);
-                return true;
-            }
+        if ((key == VK_V && GetKeyState(VK_CONTROL as i32) < 0)
+            || (key == VK_INSERT && GetKeyState(VK_SHIFT as i32) < 0))
+            && paste_chat(hwnd)
+        {
+            return true;
         }
         if key == VK_A && GetKeyState(VK_CONTROL as i32) < 0 {
             SendMessageW(edit, EM_SETSEL, 0, -1);
@@ -582,8 +735,19 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
 
             g.dismiss();
         } else if key == VK_RETURN && g.work.field.is_some_and(|f| f.1) {
-            if g.work.field == Some(("compose", true)) && GetKeyState(VK_SHIFT as i32) >= 0 {
-                g.activate(A::Cmd("send", 0));
+            if g.work.field == Some(("compose", true))
+                && GetKeyState(VK_SHIFT as i32) >= 0
+                && GetKeyState(VK_CONTROL as i32) >= 0
+                && GetKeyState(VK_MENU as i32) >= 0
+            {
+                if !repeated
+                    && g.layout
+                        .spots
+                        .iter()
+                        .any(|s| s.id == A::Cmd("send", 0) && s.enabled)
+                {
+                    g.work_action(A::Cmd("send", 0));
+                }
             } else {
                 return false;
             }
@@ -624,6 +788,7 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
     })
     .unwrap_or(false);
     if handled {
+        external(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
     handled
@@ -736,6 +901,7 @@ pub unsafe fn show(mut g: Gallery) {
         null(),
     );
     assert!(!multi.is_null());
+    windows_sys::Win32::UI::Shell::SetWindowSubclass(multi, Some(multiline_proc), 1, 0);
     let font = with(|g| g.frame.fonts[0]).unwrap();
     SendMessageW(edit, WM_SETFONT, font as usize, 0);
     SendMessageW(edit, EM_SETLIMITTEXT, 32768, 0);
@@ -765,7 +931,7 @@ pub unsafe fn show(mut g: Gallery) {
             if check_lab {
                 crate::checks::desktop::lab(g);
             } else if check_work {
-                crate::checks::desktop::run(g);
+                crate::checks::desktop::run(g, hwnd);
             } else {
                 crate::checks::window(g);
             }
@@ -784,7 +950,7 @@ pub unsafe fn show(mut g: Gallery) {
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
         if msg.message == WM_KEYDOWN
             && (msg.hwnd == hwnd || msg.hwnd == edit || msg.hwnd == multi)
-            && shortcut(hwnd, msg.wParam as u16)
+            && shortcut(hwnd, msg.wParam as u16, msg.lParam & (1 << 30) != 0)
         {
             continue;
         }

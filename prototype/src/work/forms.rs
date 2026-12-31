@@ -176,7 +176,8 @@ impl Gallery {
         }
         if on {
             let slot = if multi {
-                r.inset(10)
+                let pad = ((r.h - 20) / 2).clamp(0, 10);
+                rect(r.x + 10, r.y + pad, r.w - 20, r.h - 2 * pad)
             } else {
                 rect(r.x + 12, r.y + (r.h - 20) / 2, r.w - 24, 20)
             };

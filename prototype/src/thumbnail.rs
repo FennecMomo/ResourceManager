@@ -9,8 +9,9 @@ use windows::{
     Win32::{
         Foundation::GENERIC_READ,
         Graphics::Imaging::{
-            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
-            WICBitmapInterpolationModeFant, WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
+            CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, GUID_WICPixelFormat32bppRGBA,
+            IWICBitmapFrameDecode, IWICImagingFactory, WICBitmapInterpolationModeFant,
+            WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
         },
         System::Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -31,7 +32,7 @@ impl Decoder {
             Some(Self(factory))
         }
     }
-    fn image(&self, path: &Path) -> Option<Image> {
+    fn frame(&self, path: &Path) -> Option<(IWICBitmapFrameDecode, u32, u32)> {
         let factory = self.0.as_ref()?;
         unsafe {
             let path = wide(&path.to_string_lossy());
@@ -49,6 +50,13 @@ impl Decoder {
             if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 80_000_000 {
                 return None;
             }
+            Some((frame, width, height))
+        }
+    }
+    fn image(&self, path: &Path) -> Option<Image> {
+        let factory = self.0.as_ref()?;
+        let (frame, width, height) = self.frame(path)?;
+        unsafe {
             let ratio = (320. / width as f64).min(200. / height as f64).min(1.);
             let w = (width as f64 * ratio).round().max(1.) as u32;
             let h = (height as f64 * ratio).round().max(1.) as u32;
@@ -113,4 +121,23 @@ impl Drop for Decoder {
 thread_local! {static WIC:Option<Decoder>=Decoder::new();}
 pub fn load(path: &Path) -> Option<Image> {
     WIC.with(|codec| codec.as_ref()?.image(path))
+}
+
+/// The base image build excludes libtiff. Use the system decoder for TIFF chat
+/// attachments (including extensionless received copies) instead of rejecting them.
+pub fn tiff(path: &Path) -> Option<image::DynamicImage> {
+    WIC.with(|codec| {
+        let (frame, width, height) = codec.as_ref()?.frame(path)?;
+        if width > 16000 || height > 16000 || u64::from(width) * u64::from(height) > 64_000_000 {
+            return None;
+        }
+        let mut data = vec![0; (width * height * 4) as usize];
+        unsafe {
+            let pixels = WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame).ok()?;
+            pixels.CopyPixels(null(), width * 4, &mut data).ok()?;
+        }
+        Some(image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(
+            width, height, data,
+        )?))
+    })
 }

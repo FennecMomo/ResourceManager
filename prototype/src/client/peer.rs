@@ -333,27 +333,7 @@ fn remove(h: &Hub, dev: &str, history: bool) -> Result<V> {
     drop(guard);
     h.remove_active(&format!("catalog:{dev}"));
     h.remove_active(&format!("peer:{dev}"));
-    let mut warnings = Vec::new();
-    for r in copies {
-        if let Err(e) = share::retire_copy(h, &r) {
-            warnings.push(e.to_string());
-        }
-    }
-    for id in ids {
-        for (dir, file) in [
-            ("images", wire::digest(format!("{dev}:{id}"))),
-            ("preview", format!("{}.png", wire::digest(&id))),
-        ] {
-            let base = h.root.join("cache").join(dir);
-            let path = base.join(file);
-            if plain(&base).is_ok()
-                && plain(&path).is_ok_and(|m| m.is_file())
-                && let Err(e) = fs::remove_file(path)
-            {
-                warnings.push(e.to_string());
-            }
-        }
-    }
+    let mut warnings = chat::retire_chat_files(h, dev, copies, ids);
     for b in h.store.list("servers") {
         if h.store
             .get(&format!("published:{}", text(&b["id"])))

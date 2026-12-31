@@ -94,44 +94,46 @@ unsafe fn copy(hwnd: HWND, format: u32, bytes: &[u8]) -> bool {
     CloseClipboard();
     ok
 }
-pub unsafe fn paste_image(hwnd: HWND, path: &std::path::Path) -> Result<Option<PathBuf>> {
+pub unsafe fn paste_image(hwnd: HWND) -> Result<Option<Images>> {
     if OpenClipboard(hwnd) == 0 {
-        return Ok(None);
+        return Err("无法读取剪贴板，请重试。".into());
     }
-    let h = GetClipboardData(8);
-    let mut raw = vec![];
-    if !h.is_null() {
-        let len = GlobalSize(h);
-        if (40..=48 * 1024 * 1024).contains(&len) {
-            let ptr = GlobalLock(h);
-            if !ptr.is_null() {
-                raw = std::slice::from_raw_parts(ptr.cast::<u8>(), len).to_vec();
-                GlobalUnlock(h);
+    struct Open;
+    impl Drop for Open {
+        fn drop(&mut self) {
+            unsafe {
+                CloseClipboard();
             }
         }
     }
-    CloseClipboard();
-    if raw.is_empty() {
+    let _clipboard = Open;
+    // The system owns this HDROP. DragFinish applies only to WM_DROPFILES.
+    let files = GetClipboardData(15);
+    if !files.is_null() {
+        return Ok(Some(Images::Paths(query_paths(files as _))));
+    }
+    let dib = GetClipboardData(8);
+    if dib.is_null() {
         return Ok(None);
     }
-    let mut bmp = b"BM".to_vec();
-    bmp.extend(((raw.len() + 14) as u32).to_le_bytes());
-    bmp.extend([0; 4]);
-    let head = u32::from_le_bytes(raw[..4].try_into().unwrap());
-    bmp.extend(head.checked_add(14).ok_or("剪贴板图像无效")?.to_le_bytes());
-    bmp.extend(raw);
-    let mut reader =
-        image::ImageReader::with_format(std::io::Cursor::new(bmp), image::ImageFormat::Bmp);
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader.decode()?;
-    std::fs::create_dir_all(path)?;
-    let temp = path.join(format!("Clipboard-{}.png", crate::service::random_id()));
-    image.save(&temp)?;
-    Ok(Some(temp))
+    let len = GlobalSize(dib);
+    if !(40..=65 * 1024 * 1024).contains(&len) {
+        return Err("剪贴板图片无效或过大".into());
+    }
+    let p = GlobalLock(dib);
+    if p.is_null() {
+        return Err("无法读取剪贴板图片".into());
+    }
+    let raw = std::slice::from_raw_parts(p.cast::<u8>(), len).to_vec();
+    GlobalUnlock(dib);
+    Ok(Some(Images::Bitmap(raw)))
 }
 pub unsafe fn drop_paths(drop: HDROP) -> Vec<PathBuf> {
+    let paths = query_paths(drop);
+    DragFinish(drop);
+    paths
+}
+unsafe fn query_paths(drop: HDROP) -> Vec<PathBuf> {
     let count = DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0);
     let mut files = vec![];
     let mut name = vec![0u16; 32768];
@@ -141,7 +143,6 @@ pub unsafe fn drop_paths(drop: HDROP) -> Vec<PathBuf> {
             files.push(path(&name[..len as usize]));
         }
     }
-    DragFinish(drop);
     files
 }
 pub unsafe fn perform(
@@ -210,7 +211,8 @@ pub unsafe fn perform(
             }
         }
         External::ImageCopy(p) => {
-            let img = image::open(&p)?;
+            // Incoming images are in a content-addressed cache without an extension.
+            let img = crate::client::settings::decode(&p)?;
             let mut out = std::io::Cursor::new(Vec::new());
             img.write_to(&mut out, image::ImageFormat::Bmp)?;
             if !copy(hwnd, 8, &out.get_ref()[14..]) {

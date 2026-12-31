@@ -1,10 +1,13 @@
 //! Shared desktop state and asynchronous, explicitly scoped operations.
+mod attachments;
 mod chat;
+pub use attachments::Images;
 mod editor;
 mod files;
 mod forms;
 mod keyboard;
 mod library;
+pub mod message_text;
 mod pages;
 mod personal;
 pub mod platform;
@@ -82,6 +85,9 @@ pub struct Work {
     pub original: PathBuf,
     pub dirty: HashSet<&'static str>,
     pub badge: Option<(bool, Instant)>,
+    pub message_mark: Option<message_text::Mark>,
+    pub(super) preparing: Option<attachments::Pending>,
+    pub(super) staged: Option<attachments::Prepared>,
     pub history_layout: std::cell::RefCell<(i32, u32, Vec<i32>)>,
     pub select_index: Option<usize>,
     pub key_focus: Option<Action>,
@@ -121,6 +127,9 @@ impl Work {
             folded: HashSet::new(),
             original: dir,
             dirty: HashSet::new(),
+            message_mark: None,
+            preparing: None,
+            staged: None,
             history_layout: Default::default(),
             select_index: None,
             key_focus: None,
@@ -512,6 +521,12 @@ impl Gallery {
         }
     }
     pub fn switch_to(&mut self, tab: usize) {
+        if tab != 6 {
+            self.work.message_mark = None;
+            if let Some(pending) = &mut self.work.preparing {
+                pending.peer.clear();
+            }
+        }
         self.work.overlay = None;
         self.work.dialog = None;
         self.work.picker = None;
@@ -612,6 +627,9 @@ impl Gallery {
                     );
                 }
             }
+            "clean_private_copies" => {
+                self.notice = format!("已清理 {} 项中断残留", data["removed"]);
+            }
             "ui_start_files" => {
                 self.work.operation = Some(("ui_files", text(&data["operationId"]).to_owned()));
                 self.batch_result(data);
@@ -698,6 +716,15 @@ impl Gallery {
                     && args["text"] == self.work.fields["compose"]
                 {
                     self.work.fields["compose"] = json!("");
+                    // Force the native child to reflect the acknowledged value as well.
+                    if self.work.field == Some(("compose", true)) {
+                        self.input_visible = false;
+                    }
+                } else if cmd == "send_message"
+                    && args["deviceId"] != self.work.device()
+                    && self.work.selection["drafts"][text(&args["deviceId"])] == args["text"]
+                {
+                    self.work.selection["drafts"][text(&args["deviceId"])] = V::Null;
                 }
                 if self.work.overlay == Some("chatPublish") {
                     self.close_panel();
@@ -828,6 +855,14 @@ impl Gallery {
             }
             _ => {}
         }
+        if matches!(cmd, "cancel_message" | "clear_conversation")
+            && !rows(data, "warnings").is_empty()
+        {
+            self.notice = format!(
+                "已撤销访问，部分副本暂时无法清理。{}",
+                text(&data["warnings"][0])
+            );
+        }
         if cmd.starts_with("library_") && self.pages.tab == 0 {
             self.load_live();
         }
@@ -842,6 +877,7 @@ impl Gallery {
     }
     pub fn poll_work(&mut self) -> bool {
         let mut changed = self.pages.poll();
+        changed |= self.finish_images();
         if self
             .work
             .badge
@@ -946,6 +982,9 @@ impl Gallery {
                             .insert(format!("missing:{}", text(&args["itemId"])));
                         continue;
                     }
+                    if topic == "operation" || topic == "write" && command == "ui_start_files" {
+                        self.work.staged = None;
+                    }
                     if topic == "operation" {
                         self.work.operation = None;
                     }
@@ -1000,9 +1039,7 @@ impl Gallery {
                 }
                 "sentPath" => {
                     let p = PathBuf::from(text(&data["path"]));
-                    if let Some(dir) = p.parent() {
-                        self.work.ext = Some(External::Open(dir.to_owned()));
-                    }
+                    self.work.ext = Some(External::Open(p));
                 }
                 "publicationServers" => {
                     let selection = rows(&data, "servers")
@@ -1118,6 +1155,19 @@ impl Gallery {
                             .ok()
                             .and_then(|b| Image::bytes(&b, 640));
                         changed = true;
+                    }
+                    continue;
+                }
+                "copyOriginal" => {
+                    let photo = &self.work.selection["photo"];
+                    if photo["messageId"] == args["messageId"]
+                        && photo["peerId"] == args["deviceId"]
+                        && self.pages.tab == 6
+                        && args["deviceId"] == self.work.device()
+                    {
+                        if let Some(p) = data["originalPath"].as_str() {
+                            self.work.ext = Some(External::ImageCopy(p.into()));
+                        }
                     }
                     continue;
                 }

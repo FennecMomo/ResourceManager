@@ -159,6 +159,8 @@ pub struct Layout {
     pub choices: std::collections::HashMap<&'static str, Vec<(String, String)>>,
     pub scroll: Vec<Scroll>,
     pub edit: Option<Rect>,
+    pub messages: Vec<crate::work::message_text::Text>,
+    pub chat_drop: Option<Rect>,
 }
 impl Layout {
     pub fn at(&self, x: i32, y: i32) -> Option<Spot> {

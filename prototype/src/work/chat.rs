@@ -57,7 +57,7 @@ impl Work {
         }
         list
     }
-    fn msg(&self) -> &[V] {
+    pub(super) fn msg(&self) -> &[V] {
         if self.device() == self.responses["messages"]["deviceId"] {
             rows(&self.responses["messages"], "messages")
         } else {
@@ -143,14 +143,7 @@ impl Gallery {
                 return;
             }
             self.work.image = Image::bytes(&bytes, 4096);
-            let folder = self.work.root().join("cache").join("preview");
-            let p = folder.join(format!("{}.png", crate::client::wire::digest(key)));
-            if std::fs::create_dir_all(&folder)
-                .and_then(|_| std::fs::write(&p, bytes))
-                .is_ok()
-            {
-                self.work.selection["photoPath"] = json!(p);
-            }
+            self.work.selection["photoPath"] = data["originalPath"].clone();
         } else if let Some(img) = Image::bytes(&bytes, 420) {
             if self.work.thumbs.len() >= 128 {
                 self.work.thumbs.clear();
@@ -163,6 +156,10 @@ impl Gallery {
     }
     pub(super) fn open_chat(&mut self, key: &str) {
         if key != self.work.device() {
+            if let Some(pending) = &mut self.work.preparing {
+                pending.peer.clear();
+            }
+            self.work.message_mark = None;
             let old = self.work.device().to_owned();
             self.work.selection["drafts"][old] = self.work.fields["compose"].take();
             self.work.fields["compose"] = self.work.selection["drafts"][key].take();
@@ -186,6 +183,37 @@ impl Gallery {
                 "mark_conversation_read",
                 json!({"deviceId":key}),
             );
+        }
+    }
+    pub fn select_photo(&mut self, i: usize) -> bool {
+        let Some(photo) = self
+            .work
+            .msg()
+            .get(i)
+            .filter(|v| v["isImage"] == true)
+            .cloned()
+        else {
+            return false;
+        };
+        self.work.selection["photo"] = photo;
+        self.work.selection["photoPath"] = V::Null;
+        self.work.message_mark = None;
+        true
+    }
+    pub fn photo_command(&mut self, copy: bool) {
+        let m = &self.work.selection["photo"];
+        if m["isImage"] != true {
+            return;
+        }
+        if !copy {
+            self.work.ext = Some(External::Save(
+                "savePhoto",
+                text(&m["resourceName"]).to_string(),
+            ));
+        } else if let Some(path) = self.work.selection["photoPath"].as_str() {
+            self.work.ext = Some(External::ImageCopy(PathBuf::from(path)));
+        } else {
+            self.rpc("copyOriginal","ui_chat_image",json!({"deviceId":m["peerId"],"messageId":m["messageId"],"outgoing":m["outgoing"],"pathOnly":true}));
         }
     }
     pub fn private_file(&mut self, p: PathBuf) {
@@ -304,12 +332,22 @@ impl Gallery {
             "clearChat",
             "清空本机记录",
             Danger,
-            current.is_some() && !busy,
+            current.is_some() && !self.chat_busy(),
         );
-        let channel = rect(x, y + 55, len, right.h - 184);
+        c.layout.chat_drop = Some(right);
+        let value = text(&w.fields["compose"]);
+        // Leave space for an actual native line after the 10 px padding, including IME.
+        let line = f.line_height(112, "输入Aa", 0).max(18);
+        let rows = (f.line_height(len - 46, &format!("{value} "), 0) + line - 1) / line;
+        let extra = line
+            * (rows
+                .max(value.lines().count() as i32 + i32::from(value.ends_with('\n')))
+                .clamp(1, 5)
+                - 1);
+        let channel = rect(x, y + 55, len, right.h - 190 - extra);
         c.fill(channel, 0, 0xf2f5f8, 0xf0f3f6);
         self.message_rows(c, channel);
-        let edit = rect(x, channel.bottom() + 12, len, 35);
+        let edit = rect(x, channel.bottom() + 12, len, 41 + extra);
         if active {
             self.textbox(c, edit, "compose", "", true)
         } else {
@@ -330,7 +368,7 @@ impl Gallery {
             "chatPublish",
             "发送资源",
             Secondary,
-            can,
+            can && !self.chat_busy(),
         );
         btn(
             c,
@@ -345,15 +383,24 @@ impl Gallery {
         let f = c.f;
         let w = &self.work;
         let rows = w.msg();
-        let cap = (r.w - 72).min(560).max(180);
+        let cap = (r.w - 72).clamp(180, 460);
         let more = w.index("messageOffset") + rows.len()
             < number(w.topic("messages"), "total", 0) as usize;
         let later = w.index("messageOffset") > 0;
+        let mut layouts = rows
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                (m["kind"] == "Text")
+                    .then(|| message_text::Text::wrap(f, i, text(&m["text"]), cap - 30))
+            })
+            .collect::<Vec<_>>();
         let heights: Vec<_> = rows
             .iter()
-            .map(|m| {
-                if m["kind"] == "Text" {
-                    f.line_height(cap - 30, text(&m["text"]), 0) + 26
+            .enumerate()
+            .map(|(i, m)| {
+                if let Some(layout) = &layouts[i] {
+                    layout.height() + 26
                 } else if m["isImage"] == true {
                     162
                 } else {
@@ -361,7 +408,7 @@ impl Gallery {
                 }
             })
             .collect();
-        let total = heights.iter().map(|h| h + 50).sum::<i32>()
+        let total = heights.iter().map(|h| h + 64).sum::<i32>()
             + if more { 42 } else { 0 }
             + if later { 42 } else { 0 };
         let mut y = r.y + 5 - self.off(Area::Body).min((total - r.h + 8).max(0));
@@ -383,12 +430,12 @@ impl Gallery {
                 let is_text = m["kind"] == "Text";
                 let pic = flag(m, "isImage");
                 let top = y;
-                y += h + 50;
+                y += h + 64;
                 if y <= r.y || top >= r.bottom() {
                     continue;
                 }
                 let text_width = if is_text {
-                    (f.measure(text(&m["text"]), 0) + 30).clamp(99, cap)
+                    (layouts[i].as_ref().unwrap().width + 30).clamp(99, cap)
                 } else {
                     cap.min(310)
                 };
@@ -397,7 +444,17 @@ impl Gallery {
                 } else {
                     r.x + 16
                 };
-                let detail = format!("{}    {}", local_time(text(&m["sentUtc"])), state(m));
+                let withdrawn = out && m["state"] == "Canceled" && m["kind"] == "PrivateResource";
+                let author = if out {
+                    "我".to_owned()
+                } else {
+                    w.rows("devices")
+                        .iter()
+                        .find(|p| p["deviceId"] == w.device())
+                        .map(peer_name)
+                        .unwrap_or_else(|| "对方".into())
+                };
+                let detail = format!("{author}    {}", local_time(text(&m["sentUtc"])));
                 f.text(
                     if out {
                         (r.right() - f.measure(&detail, 6) - 31).max(r.x + 12)
@@ -411,7 +468,7 @@ impl Gallery {
                     MUTED,
                 );
                 let bubble = rect(x, top + 30, text_width, h);
-                let hit = Cmd(if is_text { "copyMessage" } else { "photo" }, i);
+                let hit = Cmd(if is_text { "messageText" } else { "photo" }, i);
                 if c.pressed == Some(hit) {
                     c.fill(bubble, 11, 0xc7ddff, 0xcce0ff)
                 } else if c.hot == Some(hit) {
@@ -421,16 +478,38 @@ impl Gallery {
                 } else {
                     c.fill(bubble, 11, 0xffffff, 0xfdfefe)
                 }
+                let status = if withdrawn {
+                    "已撤销私发".to_owned()
+                } else {
+                    state(m)
+                };
+                f.text(
+                    if out {
+                        (r.right() - f.measure(&status, 6) - 31).max(r.x + 10)
+                    } else {
+                        x
+                    },
+                    bubble.bottom(),
+                    r.w - 34,
+                    &status,
+                    6,
+                    MUTED,
+                );
                 if is_text {
-                    f.lines(x + 15, top + 42, text_width - 30, text(&m["text"]), 0, INK);
-                    c.add(bubble, Cmd("copyMessage", i), true);
+                    layouts[i].take().unwrap().draw(
+                        c,
+                        w,
+                        m,
+                        rect(x + 15, top + 42, text_width - 30, h - 26),
+                    );
+                    c.add(bubble, Cmd("messageText", i), true);
                 } else {
                     let label = if m["kind"] == "PrivateResource" {
                         "私发"
                     } else {
                         "共享资源"
                     };
-                    if pic {
+                    if pic && !withdrawn {
                         let area = rect(x + 7, top + 34, text_width - 14, h - 46);
                         if let Some(img) = w.thumbs.get(text(&m["messageId"])) {
                             f.fit(img, area)
@@ -449,16 +528,49 @@ impl Gallery {
                         );
                     }
                     let bottom = bubble.bottom() - 36;
-                    f.text(x + 12, bottom, text_width - 119, label, 6, MUTED);
-                    c.button(
-                        rect(bubble.right() - 102, bottom, 94, 30),
-                        Cmd(if out { "sentPath" } else { "receive" }, i),
-                        if out { "所在目录" } else { "下载" },
-                        Quiet,
-                        true,
-                    );
+                    let cancel = out && m["kind"] == "PrivateResource" && !withdrawn;
+                    let actions = if !out || cancel { 202 } else { 124 };
+                    f.text(x + 12, bottom, text_width - actions, label, 6, MUTED);
+                    if out {
+                        if cancel {
+                            c.button(
+                                rect(bubble.right() - 183, bottom, 71, 30),
+                                Cmd("cancelSend", i),
+                                "撤销私发",
+                                Quiet,
+                                !self.chat_busy(),
+                            );
+                        }
+                        if !withdrawn {
+                            c.button(
+                                rect(bubble.right() - 107, bottom, 98, 30),
+                                Cmd("sentPath", i),
+                                "打开本机资源",
+                                Quiet,
+                                !w.wait("sentPath"),
+                            );
+                        }
+                    } else {
+                        c.button(
+                            rect(bubble.right() - 178, bottom, 78, 30),
+                            Cmd("receiveAs", i),
+                            "另存为…",
+                            Quiet,
+                            !w.wait("write"),
+                        );
+                        c.button(
+                            rect(bubble.right() - 98, bottom, 90, 30),
+                            Cmd("receive", i),
+                            "下载资源",
+                            Quiet,
+                            !w.wait("write"),
+                        );
+                    }
                 }
-                if out && matches!(text(&m["state"]), "Failed" | "Queued") {
+                if out
+                    && (m["state"] == "Failed"
+                        || m["state"] == "Queued" && m["kind"] != "PrivateResource")
+                {
                     let queued = m["state"] == "Queued";
                     c.button(
                         rect((x - 69).max(r.x), top + 29, 65, 30),
@@ -548,6 +660,14 @@ impl Gallery {
                 "发送文件夹…",
                 Subtle,
                 enabled,
+            );
+            btn(
+                c,
+                rect(right - 202, y, 202, 36),
+                "cleanPrivate",
+                "清理中断残留（保留有效附件）",
+                Subtle,
+                enabled && w.operation.is_none() && w.data["fileBatch"]["state"] != "Running",
             );
             f.text(x, y + 49, r.w, "我的发布", 2, INK);
             let area = rect(x, y + 88, r.w, r.h - 88);
@@ -885,7 +1005,12 @@ impl Gallery {
                 "send_resource_card",
                 json!({"deviceId":dev,"resourceId":w.rows("publications")[i]["id"]}),
             ),
-            "photo" | "copyMessage" | "receive" | "sentPath" | "retrySend" | "cancelSend" => {
+            "messageText" => {
+                if let Some(pos) = self.layout.target(Cmd("messageText", i)) {
+                    self.select_text(i, pos.x, pos.y, false);
+                }
+            }
+            "photo" | "receive" | "receiveAs" | "sentPath" | "retrySend" | "cancelSend" => {
                 let Some(m) = w.msg().get(i) else { return true };
                 let a = json!({"deviceId":dev,"messageId":m["messageId"],"outgoing":m["outgoing"],"original":true});
                 match k {
@@ -894,11 +1019,15 @@ impl Gallery {
                         self.work.selection["photoPath"] = V::Null;
                         self.work.image = None;
                         self.panel("photo");
-                        self.rpc("preview", "get_message_image", a);
+                        self.rpc("preview", "ui_chat_image", a);
                     }
-                    "copyMessage" => self.work.ext = Some(External::Copy(text(&m["text"]).into())),
                     "sentPath" => self.rpc("sentPath", "get_message_resource", a),
-                    "receive" => self.download_from(a, true),
+                    "receive" | "receiveAs" => {
+                        let mut a=a;
+                        a["name"]=m["resourceName"].clone();
+                        self.download_from(a,k=="receiveAs");
+                    }
+                    "cancelSend" if m["kind"]=="PrivateResource"=>self.present(Dialog::confirm("cancel_message","撤销私发并清理","撤销后对方不能继续下载。本机副本将删除，引用原件和对方已下载的文件保留。",a)),
                     _ => self.submit(
                         if k == "retrySend" {
                             "retry_message"
@@ -909,18 +1038,14 @@ impl Gallery {
                     ),
                 }
             }
-            "copyPhoto" => {
-                self.work.ext = Some(External::ImageCopy(PathBuf::from(text(
-                    &w.selection["photoPath"],
-                ))))
-            }
-            "savePhoto" => {
-                let m = &w.selection["photo"];
-                self.work.ext = Some(External::Save(
-                    "savePhoto",
-                    text(&m["resourceName"]).to_string(),
-                ))
-            }
+            "copyPhoto" => self.photo_command(true),
+            "savePhoto" => self.photo_command(false),
+            "cleanPrivate" => self.present(Dialog::confirm(
+                "clean_private_copies",
+                "清理中断残留",
+                "只清理中断后未登记的私发副本，保留有效附件和原文件。",
+                json!({}),
+            )),
             "ai" | "aiInbox" | "aiSent" | "scopes" => {
                 if k != "scopes" {
                     self.work.selection["aiOut"] = json!(k == "aiSent");

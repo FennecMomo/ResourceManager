@@ -506,6 +506,32 @@ impl Frame {
             );
         }
     }
+    /// Cumulative advances for the selected GDI font, indexed by UTF-16 code unit.
+    pub fn advances(&self, s: &str) -> Vec<i32> {
+        let raw = s.encode_utf16().collect::<Vec<_>>();
+        if raw.is_empty() {
+            return Vec::new();
+        }
+        let mut distance = vec![0; raw.len()];
+        unsafe {
+            let old = SelectObject(self.dc, self.fonts[0]);
+            let mut size = std::mem::zeroed();
+            GetTextExtentExPointW(
+                self.dc,
+                raw.as_ptr(),
+                raw.len() as i32,
+                i32::MAX,
+                std::ptr::null_mut(),
+                distance.as_mut_ptr(),
+                &mut size,
+            );
+            SelectObject(self.dc, old);
+        }
+        for x in &mut distance {
+            *x = logical(*x, self.dpi);
+        }
+        distance
+    }
     pub fn measure(&self, s: &str, font: usize) -> i32 {
         unsafe {
             let old = SelectObject(self.dc, self.fonts[font]);

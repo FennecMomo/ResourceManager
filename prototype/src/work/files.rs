@@ -43,13 +43,15 @@ impl Gallery {
                 self.prepare_files("upload", paths);
             }
             4 => self.prepare_files("publish", paths),
-            6 => self.prepare_files("private", paths),
+            6 => {
+                self.chat_paste(Images::Paths(paths), true);
+            }
             8 => self.attachments(paths),
             _ => self.notice = "请拖到我的发布、服务器、资源库、聊天或反馈页".into(),
         }
     }
     pub(super) fn prepare_files(&mut self, kind: &'static str, paths: Vec<PathBuf>) {
-        if self.work.operation.is_some() || self.work.data["fileBatch"]["state"] == "Running" {
+        if self.chat_busy() {
             self.notice = "正在准备文件，请稍后再试。".into();
             return;
         }
@@ -171,6 +173,7 @@ impl Gallery {
             return;
         }
         self.work.operation = None;
+        self.work.staged = None;
         self.work.responses["batch"] = V::Null;
         let kind = text(&row["kind"]);
         let sent = number(row, "sent", 0);

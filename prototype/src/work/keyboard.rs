@@ -111,6 +111,9 @@ impl Gallery {
         if self.work.picker.is_some() {
             return self.picker_arrow(key);
         }
+        if self.message_key(key, ctrl) {
+            return true;
+        }
         if key == VK_TAB && self.menu.is_none() {
             return self.tab(shift);
         }

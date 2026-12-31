@@ -438,6 +438,10 @@ impl Gallery {
         }
     }
     pub fn request_exit(&mut self, stop: bool) -> bool {
+        if self.work.preparing.is_some() || self.work.staged.is_some() {
+            self.notice = "正在准备图片，请等待完成或取消文件任务。".into();
+            return false;
+        }
         if self.pages.state["stopping"] == true {
             return true;
         }

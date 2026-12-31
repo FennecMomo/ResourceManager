@@ -3,6 +3,7 @@
 use super::*;
 use crate::{client::library::rows, network::text, ui::Action::*};
 use serde_json::Value as V;
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_DOWN, VK_END, VK_ESCAPE, VK_F, VK_RETURN, VK_TAB, VK_UP,
 };
@@ -38,6 +39,10 @@ fn edit(g: &mut Gallery, key: &'static str, value: &str) {
     let multi = g.layout.target(Input(key, true)).is_some();
     click(g, Input(key, multi));
     assert_eq!(g.work.field, Some((key, multi)));
+    assert!(
+        g.layout.edit.is_some_and(|r| r.h >= 16 && r.w > 0),
+        "编辑控件未出现 {key}"
+    );
     g.input(value);
     g.paint();
     assert_eq!(g.work.value(key), value);
@@ -92,7 +97,7 @@ fn audit(g: &mut Gallery, tag: &str) {
             continue;
         }
         let group = match hit.id {
-            Cmd("closePicker" | "toolAlpha", _) => continue,
+            Cmd("closePicker" | "toolAlpha" | "messageText", _) => continue,
             Cmd(k, _) => format!("command:{k}"),
             Input(key, _) if g.work.field.is_some_and(|(k, _)| k == key) => continue,
             Input(k, _) => format!("input:{k}"),
@@ -586,7 +591,212 @@ fn devices(g: &mut Gallery) {
     );
 }
 
-fn chat(g: &mut Gallery) {
+fn message_selection(g: &mut Gallery) {
+    use crate::work::External;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_C};
+    let m = g.layout.messages.first().expect("text bubble");
+    let (i, origin) = (m.index, m.offset);
+    let cmd = Cmd("messageText", i);
+    let (start, end, y) = (
+        origin.x + g.frame.measure("收到", 0),
+        origin.x + g.frame.measure("收到工程", 0),
+        origin.y + 6,
+    );
+    let r = g.layout.target(cmd).unwrap();
+    let normal = g.frame.region_pixels(r);
+    g.pointer_move(start, y);
+    g.paint();
+    let over = g.frame.region_pixels(r);
+    assert!(over != normal);
+    g.pointer_down(start, y);
+    g.paint();
+    assert!(g.frame.region_pixels(r) != over);
+    g.pointer_move(end, y);
+    g.pointer_up(end, y);
+    g.pointer_move(20, 10);
+    g.paint();
+    assert!(g.work.ext.is_none() && g.frame.region_pixels(r) != normal);
+    assert!(g.select_text(i, start, y, true));
+    assert!(g.work_key(VK_C, true, false));
+    assert!(matches!(g.work.ext.take(),Some(External::Copy(v)) if v=="工程"));
+    capture(g, "live-selection");
+    assert!(g.work_key(VK_A, true, false) && g.work_key(VK_C, true, false));
+    assert!(matches!(g.work.ext.take(),Some(External::Copy(v)) if v=="收到工程了吗？"));
+    assert!(g.work_key(VK_ESCAPE, false, false));
+    g.paint();
+    assert_eq!(g.frame.region_pixels(r), normal);
+    // A new arrival can change message indices during a drag. Do not copy its text.
+    g.pointer_down(start, y);
+    g.work.responses["messages"]["messages"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    g.pointer_up(end, y);
+    assert!(g.selected_message_rect().is_none());
+    g.work.responses["messages"]["messages"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    let row = &mut g.work.responses["messages"]["messages"][i];
+    let old = row["text"].take();
+    row["text"] = serde_json::json!("参照🚀图\r\n编号β123");
+    g.paint();
+    let r = g
+        .layout
+        .messages
+        .iter()
+        .find(|a| a.index == i)
+        .unwrap()
+        .offset;
+    let start = r.x + g.frame.measure("参照", 0);
+    let end = r.x + g.frame.measure("编号", 0);
+    g.pointer_down(end, r.bottom() - 5);
+    g.pointer_move(start, r.y + 3);
+    g.pointer_up(start, r.y + 3);
+    assert!(g.work_key(VK_C, true, false));
+    assert!(matches!(g.work.ext.take(),Some(External::Copy(v)) if v=="🚀图\r\n编号"));
+    g.work.responses["messages"]["messages"][i]["text"] = old;
+    g.work.message_mark = None;
+    g.hot = None;
+    g.paint();
+    println!(
+        "PASS message selection hover, press, restored, copy part/all, unicode, multiline, no automatic clipboard write"
+    );
+}
+fn chat_native(g: &mut Gallery, hwnd: HWND) {
+    use crate::window::{editor_value, sync_editor};
+    use windows_sys::Win32::UI::{Controls::EM_GETLIMITTEXT, WindowsAndMessaging::*};
+    click(g, Input("compose", true));
+    unsafe {
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        let child = GetDlgItem(hwnd, 2);
+        sync_editor(hwnd, g);
+        assert!(g.input_visible && g.layout.edit.is_some_and(|r| r.h >= 18));
+        assert_ne!(GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE, 0);
+        assert_eq!(SendMessageW(child, EM_GETLIMITTEXT, 0, 0), 2000);
+        let row = g.layout.edit.unwrap().h;
+        let mut size = 0;
+        for lines in [1, 2, 5, 6, 1] {
+            let input = if lines == 1 {
+                "已收到".into()
+            } else {
+                vec!["中文 🚀 abc"; lines].join("\n")
+            };
+            let value = crate::draw::wide(&input.replace('\n', "\r\n"));
+            SetWindowTextW(child, value.as_ptr());
+            let actual = editor_value(child);
+            assert_eq!(actual, input);
+            g.input(&actual);
+            g.paint();
+            sync_editor(hwnd, g);
+            let h = g.layout.edit.unwrap().h;
+            match lines {
+                1 => assert_eq!(h, row),
+                2 => assert!(h > row),
+                5 => {
+                    size = h;
+                    assert!(size > row + 50);
+                }
+                6 => assert_eq!(h, size),
+                _ => unreachable!(),
+            }
+        }
+        assert_eq!(IsWindowVisible(hwnd), 0);
+    }
+    check(g, Cmd("send", 0), true);
+    assert!(g.work_action(Cmd("send", 0)));
+    println!(
+        "PASS native child EDIT, UTF-16, multiline resizing capped at five lines, 2000 limit and Enter send"
+    );
+}
+fn send_pictures(g: &mut Gallery, t: &std::path::Path) {
+    use crate::work::Images;
+    let png = t.join("副本传输.png");
+    std::fs::write(
+        &png,
+        include_bytes!("../../../ResourceManager.App/Assets/ResourceManager.png"),
+    )
+    .unwrap();
+    let other = t.join("试验资源.txt");
+    assert!(!g.chat_paste(Images::Paths(vec![other.clone()]), false));
+    assert!(g.chat_paste(Images::Paths(vec![png.clone(), other.clone()]), false));
+    assert!(g.notice.contains("一起拖入"));
+    g.dropped_files(vec![png.clone(), other]);
+    assert_eq!(g.work.value("kind"), "private");
+    cancel(g);
+    let too_many = (0..17).map(|i| t.join(format!("{i}.png"))).collect();
+    assert!(g.chat_paste(Images::Paths(too_many), false));
+    assert!(g.notice.contains("16 张"));
+    let mut bmp = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        10,
+        8,
+        image::Rgb([21, 87, 184]),
+    ))
+    .write_to(&mut bmp, image::ImageFormat::Bmp)
+    .unwrap();
+    let pixels = bmp.into_inner()[14..].to_vec();
+    // Switch to another paired device between snapshot and preparation completion.
+    let setup: V =
+        serde_json::from_slice(&std::fs::read(g.pages.root.join("ui-check.json")).unwrap())
+            .unwrap();
+    let address: std::net::SocketAddr = text(&setup["other"]).parse().unwrap();
+    assert!(address.ip().is_loopback());
+    g.submit(
+        "connect_peer",
+        serde_json::json!({"address":setup["other"]}),
+    );
+    until(g, "third peer", |g| {
+        g.work
+            .rows("devices")
+            .iter()
+            .any(|v| v["deviceId"] == setup["otherId"])
+            && !g.chat_busy()
+    });
+    assert!(g.chat_paste(Images::Bitmap(pixels.clone()), false));
+    assert!(g.chat_busy(), "{}", g.notice);
+    click(g, Cmd("selectChat", 1));
+    assert_eq!(g.work.device(), text(&setup["otherId"]));
+    until(g, "wrong recipient canceled", |g| {
+        !g.chat_busy() && !g.work.wait("messages")
+    });
+    assert!(rows(g.work.topic("messages"), "messages").is_empty());
+    click(g, Cmd("selectChat", 0));
+    until(g, "original chat", |g| {
+        !g.work.wait("messages") && g.work.topic("messages")["deviceId"] == setup["peer"]
+    });
+    assert_eq!(rows(g.work.topic("messages"), "messages").len(), 3);
+    let before = rows(g.work.topic("messages"), "messages").len();
+    g.dropped_files(vec![png.clone(), png.clone()]);
+    assert!(g.work.dialog.is_none());
+    until(g, "automatic private copy", |g| {
+        !g.chat_busy() && rows(g.work.topic("messages"), "messages").len() == before + 1
+    });
+    assert!(png.exists());
+    assert!(g.chat_paste(Images::Bitmap(pixels), false));
+    until(g, "clipboard bitmap", |g| {
+        !g.chat_busy() && rows(g.work.topic("messages"), "messages").len() == before + 2
+    });
+    assert!(
+        std::fs::read_dir(g.pages.root.join("cache/images"))
+            .unwrap()
+            .all(|p| !p
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("paste-"))
+    );
+    let last = rows(g.work.topic("messages"), "messages").len() - 1;
+    assert!(rows(g.work.topic("messages"), "messages")[last]["isImage"] == true);
+    click(g, Cmd("cancelSend", last));
+    assert_eq!(g.work.dialog.as_ref().unwrap().op, "cancel_message");
+    cancel(g);
+    assert!(png.is_file());
+    println!(
+        "PASS multi-file chat, 16 image guard, pinned recipient, private copy, generated clipboard PNG and scratch cleanup"
+    );
+}
+fn chat(g: &mut Gallery, hwnd: HWND, t: &std::path::Path) {
     nav(g, 6);
     until(g, "chat", |g| {
         !g.work.wait("messages") && !rows(g.work.topic("messages"), "messages").is_empty()
@@ -596,6 +806,7 @@ fn chat(g: &mut Gallery) {
         g.work.thumbs.len() > 0 && rows(g.work.topic("messages"), "messages").len() >= 2
     });
     frame(g, "chat");
+    message_selection(g);
     press(g, "foldChat");
     assert!(g.work.folded.contains("chats"));
     press(g, "foldChat");
@@ -606,17 +817,41 @@ fn chat(g: &mut Gallery) {
     click(g, Cmd("photo", index));
     until(g, "photo", |g| g.work.image.is_some());
     frame(g, "photo");
+    press(g, "copyPhoto");
+    let Some(crate::work::External::ImageCopy(path)) = g.work.ext.take() else {
+        panic!("no original")
+    };
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        include_bytes!("../../../ResourceManager.App/Assets/ResourceManager.png")
+    );
+    press(g, "savePhoto");
+    assert!(matches!(
+        g.work.ext.take(),
+        Some(crate::work::External::Save("savePhoto", _))
+    ));
     press(g, "closePanel");
+    click(g, Cmd("receiveAs", index));
+    assert_eq!(g.work.dialog.as_ref().unwrap().op, "chooseDownload");
+    cancel(g);
     press(g, "chatPublish");
     frame(g, "chat-files");
+    press(g, "cleanPrivate");
+    cancel(g);
     press(g, "closePanel");
     check(g, Cmd("send", 0), false);
-    edit(g, "compose", "已收到");
-    check(g, Cmd("send", 0), true);
-    press(g, "send");
+    chat_native(g, hwnd);
     until(g, "send", |g| {
         g.work.fields["compose"] == "" && rows(g.work.topic("messages"), "messages").len() > 2
     });
+    unsafe {
+        crate::window::sync_editor(hwnd, g);
+        let control = windows_sys::Win32::UI::WindowsAndMessaging::GetDlgItem(hwnd, 2);
+        assert_eq!(crate::window::editor_value(control), "");
+        g.dismiss();
+        crate::window::sync_editor(hwnd, g);
+    }
+    send_pictures(g, t);
     press(g, "muteChat");
     until(g, "mute", |g| {
         g.work.data["conversations"][0]["mutedUntilUtc"].is_string()
@@ -726,7 +961,7 @@ fn personal(g: &mut Gallery, t: &std::path::Path) {
         "PASS feedback receipt, avatar/settings page, local Skills, update state, calendar, clock, memos, notifications and history"
     );
 }
-pub fn run(g: &mut Gallery) {
+pub fn run(g: &mut Gallery, hwnd: HWND) {
     let t = g.pages.root.parent().unwrap().to_owned();
     let spec: V =
         serde_json::from_slice(&std::fs::read(g.pages.root.join("ui-check.json")).unwrap())
@@ -846,7 +1081,7 @@ pub fn run(g: &mut Gallery) {
     projects(g, &t);
     workspace(g, &t);
     devices(g);
-    chat(g);
+    chat(g, hwnd, &t);
     personal(g, &t);
     for n in 0..12 {
         nav(g, n);

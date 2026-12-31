@@ -532,8 +532,12 @@ def text_and_chat(t):
         assert Path(done(b,task['jobId'])['targetPath']).read_bytes()==picture.read_bytes()
         assert a.wait(lambda:messages(a,b)[-1]['progress']['downloadState']=='已完成')
         print("PASS signed conversations, delivery, read, mute, private images, no third-party access and progress")
-        a.rpc("cancel_message",deviceId=b.device,messageId=mid)
-        assert a.rpc('clean_private_copies')['removed']==1
+        copied=Path(a.rpc('get_message_resource',deviceId=b.device,messageId=mid,outgoing=True)['path'])
+        assert copied.is_file() and copied!=picture
+        assert not a.rpc("cancel_message",deviceId=b.device,messageId=mid)['warnings']
+        assert not copied.exists() and picture.is_file()
+        assert Path(done(b,task['jobId'])['targetPath']).read_bytes()==picture.read_bytes()
+        assert a.rpc('clean_private_copies')['removed']==0
         b.denied('get_message_resource',deviceId=a.device,messageId=mid,outgoing=False)
         folder=tree(t)
         pub=publish(a,folder)
@@ -545,6 +549,34 @@ def text_and_chat(t):
         assert len(b.rpc('list_resource_reminders')['reminders'])==0
         b.rpc('clear_conversation',deviceId=a.device)
         assert not messages(b,a)
+        # Retire one conversation atomically without disturbing the neighbor or a source.
+        def send_to(recipient,path,mode):
+            k=a.rpc('send_private_resource',deviceId=recipient.device,path=str(path),mode=mode)['operationId']
+            result=a.wait(lambda:(j if (j:=a.rpc('get_private_resource_operation',operationId=k))['state']=='Completed' else None))
+            return Path(a.rpc('get_message_resource',deviceId=recipient.device,messageId=result['messageId'],outgoing=True)['path'])
+        one=send_to(b,picture,'Copy')
+        two=send_to(c,picture,'Copy')
+        ref=send_to(b,picture,'Reference')
+        assert ref==picture and one!=two and one.is_file() and two.is_file()
+        assert not a.rpc('clear_conversation',deviceId=b.device)['warnings']
+        assert not one.exists() and ref.is_file() and two.is_file() and not messages(a,b)
+        assert messages(a,c) and Path(saved['path']).read_bytes()==ref.read_bytes()
+        orphan=a.folder/'private'/('private-'+'b'*32)
+        orphan.mkdir();(orphan/'orphan.tmp').write_bytes(b'orphan')
+        assert a.rpc('clean_private_copies')['removed']==1 and not orphan.exists() and two.exists()
+        print('PASS revoke and clear remove owned copies only, preserve sources, another conversation and downloads')
+        # A 2x2 grayscale TIFF, stored as a single uncompressed strip. No extra decoder fixture.
+        import struct
+        fields=[(256,4,2),(257,4,2),(258,3,8),(259,3,1),(262,3,1),(273,4,122),(277,3,1),(278,4,2),(279,4,4)]
+        tif=t/'现场图.tif'
+        tif.write_bytes(b'II'+struct.pack('<HIH',42,8,len(fields))+b''.join(struct.pack('<HHII',tag,kind,1,value) for tag,kind,value in fields)+bytes([0,0,0,0,16,32,64,128]))
+        send_to(c,tif,'Copy')
+        c.wait(lambda:len(messages(c,a))==2)
+        last=messages(c,a)[-1]
+        assert last['isImage']
+        result=c.rpc('ui_chat_image',deviceId=a.device,messageId=last['messageId'],outgoing=False)
+        assert result['_image'].startswith('iVBOR') and Path(result["originalPath"]).read_bytes()==tif.read_bytes()
+        print('PASS TIFF preview in extensionless receive cache, original bytes preserved')
         with official(t,a) as (tcp,info,read):
             a.rpc('connect_peer',address='127.0.0.1:'+str(tcp))
             assert isinstance(read("connect"),list)
@@ -823,7 +855,7 @@ def desktop(t):
     folder.mkdir()
     (folder/'装配说明.md').write_text('关联测试\n',encoding='utf8')
     src=t/'试验资源.txt';src.write_text('离线检查\n',encoding='utf8')
-    with workspace(t) as (address,_),Client(t/'runtime','测试甲',offlineUpdates=True) as a,Client(t/'对照','测试乙',offlineUpdates=True) as b:
+    with workspace(t) as (address,_),Client(t/'runtime','测试甲',offlineUpdates=True) as a,Client(t/'对照','测试乙',offlineUpdates=True) as b,Client(t/'对照丙','测试丙',offlineUpdates=True) as c:
         sid=a.rpc('add_server',name='隔离工作区',address=address)['id']
         bid=b.rpc('add_server',name='隔离工作区',address=address)['id']
         a.rpc('connect_server',serverId=sid)
@@ -846,7 +878,7 @@ def desktop(t):
         done(a,uploading['id'],True)
         a.wait(lambda:len(a.rpc('list_messages',deviceId=b.device)['messages'])==2)
         a.rpc('select_feedback_target',target='LanServer')
-        check=dict(device=a.device,server=sid,peer=b.device,resource=rid,root=str(t))
+        check=dict(device=a.device,server=sid,peer=b.device,resource=rid,root=str(t),other=c.addr,otherId=c.device)
         (t/'runtime/ui-check.json').write_text(json.dumps(check),encoding='utf8')
         env=dict(os.environ)
         env['RM_PREVIEW_DIR']=str(ROOT.parent/'dist/port')
@@ -854,7 +886,17 @@ def desktop(t):
         for output in [p.stdout,p.stderr]:print(output.decode('utf8','replace')[-3000:])
         assert p.returncode==0,p.returncode
         assert a.rpc("get_settings")['nickname']=='测试甲已更名'
-        assert any(m["text"]=='已收到' for m in b.rpc('list_messages',deviceId=a.device)['messages'])
+        def transferred():
+            return [m for m in b.rpc('list_messages',deviceId=a.device)['messages'] if not m['outgoing'] and m['isImage']]
+        b.wait(lambda:len(transferred())==2)
+        remote=transferred()
+        received=[Path(b.rpc('ui_chat_image',deviceId=a.device,messageId=row['messageId'],outgoing=False,pathOnly=True)['originalPath']) for row in remote]
+        assert remote[0]['resourceName']=='副本传输.png' and received[0].read_bytes()==picture.read_bytes()
+        assert received[1].read_bytes()[:8]==bytes.fromhex("89504e470d0a1a0a") and received[1].read_bytes()[16:24]==bytes.fromhex("0000000a00000008")
+        assert (t/'副本传输.png').read_bytes()==picture.read_bytes()
+        assert not c.rpc('list_messages',deviceId=a.device)['messages']
+        assert sum(m["text"]=='已收到' for m in b.rpc('list_messages',deviceId=a.device)['messages'])==1
+        print('PASS other peer read original PNG and 10x8 clipboard bitmap, no duplicate text after submit')
         assert (t/'runtime/downloads/试验资源.txt').read_bytes()==src.read_bytes()
         assert len(a.rpc("list_memos")['memos'])==1
         assert a.rpc("list_feedback")['feedback'][0]['title']=='隔离界面反馈'

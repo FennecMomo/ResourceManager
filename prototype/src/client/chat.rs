@@ -31,11 +31,11 @@ fn progress(h: &Hub, dev: &str, v: &V) -> V {
     }
     p
 }
-fn is_image(s: &str) -> bool {
+pub fn is_image(s: &str) -> bool {
     Path::new(s).extension().is_some_and(|e| {
         matches!(
             e.to_string_lossy().to_lowercase().as_str(),
-            "png" | "jpeg" | "jpg" | "webp" | "bmp" | "gif"
+            "png" | "jpeg" | "jpg" | "webp" | "bmp" | "gif" | "tif" | "tiff"
         )
     })
 }
@@ -236,6 +236,8 @@ pub(super) fn send_reporting(
     {
         return Err("此设备不支持私发".into());
     }
+    let copies = h.serial("chat-copies");
+    let _guard = copies.lock().unwrap();
     let row = share::publication_with(h, path, mode, "default", Some(dev), progress)?;
     if let Err(e) = progress(0) {
         h.store.remove("private", "id", arg(&row, "id")?)?;
@@ -388,7 +390,7 @@ fn image_path(h: &Hub, dev: &str, row: &V) -> Result<PathBuf> {
     if !p.exists() {
         let spec = source(row, dev);
         let meta = transfer::fetch(h, &spec, "meta", "")?;
-        if number(&meta, "size", u64::MAX) > 16 * 1024 * 1024 {
+        if number(&meta, "size", u64::MAX) > MAX_IMAGE {
             return Err("请下载原图后查看".into());
         }
         let rid = wire::escape(arg(row, "resourceId")?);
@@ -402,7 +404,7 @@ fn image_path(h: &Hub, dev: &str, row: &V) -> Result<PathBuf> {
                 &[],
                 &[("X-ResourceManager-Recipient", h.device().into())],
             )?,
-            16 * 1024 * 1024,
+            MAX_IMAGE as _,
         )?;
         if !wire::digest(&bytes).eq_ignore_ascii_case(arg(&meta, "sha256")?) {
             return Err("图片校验失败".into());
@@ -413,7 +415,119 @@ fn image_path(h: &Hub, dev: &str, row: &V) -> Result<PathBuf> {
     }
     Ok(p)
 }
+// Commit the message and authorization together. Retire only the associated
+// managed copies after that commit, even when the other participant is offline.
+fn retract(h: &Hub, dev: &str, which: Option<&str>) -> Result<V> {
+    let copies = h.serial("chat-copies");
+    let _guard = copies
+        .try_lock()
+        .map_err(|_| "正在准备私发文件，请稍后重试")?;
+    let table = table(dev);
+    let mut retired = Vec::new();
+    let mut cached = Vec::new();
+    h.store
+        .change_records(&[&table, "private", "conversations"], |records| {
+            let mut ids = std::collections::HashSet::new();
+            if let Some(key) = which {
+                let message = records
+                    .get_mut(&table)
+                    .and_then(V::as_array_mut)
+                    .and_then(|list| {
+                        list.iter_mut()
+                            .find(|m| m["outgoing"] == true && m["messageId"] == key)
+                    })
+                    .ok_or("消息已移除")?;
+                if message["state"] == "Canceled"
+                    || message["kind"] != "PrivateResource" && message["state"] != "Queued"
+                {
+                    return Err("当前消息状态不适用此操作".into());
+                }
+                if message["kind"] == "PrivateResource" {
+                    ids.insert(arg(message, "resourceId")?.to_owned());
+                }
+                message["state"] = json!("Canceled");
+                message["retry"] = json!(0);
+            } else {
+                if let Some(list) = records.get_mut(&table).and_then(V::as_array_mut) {
+                    for msg in list.drain(..) {
+                        if msg["kind"] == "PrivateResource" && flag(&msg, "outgoing") {
+                            ids.insert(arg(&msg, "resourceId")?.to_owned());
+                        }
+                        if flag(&msg, "isImage") {
+                            cached.push(text(&msg["messageId"]).to_owned());
+                        }
+                    }
+                }
+                if let Some(conversations) =
+                    records.get_mut("conversations").and_then(V::as_array_mut)
+                {
+                    conversations.retain(|v| v["peerId"] != dev);
+                }
+            }
+            if let Some(list) = records.get_mut("private").and_then(V::as_array_mut) {
+                list.retain(|r| {
+                    if r["recipient"] == dev && ids.contains(text(&r["id"])) {
+                        retired.push(r.clone());
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+            Ok(())
+        })?;
+    let warnings = retire_chat_files(h, dev, retired, cached);
+    Ok(json!({"deviceId":dev,"messageId":which,"completed":true,"warnings":warnings}))
+}
+pub(super) fn retire_chat_files(
+    h: &Hub,
+    dev: &str,
+    copies: Vec<V>,
+    ids: Vec<String>,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for r in copies {
+        if let Err(e) = share::retire_copy(h, &r) {
+            warnings.push(e.to_string());
+        }
+    }
+    for id in ids {
+        for (dir, file) in [
+            ("images", wire::digest(format!("{dev}:{id}"))),
+            ("preview", format!("{}.png", wire::digest(&id))),
+        ] {
+            let base = h.root.join("cache").join(dir);
+            let path = base.join(file);
+            if plain(&base).is_ok()
+                && plain(&path).is_ok_and(|m| m.is_file())
+                && let Err(e) = fs::remove_file(path)
+            {
+                warnings.push(e.to_string());
+            }
+        }
+    }
+    warnings
+}
+pub const MAX_IMAGE: u64 = 20 * 1024 * 1024;
+// Only the local UI needs the original path for copying. Keep the MCP response unchanged.
+pub(super) fn desktop_image(h: &Hub, a: &V) -> Result<V> {
+    let peer = arg(a, "deviceId")?;
+    let row = message(h, peer, arg(a, "messageId")?, flag(a, "outgoing"))?;
+    let path = image_path(h, peer, &row)?;
+    if plain(&path)?.len() > MAX_IMAGE {
+        return Err("图片超过 20 MiB，请下载原件".into());
+    }
+    if flag(a, "pathOnly") {
+        return Ok(json!({"originalPath":path}));
+    }
+    let preview = settings::avatar(&path, 1800, 1800)?;
+    Ok(json!({"originalPath":path,"_image":wire::b64(preview)}))
+}
 fn cleanup(h: &Hub) -> Result<V> {
+    let copies = h.serial("chat-copies");
+    let _guard = copies
+        .try_lock()
+        .map_err(|_| "正在准备私发文件，请稍后再试")?;
     let base = h.root.join("private");
     let live = h.store.list("private");
     let mut removed = 0;
@@ -569,18 +683,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 return Err("静音最长 7 天".into());
             }
             if op == "clear_conversation" {
-                let private = h
-                    .store
-                    .list(&k)
-                    .into_iter()
-                    .filter(|m| m["kind"] == "PrivateResource" && m["outgoing"] == true)
-                    .map(|m| m["resourceId"].clone())
-                    .collect::<Vec<_>>();
-                h.store.rows("private", |list| {
-                    list.retain(|r| !private.contains(&r["id"]));
-                    Ok(())
-                })?;
-                h.store.put(&k, json!([]))?;
+                return retract(h, dev, None);
             } else if op == "mark_conversation_read" {
                 h.store.rows(&k, |rows| {
                     for r in rows
@@ -608,37 +711,28 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                         v["unread"] = json!(0);
                     }
                 }
-                if op == "clear_conversation" {
-                    list.retain(|v| v["peerId"] != dev);
-                }
                 Ok(())
             })?;
             Ok(json!({"deviceId":dev,"completed":true}))
         }
         "retry_message" | "cancel_message" => {
             let key = arg(a, "messageId")?;
-            let old = message(h, dev, key, true)?;
-            let cancel = op == "cancel_message";
-            if cancel && old["kind"] != "PrivateResource" && old["state"] != "Queued"
-                || !cancel && old["state"] != "Failed"
-            {
-                return Err("当前消息状态不适用此操作".into());
-            }
-            if cancel && old["kind"] == "PrivateResource" {
-                h.store.remove("private", "id", arg(&old, "resourceId")?)?;
+            if op == "cancel_message" {
+                return retract(h, dev, Some(key));
             }
             h.store.rows(&k, |list| {
                 let item = list
                     .iter_mut()
                     .find(|m| m["messageId"] == key && m["outgoing"] == true)
                     .ok_or("消息已移除")?;
-                item["state"] = json!(if cancel { "Canceled" } else { "Queued" });
+                if item["state"] != "Failed" {
+                    return Err("当前消息状态不适用此操作".into());
+                }
+                item["state"] = json!("Queued");
                 item["retry"] = json!(0);
                 Ok(())
             })?;
-            if !cancel {
-                pump_async(h, dev)
-            }
+            pump_async(h, dev);
             Ok(json!({"messageId":key,"completed":true}))
         }
         "dismiss_resource_reminder" | "mute_resource_reminders" => {

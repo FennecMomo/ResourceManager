@@ -130,7 +130,7 @@ pub fn storage(h: &Hub) -> Result<V> {
         "totalBytes":total,"availableBytes":free,"programBytes":bytes,"measuringStorage":false,"error":profile["error"]}),
     )
 }
-pub fn avatar(path: &Path, w: u32, h: u32) -> Result<Vec<u8>> {
+pub fn decode(path: &Path) -> Result<image::DynamicImage> {
     let mut reader = image::ImageReader::new(std::io::BufReader::new(share::open(path)?))
         .with_guessed_format()?;
     let mut limits = image::Limits::default();
@@ -138,7 +138,13 @@ pub fn avatar(path: &Path, w: u32, h: u32) -> Result<Vec<u8>> {
     limits.max_image_width = Some(16000);
     limits.max_image_height = Some(16000);
     reader.limits(limits);
-    let bmp = reader.decode()?.thumbnail(w, h);
+    if reader.format() == Some(image::ImageFormat::Tiff) {
+        return crate::thumbnail::tiff(path).ok_or_else(|| "无法解码 TIFF 图片".into());
+    }
+    Ok(reader.decode()?)
+}
+pub fn avatar(path: &Path, w: u32, h: u32) -> Result<Vec<u8>> {
+    let bmp = decode(path)?.thumbnail(w, h);
     let mut out = io::Cursor::new(Vec::new());
     bmp.write_to(&mut out, image::ImageFormat::Png)?;
     Ok(out.into_inner())

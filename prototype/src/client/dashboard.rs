@@ -93,6 +93,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_chat_image" => chat::desktop_image(h, a),
         "ui_receive_files" => explorer::enqueue(h, a),
         "ui_accept_files" => explorer::acknowledge(h, a),
         "ui_lab_status" => Ok(h.active("lab")),
