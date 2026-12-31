@@ -31,6 +31,8 @@ def assemble(exe:Path,host:Path,sample:Path,out:Path):
     shutil.copyfile(ROOT/'tools/delta/LICENSE',licenses/'xdelta3.LICENSE')
     doc=ROOT/'prototype/TRIAL.md'
     if doc.is_file():shutil.copyfile(doc,out/'试用说明.md')
+    record=ROOT/'prototype/VALIDATION.md'
+    if record.is_file():shutil.copyfile(record,out/'VALIDATION.md')
     return target
 
 if __name__=='__main__':

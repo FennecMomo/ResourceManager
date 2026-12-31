@@ -1,4 +1,37 @@
-# RM Gallery 0.5.0 · 独立 Windows 原型
+# 资源管理器 Rust 0.15.5 · Windows 独立试用
+
+基线为 WPF 1.19.5，分支为 `codex/rust-client-prototype`。实现使用 Rust、Win32、GDI+/WIC 及工作区协议。原有的十二个页面和 MCP 接口由同一份 Rust 业务代码提供。可写演示使用本机额外启动的 0.14.3 版 .NET 服务端。它不切换已安装的 Windows 客户端或其他正在运行的原型。
+
+- [试用说明](TRIAL.md) 包含启动方式、示例仓库和实验数据目录。
+- [本机验证与限制](VALIDATION.md) 区分隐藏窗口、协议互操作、性能测量和未做现场验收的内容。
+- 默认独立窗口使用程序旁的 sample 快照和 runtime 资料。使用 --lab 可另外启动只监听本机的工作区、示例设备和测试客户端，资料在 lab 目录。试用版没有注册为正式资源管理器。
+- release 构建启用 embedded-git 以携带 MinGit 和 LFS，需设置 RM_RUST_GIT_ARCHIVES 指向原工程锁定版本的工具归档。安装包文件名保留为 RM-Gallery.exe。第三方工具说明见 [Git 组件](../tools/embedded-git/NOTICE.md) 和 [差分工具](../tools/delta/README.md)。
+
+## 从源码装配
+
+在 Windows x64 工作树根目录执行。使用 Rust 2024、Windows GNU 链接工具、.NET 10 SDK、Python 3.11+。本机对照图生成还需要 Pillow。务必给出新的空目录，保留已有试用资料。下面示例假定已有本机快照（含 artwork 分类插图）且 Git 归档位于 .tools/windows-git。
+
+```powershell
+$env:RM_RUST_GIT_ARCHIVES = (Resolve-Path .tools/windows-git).Path
+cargo build --release --locked --features embedded-git --manifest-path prototype/Cargo.toml
+dotnet build tools/ServerChecks -c Release
+dotnet publish ResourceManager.Server -c Release --self-contained false -p:BundleWindowsGit=false -o dist/port/host
+python prototype/trial_package.py prototype/target/release/rm-gallery.exe dist/port/host dist/rust-classic/sample dist/rust-full
+$env:RM_TRIAL_TEST_EXE = (Resolve-Path dist/rust-full/RM-Gallery.exe).Path
+Remove-Item Env:RM_RUST_GIT_ARCHIVES
+python prototype/test_client.py lab
+python prototype/compare.py dist/rust-full/sample dist/port/final.json
+python prototype/footprint.py dist/port/idle.json
+```
+
+运行 --check-window、--check-work、--check-lab 时不会显示客户端窗口。--check-work 只能由临时测试环境提供的资料启动。开启 RM_AUDIT_CONTROLS 的面板验证覆盖悬停、按下、取消与禁用状态。工作区和临时应用检查的准备方式见后续版本记录。完整离屏截图生成后，可用 review.py 将 dist/port 下的 WPF 参考图、Rust 原始帧和统计 JSON 编成离线对照页。快照与界面图含内部资料，只放在忽略的 dist 目录，不入库。
+
+## 开发记录
+
+<details>
+<summary>0.1 至 0.5 的快照原型与早期复测方式（历史记录）</summary>
+
+### RM Gallery 0.5.0 · 独立 Windows 原型
 
 基线 Windows 1.19.5（b6f2535）。Rust 原型与现有客户端各用自己的进程、端口、资料和启动入口，不读取正式客户端的凭据。程序文件放在 dist/rust-classic，目录内的 sample、runtime 和页面图不进 Git。启动 RM-Gallery.exe，无需安装，关闭窗口保留后台，在任意页面右下角点击“退出原型及后台”完全退出。后台运行的是同一 EXE 的 --core 模式，不会注册系统服务、开机启动或抢占正式版管道。
 
@@ -75,6 +108,8 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 - 复验用 322 项、33 目录、273 处引用、48 张真实封面。五轮中位数：Rust 首次文字卡片 29.25 ms，可见区六张图就绪 69.69 ms，搜索 11.51 ms，滚动等图 21.22 ms，工作集 27.87 MiB；WPF 预载 48 张后首次绘制 417.06 ms，搜索 50.37 ms，滚动 21.60 ms，工作集 309.19 MiB。Rust 单独串行解码 48 张为 201.22 ms，WPF 为 86.97 ms。口径与功能范围不同，不推算整机帧率或正式版占用。
 - 另验 1010 × 670、1600 × 940 及 100%、125%、150%、200% 离屏绘制和命中区域，双端回环传输 16 MiB、同名保护、截断清理、离开并重开界面复用核心。可见桌面的多显示器切换、输入法候选、实际拖动手感和跨物理设备传输仍待验收。
 
+</details>
+
 ## 0.6.0 · 完整迁移的服务层检查点
 
 仅限独立工作树。保留 0.5 快照入口作为对照。原型的本机控制和数据都限定在单独的 runtime 中，密钥按 Windows 用户保护。新增 Rust 原生签名设备协议、工作区会话、发布和分组权限、目录传输、分块续传、工作区中继、收藏、提醒和备忘录存储、帮助、设置及校验后切换资料目录。启动时不登记正式 MCP 或开机项，不覆盖其他程序实例。--mcp [资料目录] 的 173 项定义取自原版；工具定义和业务迁移分别验收。这个提交不作为已完成的桌面版交付。
@@ -100,7 +135,7 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 - GNU 构建需 as.exe。PE 的产品名、版本和原图标由 windows_resources.rs 生成。--apply-update / --update-start 仅允许替换带独立资料和快照的 RM-Gallery.exe；程序版本、校验值、来源和父进程会在切换前核对。不会接管正式 ResourceManager.exe。首次 C# 生产迁移仍需正式发布授权和数据兼容验证。
 - tools/TrialUpdateFixture 测试替身仅可在临时目录执行。用 dotnet build tools/TrialUpdateFixture -c Release -p:Version=0.6.1 -p:FileVersion=0.6.1.0 -o dist/port/trial1，再用 0.6.2 / 0.6.2.0 生成 dist/port/trial2，执行 python prototype/test_client.py software。另存已验证的 0.9.0 隔离包到 dist/port/trial-old.exe 后执行 python prototype/test_client.py compatibility upgrade。覆盖 173 工具清单、真实 stdio、两个独立安装目录、软件关闭升级、等待退出、取消并复用已下载包、可信来源、安装交接和启动失败回退。真实生产应用未被启动或更新。
 
-### 0.10.0 · 原生窗口接入
+## 0.10.0 · 原生窗口接入
 
 - 左侧保持正式版 12 个页面的名称、次序、图标和组件层级。已连接的资源库支持实际操作，旧快照可单独切回。项目一栏支持团队及个人整理、成员、本地关联、文件选择和提交历史。
 - 设置、反馈、共享、收藏、传输、聊天、网站、AI 请求、软件托管、工具箱、帮助及更新历程使用独立后台。草稿和登记不写正式版资料。

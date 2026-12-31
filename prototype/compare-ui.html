@@ -1,63 +1,143 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'self' file: 'unsafe-inline'">
 <title>资源管理器 · 原版与 Rust 界面对照</title>
+<link rel="icon" href="app.png">
 <style>
 *{box-sizing:border-box}
-body{margin:0;color:#1b2b43;background:linear-gradient(150deg,#f8fafd,#edf3fa);min-height:100vh;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
-main{width:min(1308px,100%);margin:auto;padding:18px 24px}
-header,nav,.bar,.switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-h1{font-size:19px;margin:0 auto 0 0}
-button,select{font:500 14px inherit;font-family:inherit;font-size:14px;cursor:pointer;border:1px solid #d7e2f1;border-radius:9px;color:#29415f;background:linear-gradient(#fff,#f3f7fc);padding:8px 15px}
-button:hover{border-color:#82aaea}
-button:active{background:linear-gradient(#d0dff5,#ebf4ff)}
-button[aria-pressed=true]{color:white;border-color:#215ecc;background:linear-gradient(#326fdf,#215cca)}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #9bbef8}
-.bar{justify-content:space-between;margin:18px 0 9px;color:#486184;font-size:14px}
-.bar b{font-size:15px;color:#2867d9}
-#view{position:relative;aspect-ratio:1260/820;overflow:hidden;border-radius:10px;background:linear-gradient(120deg,#fff,#e4ebf6);box-shadow:0 4px 16px #26467014;--divider:50%}
-img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
-#before{clip-path:inset(0 calc(100% - var(--divider)) 0 0)}
-#rule{position:absolute;left:var(--divider);height:100%;width:2px;background:linear-gradient(#2258c9,#4297ff,#2258c9);box-shadow:0 0 0 1px #ffffffaa}
-#rule::after{content:"↔";position:absolute;top:46%;left:-15px;font-size:22px;color:#fff;width:32px;line-height:32px;text-align:center;border:1px solid #fff;border-radius:50%;background:linear-gradient(#387aea,#2054bb);box-shadow:0 4px 9px #19438d48}
-input{display:block;flex:1;cursor:ew-resize;accent-color:#2867d9}
+:root{color-scheme:light;--ink:#192d4b;--blue:#245fcd;--muted:#536a89;--rule:#d9e4f1;--paper:linear-gradient(160deg,#fff,#f5f8fd);--tint:linear-gradient(#f5f9ff,#eaf2ff)}
+body{margin:0;color:var(--ink);background:linear-gradient(145deg,#f8faff,#edf3fb 75%,#e9f0fa) fixed;font:15px/1.6 "Microsoft YaHei UI","Segoe UI",sans-serif}
+button,select{color:var(--ink);font:inherit;font-size:14px;font-weight:600;min-height:36px;padding:6px 14px;cursor:pointer;background:var(--paper);border:1px solid var(--rule);border-radius:9px}
+button:hover,select:hover{border-color:#8aafe8;background:var(--tint)}
+button:active{background:linear-gradient(#c5dafc,#e4edfd)}
+button:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:3px solid #86b3f7;outline-offset:3px}
+button[aria-pressed=true]{color:white;border-color:#215dc2;background:linear-gradient(#3878e8,#2058c3)}
+button[aria-pressed=true]:hover{background:linear-gradient(#4586ee,#1b59c5)}
+button[aria-pressed=true]:active{background:linear-gradient(#13449f,#225dc2)}
+header,.line,.brand,.switch,.tabs,nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{background:var(--paper);border-bottom:1px solid #dae4f1}
+.wrap{width:min(100%,1360px);margin:auto;padding-inline:clamp(14px,3vw,46px)}
+header>.wrap{padding-block:15px;justify-content:space-between}
+.brand{gap:12px}.brand img{width:36px;height:36px}h1{font-size:19px;letter-spacing:.5px;margin:0}
+.tabs{gap:5px}.tabs button{border-color:transparent;background:none;color:var(--muted)}
+.tabs button:hover{color:var(--blue);background:var(--tint)}.tabs button[aria-pressed=true]{color:var(--blue);background:linear-gradient(135deg,#edf5ff,#e3edfe);border-color:#cfe1fd}
+main{padding-top:18px;padding-bottom:32px}
+[hidden]{display:none!important}
+nav{gap:6px;padding-bottom:13px}
+nav button{font-size:14px;padding-inline:clamp(9px,1.45vw,20px)}
+.line{justify-content:space-between;gap:15px;margin:0 0 12px}
+.versions{display:flex;gap:19px;align-items:center;font-size:14px;color:var(--muted)}
+.versions b:last-child{color:var(--blue)}
+.versions b:before{content:"";display:inline-block;width:8px;height:8px;background:linear-gradient(#92a9ca,#758ba9);border-radius:50%;margin-right:7px;vertical-align:2px}
+.versions b:last-child:before{background:linear-gradient(#4c89fc,#1751b9)}
+#view,#photo{position:relative;aspect-ratio:1260/820;overflow:hidden;border-radius:11px;background:linear-gradient(150deg,#f3f8fe,#e7effb);box-shadow:0 5px 17px #21497812;--divider:50%}
 #view{touch-action:none;cursor:ew-resize;user-select:none}
-#view img{pointer-events:none}
-#controls{display:flex;gap:10px;margin:15px 0 0}
-p{font-size:13px;color:#53647b;line-height:1.7}
+#view img,#photo img{width:100%;height:100%;display:block;object-fit:contain;pointer-events:none;position:absolute;inset:0}
+#before{clip-path:inset(0 calc(100% - var(--divider)) 0 0)}
+#handle{position:absolute;left:var(--divider);top:0;bottom:0;width:2px;pointer-events:none;background:linear-gradient(#437dec,#1951ba,#437dec);box-shadow:0 0 0 1px #ffffffaa}
+#handle:after{content:"↔";position:absolute;top:47%;left:-17px;width:34px;height:34px;background:linear-gradient(#3d82f6,#225bc1);color:#fff;font-size:22px;border:1px solid white;border-radius:50%;text-align:center;line-height:32px}
+input[type=range]{width:clamp(80px,18vw,240px);accent-color:var(--blue)}
+#photo{background:var(--paper)}
+#photo.small{aspect-ratio:1.9}#photo.small img{object-fit:scale-down}
+p{color:var(--muted);font-size:14px;max-width:86ch}
+select{max-width:min(100%,600px);min-width:min(330px,100%)}
+#metrics{background:var(--paper);border-radius:16px;padding:clamp(15px,4vw,40px);border:1px solid var(--rule);margin-top:9px}
+h2{font-size:22px;margin:0 0 11px}h3{font-size:16px;margin:26px 0 8px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #dce5f3;padding:14px 10px;text-align:right}td:first-child,th:first-child{text-align:left;padding-left:0}
+th{color:var(--muted);font-weight:500}td:nth-child(3),th:nth-child(3){color:var(--blue);font-weight:600}
+.pair{display:grid;gap:5px}.pair i{height:6px;border-radius:6px;background:linear-gradient(90deg,#afc1db,#869dbb)}.pair i+i{background:linear-gradient(90deg,#89b6fd,#2563c9)}
+td:last-child{width:33%}
+a{color:#2559af;text-decoration:none}a:hover{text-decoration:underline}
+@media(max-width:760px){.versions{gap:12px}button{padding:6px 9px}header>.wrap{justify-content:center}header>.wrap,.line{gap:11px}input[type=range]{flex:1}.switch{width:100%}nav{flex-wrap:nowrap;overflow:auto}nav button{white-space:nowrap}td:last-child,th:last-child{display:none}th,td{font-size:13px;padding:10px 6px}.switch > button{flex:0 0 auto}select{flex:1}}
 </style>
-<main>
-<header><h1>资源管理器 · 界面对照</h1><nav aria-label="切换页面"></nav></header>
-<div class="bar"><label>左侧　<select id="base"><option value="wpf">原版 WPF 1.19.5</option><option value="v04">旧原型 Rust 0.4</option></select></label><span>向左右拖动分界线</span><b>Rust 0.5　右侧</b></div>
-<div id="view"><img id="after" alt="Rust 0.5"><img id="before" alt="对照版本"><div id="rule"></div></div>
-<div id="controls"><button data-at="100">只看左侧</button><input aria-label="左侧占比" type="range" min="0" max="100" value="50"><button data-at="50">居中</button><button data-at="0">只看新版</button></div>
-<p>同为 1260 × 820 的实际离屏绘制。原版使用隔离资料，原型使用独立后台。版本、联网状态和只读权限可能不同。灰色入口尚未迁移。对照图仅保存在本机。</p>
-</main>
+<header><div class="wrap line"><div class="brand"><img src="app.png" alt=""><h1>资源管理器 · 界面对照</h1></div>
+<div class="tabs"><button data-tab="compare">原版对照</button><button data-tab="detail">联调画面</button><button data-tab="metrics">性能记录</button></div></div></header>
+<main class="wrap">
+<section id="compare">
+<nav aria-label="页面"></nav>
+<div class="line"><div class="versions"><b>左侧　原版 WPF 1.19.5</b><b id="version"></b></div>
+<div class="switch"><button data-at="100">只看原版</button><input aria-label="左右对照分界" type="range" min="0" max="100" value="50"><button data-at="50">居中</button><button data-at="0">只看 Rust</button></div></div>
+<div id="view"><img id="after" alt="Rust 界面"><img id="before" alt="原版界面"><div id="handle"></div></div>
+<p>拖动蓝线对照同一位置。两边均为 1260 × 820 的实际离屏绘制，使用独立的环境和身份。服务器连接、只读权限、设备与任务数量可能不同。可在“联调画面”查看可写工作区和二级页面。</p>
+</section>
+<section id="detail" hidden>
+<div class="line"><select aria-label="查看联调画面" id="scene"></select>
+<div class="switch"><button id="prev">上一张</button><button id="next">下一张</button><a id="full" target="_blank" rel="noreferrer">查看原尺寸 ↗</a></div></div>
+<div id="photo"><img id="live" alt="联调画面"></div><p id="caption"></p>
+</section>
+<section id="metrics" hidden>
+<h2>同一份资源库，两种 Windows 客户端</h2>
+<p id="scope"></p>
+<table><thead><tr><th>测试项目</th><th>原版 WPF</th><th>Rust</th><th>用时或占用越少，条形越短</th></tr></thead><tbody></tbody></table>
+<h3>测量范围</h3>
+<p>首帧从读取本地清单开始计算，首屏图像就绪计时包含清单读取和初始绘制。搜索时交替输入“机器人”“视觉”“模型”并清空，滚动时每次移动 230 像素。先逐页打开，再按相同顺序测量 12 个页面的同步布局和绘制。</p>
+<p>界面工作集与专用内存是在搜索和滚动后读取的进程数值。WPF 保留预载图片，Rust 按可见范围缓存，两者运行时也不同。未计入 Rust 独立后台、联调服务、Git 子进程、真实联网等待或桌面合成，因此不能推算整机占用或帧率。</p>
+<div id="idle" hidden><h3>后台和联调服务</h3><p id="idleInfo"></p></div>
+<p><a href="measurements.json">查看五轮原始数据 ↗</a></p>
+</section></main>
+<script src="review-data.js"></script>
 <script>
-const $=s=>document.querySelector(s),view=$('#view'),range=$('input');
-const names=['资源库','设备','服务器','下载'],files=['library','devices','servers','downloads'];
-let page=0;
-function draw(){
-  const original=$('#base').value==='wpf';
-  $('#after').src='rust/page'+page+'.png';
-  $('#before').src=original?'wpf/'+files[page]+'.png':'v04/page'+page+'.png';
-  $('#before').alt=$('#base').selectedOptions[0].textContent+' '+names[page];
-  $('#after').alt='Rust 0.5 '+names[page];
-  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(page===i)));
+const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s))
+const {pages,scenes,version,stats}=window.review
+const view=$('#view'),range=$('input'),scene=$('#scene')
+function tab(which){
+  $$('section').forEach(e=>e.hidden=e.id!==which)
+  $$('[data-tab]').forEach(e=>e.setAttribute('aria-pressed',String(e.dataset.tab===which)))
+  if(which==='detail') picture()
+}
+function page(n){
+  const [title,file]=pages[n]
+  $('#before').src='wpf/'+file+'.png'
+  $('#after').src='rust/'+file+'.png'
+  $('#before').alt='原版 '+title
+  $('#after').alt='Rust '+title
+  $$('nav button').forEach((e,i)=>e.setAttribute('aria-pressed',String(n===i)))
 }
 function set(n){
-  range.value=n;view.style.setProperty('--divider',range.value+'%');
-  $('#rule').hidden=Number(range.value)===0||Number(range.value)===100;
+  range.value=n
+  view.style.setProperty('--divider',range.value+'%')
+  $('#handle').hidden=+range.value===0||+range.value===100
+  $$('[data-at]').forEach(e=>e.setAttribute('aria-pressed',String(e.dataset.at===range.value)))
 }
-function move(e){const b=view.getBoundingClientRect();set(Math.min(100,Math.max(0,(e.clientX-b.left)*100/b.width)))}
-view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);move(e)};
-view.onpointermove=e=>{if(view.hasPointerCapture(e.pointerId))move(e)};
-range.oninput=()=>set(range.value);
-$('#base').onchange=draw;
-document.querySelectorAll('[data-at]').forEach(b=>b.onclick=()=>set(b.dataset.at));
-names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{page=i;draw()};$('nav').appendChild(b)});
-draw();
+function move(e){const box=view.getBoundingClientRect();set(Math.min(100,Math.max(0,(e.clientX-box.left)*100/box.width)))}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);move(e)}
+view.onpointermove=e=>{if(view.hasPointerCapture(e.pointerId))move(e)}
+range.oninput=()=>set(range.value)
+$$('[data-at]').forEach(e=>e.onclick=()=>set(e.dataset.at))
+$$('[data-tab]').forEach(e=>e.onclick=()=>tab(e.dataset.tab))
+pages.forEach(([title],i)=>{const b=document.createElement('button');b.textContent=title;b.onclick=()=>page(i);$('nav').append(b)})
+scenes.forEach(([title],i)=>{scene.add(new Option(String(i+1).padStart(2,'0')+'　'+title,i))})
+function picture(){
+  const n=scene.selectedIndex,[title,file,caption,small]=scenes[n]
+  $('#live').src=$('#full').href='scenes/'+file+'.png'
+  $('#live').alt=title
+  $('#caption').textContent=caption
+  $('#photo').classList.toggle('small',!!small)
+  $('#prev').disabled=n===0
+  $('#next').disabled=n===scenes.length-1
+}
+$('#prev').onclick=()=>{if(scene.selectedIndex>0)scene.selectedIndex--;picture()}
+$('#next').onclick=()=>{if(scene.selectedIndex<scenes.length-1)scene.selectedIndex++;picture()}
+scene.onchange=picture
+$('#version').textContent='右侧　Rust '+version
+$('#scope').textContent='同机交替测试 '+stats.runs.Rust.length+' 轮，以下为中位数。两端读取相同的 '+stats.validated.counts[1]+' 个资源、'+stats.validated.covers+' 张封面，首屏 '+stats.validated.ready+' 张图片和三组搜索命中编号均已核对。'
+for(const [key,name,unit] of [['first','首帧','ms'],['visible','首屏图片就绪','ms'],['decode','48 张图片串行解码','ms'],['search','搜索与重绘','ms'],['scroll','滚动与重绘','ms'],['pageSwitch','切换页面','ms'],['ws','界面进程工作集','MiB'],['commit','界面进程专用内存','MiB']]){
+  const v=[stats.medians.WPF[key],stats.medians.Rust[key]]
+  const tr=document.createElement('tr')
+  for(const label of [name,...v.map(x=>x.toFixed(2)+' '+unit)]){const td=document.createElement('td');td.textContent=label;tr.append(td)}
+  const td=document.createElement('td'),bars=document.createElement('div');bars.className='pair'
+  v.forEach(x=>{const bar=document.createElement('i');bar.style.width=x/Math.max(...v)*100+'%';bars.append(bar)})
+  td.append(bars);tr.append(td);$('tbody').append(tr)
+}
+if(stats.idle){
+ const m=stats.idle
+ $('#idle').hidden=false
+ $('#idleInfo').textContent='另用独立进程短时静置采样。空资料后台工作集 '+m.standaloneCore.workingSetMiB+' MiB。启动本机联调后，客户端后台、服务端和示例设备分别为 '+[m.labCore,m.labServer,m.labPeer].map(v=>v.workingSetMiB+' MiB').join('、')+'。工作集包含共享页，不能直接相加当作物理内存占用。'
+}
+tab('compare');page(2);set(50)
 </script>
 </html>
