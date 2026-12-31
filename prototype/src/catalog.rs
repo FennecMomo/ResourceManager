@@ -1,4 +1,6 @@
+use pinyin::ToPinyin;
 use serde_json::Value;
+use std::cell::OnceCell;
 use std::{collections::HashMap, fs, path::Path};
 
 pub struct Item {
@@ -9,6 +11,7 @@ pub struct Item {
     pub desc: String,
     pub paths: Vec<String>,
     search: String,
+    phonetic: OnceCell<(String, String)>,
     rank: u64,
 }
 pub struct Catalog {
@@ -82,6 +85,7 @@ impl Catalog {
                 ),
                 paths: locations,
                 search,
+                phonetic: OnceCell::new(),
                 rank,
             });
         }
@@ -98,6 +102,11 @@ impl Catalog {
     pub fn filter(&mut self, query: &str, scope: usize) {
         self.query = query.trim().to_lowercase();
         self.scope = scope;
+        let alternate = self
+            .query
+            .bytes()
+            .any(|b| b.is_ascii_alphabetic())
+            .then(|| phonetic(&self.query));
         let folder = &self.folders[scope];
         let prefix = format!("{folder}/");
         self.hits.clear();
@@ -110,9 +119,29 @@ impl Catalog {
                     .iter()
                     .any(|p| p == folder || p.starts_with(&prefix)),
             };
-            if inside && i.search.contains(&self.query) {
+            if inside
+                && (i.search.contains(&self.query)
+                    || alternate.as_ref().is_some_and(|(full, short)| {
+                        let index = i.phonetic.get_or_init(|| phonetic(&i.search));
+                        !full.is_empty() && (index.0.contains(full) || index.1.contains(short))
+                    }))
+            {
                 self.hits.push(n)
             }
         }
     }
+}
+
+fn phonetic(text: &str) -> (String, String) {
+    let (mut full, mut short) = (String::new(), String::new());
+    for ch in text.chars() {
+        if let Some(py) = ch.to_pinyin() {
+            full.push_str(py.plain());
+            short.push(py.first_letter().chars().next().unwrap());
+        } else if ch == '\n' || !ch.is_whitespace() {
+            full.push(ch);
+            short.push(ch);
+        }
+    }
+    (full, short)
 }

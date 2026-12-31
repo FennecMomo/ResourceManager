@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
 mod catalog;
+mod covers;
 mod draw;
 use catalog::Catalog;
 use draw::{Frame, Image, wide};
@@ -24,7 +25,7 @@ const INK: u32 = 0x162e4c;
 const BLUE: u32 = 0x225ec0;
 struct Gallery {
     catalog: Catalog,
-    images: Vec<Option<Image>>,
+    images: covers::Covers,
     frame: Frame,
     offset: i32,
     side: i32,
@@ -99,6 +100,23 @@ impl Gallery {
             }
         } else if x >= LEFT {
             self.selected = self.hit(x, y);
+        }
+    }
+    fn pump(&mut self) -> bool {
+        let cols = self.cols() as usize;
+        let start = (self.offset / ROW) as usize * cols;
+        let end = ((self.offset + self.frame.h - 68 - TOP + ROW - 1) / ROW) as usize * cols;
+        let len = self.catalog.hits.len();
+        self.images
+            .update(&self.catalog, start.min(len)..end.min(len))
+    }
+    fn settle(&mut self) {
+        let t = Instant::now();
+        self.pump();
+        while self.images.pending {
+            assert!(t.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            self.pump();
         }
     }
     fn paint(&self) {
@@ -189,7 +207,7 @@ impl Gallery {
                 if hot || selected { 0xdcecff } else { 0xf8fbfe },
             );
             f.gradient(x + 5, y + 5, w - 10, 137, 0xe7eff9, 0xc5d6e9);
-            if let Some(img) = &self.images[idx] {
+            if let Some((img, _)) = self.images.entries.get(&idx) {
                 let iw = (w - 10).min(219);
                 f.image(
                     img,
@@ -256,8 +274,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             (*(l as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 880, y: 540 };
             return 0;
         }
-        WM_LBUTTONUP | WM_CAPTURECHANGED | WM_PAINT | WM_SIZE | WM_MOUSEWHEEL | WM_LBUTTONDOWN
-        | WM_MOUSEMOVE | WM_COMMAND | WM_MOUSELEAVE => {}
+        WM_TIMER | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_PAINT | WM_SIZE | WM_MOUSEWHEEL
+        | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_COMMAND | WM_MOUSELEAVE => {}
         _ => return DefWindowProcW(hwnd, msg, w, l),
     }
     if msg == WM_SIZE && x >= 800 && y >= 420 {
@@ -272,7 +290,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         };
         let Some(g) = slot.as_mut() else { return };
         match msg {
+            WM_TIMER => {
+                if g.pump() {
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                if !g.images.pending {
+                    KillTimer(hwnd, 1);
+                }
+                return;
+            }
             WM_PAINT => {
+                g.pump();
+                if g.images.pending {
+                    SetTimer(hwnd, 1, 25, None);
+                }
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
                 g.paint();
@@ -438,17 +469,7 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     let t = Instant::now();
     let catalog = Catalog::read(dir);
     let parse = ms(t);
-    let d = Instant::now();
-    let images = catalog
-        .items
-        .iter()
-        .map(|i| {
-            let path = dir.join(format!("{}.img", i.id));
-            path.is_file().then(|| Image::load(&path)).flatten()
-        })
-        .collect::<Vec<_>>();
-    let decode = ms(d);
-    let covers = images.iter().flatten().count();
+    let images = covers::Covers::new(dir);
     let mut g = Gallery {
         catalog,
         images,
@@ -472,9 +493,24 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
         };
         return;
     }
+    g.settle();
+    g.paint();
+    let visible = ms(t);
+    let ready = g.images.entries.len();
     if let Some(path) = preview {
         g.frame.save(&path)
     }
+    let d = Instant::now();
+    let covers = g
+        .catalog
+        .items
+        .iter()
+        .filter(|i| {
+            let path = dir.join(format!("{}.img", i.id));
+            path.is_file() && Image::load(&path).is_some()
+        })
+        .count();
+    let decode = ms(d);
     let queries = ["机器人", "", "视觉", "", "模型", ""];
     let mut counts = Vec::new();
     let mut matches = Vec::new();
@@ -495,12 +531,15 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     }
     let search = median(18, |i| {
         g.filter(queries[i % 6], 0);
+        g.settle();
         g.paint()
     });
     let scroll = median(15, |i| {
         g.offset = ((i as i32 + 1) * 230).min(g.max_scroll());
+        g.settle();
         g.paint()
     });
+    let cache = g.images.entries.len();
     let mut mem = PROCESS_MEMORY_COUNTERS_EX::default();
     unsafe {
         GetProcessMemoryInfo(
@@ -512,6 +551,20 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     let ws = mem.WorkingSetSize as f64 / 1048576.;
     let commit = mem.PrivateUsage as f64 / 1048576.;
     g.offset = 0;
+    for query in ["jiqiren", "jqr", "ji器ren", "机qr"] {
+        g.filter(query, 0);
+        let ids = g
+            .catalog
+            .hits
+            .iter()
+            .map(|&idx| &g.catalog.items[idx].id)
+            .collect::<std::collections::HashSet<_>>();
+        assert!(
+            matches[0].iter().all(|id| ids.contains(id)),
+            "miss: {query}"
+        );
+    }
+    g.filter("", 0);
     g.drag = Some(0);
     g.drag_to(820);
     assert_eq!(g.offset, g.max_scroll());
@@ -537,7 +590,7 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     assert!(g.catalog.hits.is_empty());
     println!(
         "{}",
-        serde_json::json!({ "setup":setup,"parse":parse,"first":first,"decode":decode,"covers":covers,"matches":matches,"counts":counts,"search":search,"scroll":scroll,"ws":ws,"commit":commit })
+        serde_json::json!({ "visible":visible,"ready":ready,"cache":cache,"setup":setup,"parse":parse,"first":first,"decode":decode,"covers":covers,"matches":matches,"counts":counts,"search":search,"scroll":scroll,"ws":ws,"commit":commit })
     );
 }
 fn main() {
