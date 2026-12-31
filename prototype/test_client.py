@@ -662,7 +662,7 @@ def software(t):
         (t/name/'trial-expected.sha256').write_text(digest)
     exe=t/'one'/(app+'.exe')
     other=t/'two'/(app+'.exe')
-    with workspace(t) as (address,admin),Client(t/'rm') as a:
+    with workspace(t) as (address,admin),Client(t/'runtime',offlineUpdates=True) as a:
         server=a.rpc("add_server",name="独立托管",address=address)
         package=t/'TrialUpdateFixture-0.6.2.0-win-x64.zip'
         with zipfile.ZipFile(package,'w') as z:z.write(latest,latest.name)
@@ -699,6 +699,14 @@ def software(t):
         ask(other,action(other,'prepare'))
         ready=until(other,'ready')
         assert ready['downloadedBytes']==package.stat().st_size
+        (t/'sample').mkdir()
+        (t/'sample/library.json').write_text('{"folders":[],"items":[],"references":[]}')
+        (t/'runtime/ui-check.json').write_text(json.dumps(dict(device=a.device,server=server['id'],purpose='software',root=str(t))))
+        result=subprocess.run([EXE,"--check-work",t/'sample'],env=dict(os.environ,RM_PREVIEW_DIR=str(fixture)),capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
+        print(result.stdout.decode(errors='ignore')[-800:])
+        assert result.returncode==0,result.stderr.decode(errors='ignore')[-900:]
+        assert row(other)['policy']=='paused' and row(other)['state']=='ready'
+        assert row(exe)['policy']=='notify'
         with subprocess.Popen([other,'pipe-hold',str(a.p.pid)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW) as running:
             running.stdin.write(json.dumps(action(other,'install',restartAfterInstall=False)).encode()+b'\n')
             running.stdin.flush()

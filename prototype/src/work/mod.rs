@@ -8,6 +8,7 @@ pub mod platform;
 mod projects;
 mod settings;
 mod shell;
+mod software;
 mod workspace;
 use crate::{
     BLUE, Gallery, INK, LINE, MUTED,
@@ -761,6 +762,9 @@ impl Gallery {
             }
             match topic {
                 "readChat" => {
+                    self.refresh_data();
+                }
+                "softwareCheck" => {
                     self.refresh_data();
                 }
                 "autosave" => {

@@ -444,6 +444,50 @@ pub fn run(g: &mut Gallery) {
             .iter()
             .all(|s| s["id"] == spec["peer"] && s["ip"] == "127.0.0.1")
     );
+    if spec["purpose"] == "software" {
+        nav(g, 3);
+        press(g, "software");
+        until(g, "two applications", |g| {
+            g.work.rows("software").len() == 2
+                && g.work.rows("software").iter().all(|s| s["busy"] != true)
+        });
+        let pos = |g: &Gallery, version: &str| {
+            g.work
+                .rows("software")
+                .iter()
+                .position(|s| s["installedVersion"] == version)
+                .unwrap()
+        };
+        let old = pos(g, "0.6.1.0");
+        let new = pos(g, "0.6.2.0");
+        click(g, Cmd("appSelect", old));
+        frame(g, "software-ready");
+        check(g, Cmd("appAction", old), true);
+        check(g, Cmd("appCheck", old), true);
+        click(g, Cmd("appSelect", new));
+        assert!(g.layout.target(Cmd("appAction", new)).is_none());
+        click(g, Chooser("appPolicy"));
+        frame(g, "software-policy");
+        click(g, Cmd("option", 2));
+        until(g, "selected policy", |g| {
+            g.work.rows("software")[new]["policy"] == "notify"
+                && g.work.rows("software")[new]["busy"] != true
+        });
+        check(g, Cmd("checkAllApps", 0), true);
+        press(g, "checkAllApps");
+        until(g, "check apps", |g| {
+            !g.work.wait("softwareCheck")
+                && g.work.rows("software")[new]["state"] == "current"
+                && g.work.rows("software")[old]["state"] == "ready"
+        });
+        frame(g, "software-current");
+        press(g, "closePanel");
+        assert!(g.work.overlay.is_none() && g.pages.tab == 3);
+        println!(
+            "PASS separate software instances, policy, check all, ready/current state and button routing"
+        );
+        return;
+    }
     crate::tray::verify(&t);
     library(g, &t);
     projects(g, &t);

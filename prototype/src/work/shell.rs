@@ -14,6 +14,7 @@ impl Gallery {
                 self.server_resources(c)
             }
             2 if !self.work.rows("servers").is_empty() => self.server_page(c),
+            3 if self.work.overlay == Some("software") => self.software_panel(c),
             3 if self.work.connected => self.queue_page(c, false),
             4 => self.published(c),
             5 => self.sites(c),
@@ -30,6 +31,9 @@ impl Gallery {
         let Some(name) = self.work.overlay else {
             return;
         };
+        if name == "software" {
+            return;
+        }
         let f = c.f;
         let r = rect(240, 119, f.w - 256, f.h - 174);
         c.modal(r);
@@ -38,7 +42,7 @@ impl Gallery {
             "help" => "使用帮助",
             "ai" => "AI 请求",
             "uploads" => "上传任务",
-            "software" => "软件更新中心",
+
             "photo" => "图片预览",
             "trash" => "我的回收站",
             "inbox" => "申请与修改意见",
@@ -74,9 +78,7 @@ impl Gallery {
             "help" => self.help_panel(c, body),
             "uploads" => self.queue_page(c, true),
             "ai" | "scopes" | "chatPublish" | "photo" => self.chat_panel(c, body, name),
-            "software" | "clientUpdate" | "feedbackHistory" | "diagnose" => {
-                self.settings_panel(c, body, name)
-            }
+            "clientUpdate" | "feedbackHistory" | "diagnose" => self.settings_panel(c, body, name),
             "trash" | "inbox" | "updates" | "libraryEdit" => self.library_panel(c, body, name),
             "git" | "gitHistory" | "gitMembers" => self.git_panel(c, body, name),
             "calendar" | "clock" | "notifications" => self.personal_panel(c, body, name),
@@ -103,6 +105,7 @@ impl Gallery {
                 }
             }
             "repo" => self.repo(value),
+            "appPolicy" => self.update_policy(value),
             "peerSource" => {
                 self.work.selection["deviceSource"] = V::Null;
                 self.work.responses["serverFiles"] = V::Null;
@@ -238,6 +241,7 @@ impl Gallery {
             || self.project_command(key, i)
             || self.chat_command(key, i)
             || self.personal_command(key, i)
+            || self.software_command(key, i)
             || self.settings_command(key, i)
         {
             return;
@@ -246,6 +250,12 @@ impl Gallery {
     }
     pub fn form_submit(&mut self, op: &'static str, mut a: V) {
         match op {
+            "leaveForSoftware" => {
+                self.work.dialog = None;
+                self.reset_settings();
+                self.software_command("software", 0);
+                return;
+            }
             "discardSettings" => {
                 self.work.dirty.remove("settings");
                 self.reset_settings();
@@ -380,7 +390,9 @@ impl Gallery {
             AI => {
                 self.chat_command("ai", 0);
             }
-            SOFTWARE => self.panel("software"),
+            SOFTWARE => {
+                self.software_command("software", 0);
+            }
             NOTICES => self.panel("notifications"),
             LIB_UPDATES => {
                 let sid = self.work.data["reviewServer"].clone();

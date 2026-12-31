@@ -80,6 +80,18 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_check_apps" => {
+            let mut checked = 0;
+            for id in library::rows(a, "instances") {
+                software::dispatch(
+                    h,
+                    &json!({"protocol":1,"command":"check","instanceId":id}),
+                    None,
+                )?;
+                checked += 1;
+            }
+            Ok(json!({"checked":checked}))
+        }
         "ui_sync_skills" => {
             for name in ["resource-manager", "resource-library"] {
                 let dir = h.root.join("skills").join(name);

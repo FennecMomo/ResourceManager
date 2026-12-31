@@ -69,6 +69,7 @@ fn visible(h: &Hub, r: &V) -> V {
         v.as_object_mut().unwrap().remove(key);
     }
     v["managed"] = json!(true);
+    v["busy"] = json!(h.active(&format!("app:{}", text(&r["instanceId"]))) == true);
     v["autoDownload"] = json!(matches!(text(&r["policy"]), "automatic" | "download"));
     v["autoInstall"] = json!(r["policy"] == "automatic");
     if matches!(text(&r["state"]), "queued" | "downloading")

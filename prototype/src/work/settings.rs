@@ -29,14 +29,6 @@ fn receipt(v: &V) -> &str {
         x => x,
     }
 }
-fn policy(v: &V) -> &str {
-    match text(&v["policy"]) {
-        "automatic" => "自动更新",
-        "download" => "下载后通知",
-        "paused" => "暂停",
-        _ => "仅提醒",
-    }
-}
 fn edit_num(v: &V, key: &str) -> Option<u64> {
     v[key]
         .as_u64()
@@ -352,122 +344,6 @@ impl Gallery {
             y - start + 20,
         );
     }
-    fn software_panel(&self, c: &mut Canvas, r: Rect) {
-        let w = &self.work;
-        let f = c.f;
-        let apps = w.rows("software");
-        if apps.is_empty() {
-            hint(c, r, "暂无托管软件");
-            return;
-        }
-        let can = !w.wait("write");
-        clip_list(self, c, Area::Panel, r, apps.len(), 228, |c, i, row| {
-            let v = &apps[i];
-            let x = row.x + 18;
-            let y = row.y + 11;
-            let end = row.right() - 17;
-            let width = end - x;
-            c.card(row);
-            f.text(
-                x,
-                y,
-                width - 200,
-                v["displayName"].as_str().unwrap_or(text(&v["appId"])),
-                2,
-                INK,
-            );
-            c.button(
-                rect(end - 120, y, 120, 34),
-                Cmd("appPolicy", i),
-                policy(v),
-                Subtle,
-                can && v["state"] != "installing",
-            );
-            f.text(x, y + 29, width - 130, text(&v["exePath"]), 6, MUTED);
-            let latest = v["latestVersion"]
-                .as_str()
-                .map(|s| format!("    →    v{s}"))
-                .unwrap_or_default();
-            f.text(
-                x,
-                y + 58,
-                width,
-                &format!(
-                    "v{}{}      {}",
-                    text(&v["installedVersion"]),
-                    latest,
-                    text(&v["message"])
-                ),
-                1,
-                BLUE,
-            );
-            let n = number(v, "downloadedBytes", 0);
-            let all = number(v, "totalBytes", 0);
-            let line = width - 233;
-            c.fill(rect(x, y + 100, line, 7), 4, 0xe0e9f6, 0xd4e1f2);
-            if all > 0 && n > 0 {
-                c.fill(
-                    rect(
-                        x,
-                        y + 100,
-                        (line as f64 * n.min(all) as f64 / all as f64) as i32,
-                        7,
-                    ),
-                    4,
-                    0x4c90fa,
-                    BLUE,
-                );
-            }
-            f.text(
-                end - 215,
-                y + 87,
-                210,
-                &format!("{} / {}", size(n), size(all)),
-                6,
-                MUTED,
-            );
-            f.text(x, y + 114, width, text(&v["releaseNotes"]), 0, MUTED);
-            let state = text(&v["state"]);
-            let locked =
-                !can || matches!(state, "installing" | "checking" | "queued" | "downloading");
-            c.button(
-                rect(x, y + 158, 100, 37),
-                Cmd("appCheck", i),
-                if state == "failed" {
-                    "重试"
-                } else {
-                    "检查更新"
-                },
-                Secondary,
-                !locked,
-            );
-            c.button(
-                rect(x + 107, y + 158, 97, 37),
-                Cmd("appGet", i),
-                "下载更新",
-                Subtle,
-                !locked && state != "ready",
-            );
-            c.button(
-                rect(x + 211, y + 158, 106, 37),
-                Cmd("appInstall", i),
-                if state == "waitingForExit" {
-                    "取消安装"
-                } else {
-                    "立即更新"
-                },
-                Primary,
-                !locked,
-            );
-            c.button(
-                rect(end - 104, y + 158, 104, 37),
-                Cmd("appForget", i),
-                "取消托管",
-                Danger,
-                !locked,
-            );
-        });
-    }
     pub(super) fn settings_panel(&self, c: &mut Canvas, r: Rect, name: &str) {
         let f = c.f;
         let w = &self.work;
@@ -476,7 +352,6 @@ impl Gallery {
         let end = r.right();
         let can = !w.wait("write");
         match name {
-            "software" => self.software_panel(c, r),
             "diagnose" => {
                 let state = w.topic("diagnose");
                 f.text(x, y, r.w - 141, text(&state["address"]), 2, INK);
@@ -721,23 +596,6 @@ impl Gallery {
                 }
             }
             "copyDiag"=>self.work.ext=Some(External::Copy(text(&w.topic("diagnose")["copyText"]).into())),
-            "software"=>self.panel("software"),
-            "appPolicy"|"appCheck"|"appGet"|"appInstall"|"appForget"=>{
-                let row=&w.data["software"][i];
-                let cmd=match k{
-                    "appPolicy"=>"setPolicy","appGet"=>"prepare","appForget"=>"unregister",
-                    "appInstall" if row["state"]=="waitingForExit"=>"cancelInstall",
-                    "appInstall"=>"install",_ if row["state"]=="failed"=>"retry",_=>"check"
-                };
-                let a=json!({"protocol":1,"command":cmd,"instanceId":row["instanceId"],"policy":row["policy"]});
-                match cmd{
-                    "setPolicy"=>self.present(Dialog::new("software_action","更新方式","保存",a).note(text(&row["exePath"]))
-                        .choose("policy","策略",list_options(&[("automatic","自动更新"),("download","下载后通知"),("notify","仅提醒"),("paused","暂停")]))),
-                    "unregister"=>self.present(Dialog::confirm("software_action","取消托管",format!("停止管理 {} 的更新？保留程序和用户资料。",text(&row["exePath"])),a)),
-                    "install"=>self.present(Dialog::new("software_action","立即更新","安装",a).note(text(&row["exePath"])).check("restartAfterInstall","安装成功后重新打开")),
-                    _=>self.submit("software_action",a)
-                }
-            }
             "clientUpdate"=>{self.panel("clientUpdate");self.rpc("statusUpdate","get_update_status",json!({}));}
             "checkClient"=>self.submit("check_updates",json!({})),
             "prepareClient"=>{
