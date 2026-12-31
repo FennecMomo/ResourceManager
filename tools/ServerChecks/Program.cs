@@ -38,7 +38,7 @@ internal static partial class Program
             Console.Error.WriteLine("Expected --software-checks, --software-ui or --software-interop <old directory> <signed ZIP>");
             return 2;
         }
-        var profileCheck = args is ["--performance-only"];
+        var profileCheck = args is ["--performance-only"] or ["--gallery-snapshot", _];
         var releaseCheck = args is ["--office-release-only", _, _] or ["--server-recovery-only", _] or ["--server-recovery-only", _, _];
         if (gitCheck || softwareCheck || releaseCheck || profileCheck)
         {
@@ -66,7 +66,7 @@ internal static partial class Program
                 }
                 if (profileCheck)
                 {
-                    window = await CheckPerformance(rootDir);
+                    window = args.Length == 2 ? await CheckGallery(args[1]) : await CheckPerformance(rootDir);
                     return;
                 }
                 if (args is ["--server-recovery-only", var signedServer, ..] && args.Length <= 3)
