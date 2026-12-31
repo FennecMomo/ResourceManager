@@ -312,7 +312,12 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     std::thread::spawn(move || {
         let ip = text(&gateway["wanIp"]);
         let mut devices = Vec::new();
-        let mut ports = vec![48001];
+        // Loopback fixtures or a local gateway already have explicit peer ports.
+        let mut ports = if ip.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback()) {
+            Vec::new()
+        } else {
+            vec![48001]
+        };
         for p in worker
             .store
             .list("peers")

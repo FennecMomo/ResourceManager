@@ -29,6 +29,14 @@ fn receipt(v: &V) -> &str {
         x => x,
     }
 }
+fn remote_feedback(item: &V) -> Option<String> {
+    let url = url::Url::parse(item["remoteUrl"].as_str()?).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then(|| url.into())
+}
 fn edit_num(v: &V, key: &str) -> Option<u64> {
     v[key]
         .as_u64()
@@ -147,7 +155,7 @@ impl Gallery {
                 else{format!("已用 {}    ·    可用 {}    {}",size(number(storage,"programBytes",0)),size(number(storage,"availableBytes",0)),text(&storage["error"]))},0,MUTED);
             btn(c,rect(left,y+158,137,38),"migrate","更改存储位置…",Secondary,can&&!w.wait("storage"));
             btn(c,rect(left+145,y+158,110,38),"runtimeOpen","查看目录",Quiet,can);
-            if storage["previousDirectory"].is_string(){btn(c,rect(left+261,y+158,135,38),"oldStorage","查看旧目录…",Subtle,can);}
+            if storage["previousDirectory"].is_string(){btn(c,rect(left+261,y+158,157,38),"oldStorage","查看旧目录并清理…",Subtle,can);}
             y+=237;
             c.card(rect(x,y,width,301));
             f.text(left,y+18,inner,"当前路由器",8,INK);
@@ -172,7 +180,7 @@ impl Gallery {
             f.text(left+inner/3+10,y+82,inner/3,"路由器 WAN IPv4",6,MUTED);
             self.textbox(c,rect(left,y+111,inner/3,37),"gatewayName","",false);
             self.textbox(c,rect(left+inner/3+10,y+111,inner/3,37),"gatewayIp","",false);
-            btn(c,rect(end-156,y+111,74,37),"gatewayAdd","保存",Primary,can&&!busy);
+            btn(c,rect(end-185,y+111,103,37),"gatewayAdd",if w.selection["gateway"].is_string(){"保存并扫描"}else{"添加并扫描"},Primary,can&&!busy&&!text(&v["gatewayIp"]).trim().is_empty()&&!text(&v["gatewayName"]).trim().is_empty());
             btn(c,rect(end-76,y+111,76,37),"gatewayReset",if busy{"取消"}else{"重置"},Secondary,can);
             for (i,g)in list.iter().enumerate(){
                 let top=y+167+i as i32*71;
@@ -477,7 +485,15 @@ impl Gallery {
                 );
                 btn(
                     c,
-                    rect(end - 216, r.bottom() - 41, 99, 37),
+                    rect(x + 103, r.bottom() - 41, 102, 37),
+                    "receiptOpen",
+                    "打开远端",
+                    Subtle,
+                    remote_feedback(info).is_some(),
+                );
+                btn(
+                    c,
+                    rect(end - 242, r.bottom() - 41, 101, 37),
                     "receiptClose",
                     "关闭反馈",
                     Danger,
@@ -485,9 +501,9 @@ impl Gallery {
                 );
                 btn(
                     c,
-                    rect(end - 110, r.bottom() - 41, 110, 37),
+                    rect(end - 133, r.bottom() - 41, 133, 37),
                     "receiptDelete",
-                    "移除记录",
+                    "删除本地记录",
                     Danger,
                     can && flag(info, "canDelete"),
                 );
@@ -602,77 +618,167 @@ impl Gallery {
     pub(super) fn settings_command(&mut self, k: &str, i: usize) -> bool {
         let w = &self.work;
         let v = &w.fields;
-        match k{
-            "settingsSave"=>{
-                let mut a=json!({});
-                for key in PREFS{a[key]=v[key].clone();}
-                let Some(port)=edit_num(v,"listenPort")else{self.notice="监听端口需要整数".into();return true};
-                if number(&w.data["settings"],"listenPort",0)==port&&number(&w.data["settings"],"configuredPort",0)==0{
-                    a["listenPort"]=V::Null;
-                }else{a["listenPort"]=json!(port);}
-                a["avatarPath"]=v["avatarPath"].clone();
-                self.submit("update_settings",a)
+        match k {
+            "settingsSave" => {
+                let mut a = json!({});
+                for key in PREFS {
+                    a[key] = v[key].clone();
+                }
+                let Some(port) = edit_num(v, "listenPort") else {
+                    self.notice = "监听端口需要整数".into();
+                    return true;
+                };
+                if number(&w.data["settings"], "listenPort", 0) == port
+                    && number(&w.data["settings"], "configuredPort", 0) == 0
+                {
+                    a["listenPort"] = V::Null;
+                } else {
+                    a["listenPort"] = json!(port);
+                }
+                a["avatarPath"] = v["avatarPath"].clone();
+                self.submit("update_settings", a)
             }
-            "settingsReset"=>self.reset_settings(),
-            "avatarClear"=>{
-                self.work.fields["avatarPath"]=V::Null;self.work.fields["clearAvatar"]=json!(true);self.work.dirty.insert("settings");
+            "settingsReset" => self.reset_settings(),
+            "avatarClear" => {
+                self.work.fields["avatarPath"] = V::Null;
+                self.work.fields["clearAvatar"] = json!(true);
+                self.work.dirty.insert("settings");
             }
-            "migrate"=>self.present(Dialog::new("migrate_storage","更改存储位置","保存",json!({"expectedCurrentDirectory":w.root()}))
-                .path("targetDirectory","新资料目录（空目录）",true).note("保留原资料。完全退出后重开试用版，复制核验成功后才会切换。")),
-            "runtimeOpen"=>self.work.ext=Some(External::Open(w.root())),
-            "oldStorage"=>self.work.ext=Some(External::Open(PathBuf::from(text(&w.responses["storage"]["previousDirectory"])))),
-            "syncSkill"=>self.submit("ui_sync_skills",json!({})),
-            "skillsFolder"=>self.work.ext=Some(External::Open(w.root().join("skills"))),
-            "router"=>self.rpc("router","get_router",json!({})),
-            "copyWan"=>self.work.ext=Some(External::Copy(text(&w.responses["router"]["router"]["wanIp"]).to_owned())),
-            "unmap"=>self.present(Dialog::confirm("remove_router_mapping","删除本机外部映射","移除本试用版登记的外部端口映射？",json!({}))),
-            "gatewayAdd"=>self.submit("save_gateway",json!({"name":v["gatewayName"],"wanIp":v["gatewayIp"],"gatewayId":w.selection["gateway"]})),
-            "gatewayEdit"|"gatewayRefresh"|"gatewayRemove"=>{
-                let row=w.data["gateways"]["gateways"][i].clone();
-                if k=="gatewayEdit"{
-                    self.work.fields["gatewayName"]=row["name"].clone();self.work.fields["gatewayIp"]=row["wanIp"].clone();
-                    self.work.selection["gateway"]=row["id"].clone();
-                }else if k=="gatewayRefresh"{self.submit("refresh_gateway",json!({"gatewayId":row["id"]}));}
-                else{self.present(Dialog::confirm("remove_gateway","删除入口",text(&row["name"]),json!({"gatewayId":row["id"]})))}
-            }
-            "gatewayReset"=>{
-                if flag(&w.data["gateways"],"refreshing"){self.submit("cancel_gateway_refresh",json!({}));}
-                else{self.work.clear_gateway();}
-            }
-            "targetRefresh"=>self.submit("refresh_feedback_targets",json!({})),
-            "githubLogin"=>self.submit("start_feedback_github_login",json!({})),
-            "githubAuth"=>self.work.ext=Some(External::Link(text(&w.data["github"]["verificationUri"]).into())),
-            "githubLogout"=>self.submit("logout_feedback_github",json!({})),
-            "removeAttachment"=>{
-                let mut a=self.draft();a["removeAttachmentIds"]=json!([v["attachments"][i]["id"]]);
-                self.submit("save_feedback_draft",a)
-            }
-            "draftSave"=>self.save_feedback(false),
-            "feedbackSubmit"=>self.save_feedback(true),
-            "feedbackRefresh"=>self.submit("refresh_feedback",json!({})),
-            "receipt"=>{self.work.selection["receipt"]=w.data["feedback"][i]["submissionId"].clone();self.panel("feedbackHistory");}
-            "receiptRefresh"|"receiptClose"|"receiptDelete"=>{
-                let a=json!({"submissionId":w.selection["receipt"]});
-                match k{
-                    "receiptClose"=>self.present(Dialog::confirm("close_feedback","关闭反馈","关闭已提交的这条反馈？",a)),
-                    "receiptDelete"=>self.present(Dialog::confirm("delete_feedback_history","移除本机记录","移除本地历史记录？服务器上的记录保留。",a)),
-                    _=>self.submit("refresh_feedback",a)
+            "migrate" => self.present(
+                Dialog::new(
+                    "migrate_storage",
+                    "更改存储位置",
+                    "保存",
+                    json!({"expectedCurrentDirectory":w.root()}),
+                )
+                .path("targetDirectory", "新资料目录（空目录）", true)
+                .note("保留原资料。完全退出后重开试用版，复制核验成功后才会切换。"),
+            ),
+            "runtimeOpen" => self.work.ext = Some(External::Open(w.root())),
+            "oldStorage" => {
+                let previous = text(&w.responses["storage"]["previousDirectory"]);
+                if !previous.is_empty() {
+                    self.present(Dialog::confirm("openPrevious","清理旧位置",
+                        format!("旧目录：{previous}\n请先确认新位置的资料完整。引用原件和自选下载位置可能仍在旧目录，请保留这些文件。\n打开旧目录检查并手动清理？"),
+                        json!({"directory":previous})));
                 }
             }
-            "copyDiag"=>self.work.ext=Some(External::Copy(text(&w.topic("diagnose")["copyText"]).into())),
-            "clientUpdate"=>{self.panel("clientUpdate");self.rpc("statusUpdate","get_update_status",json!({}));}
-            "checkClient"=>self.submit("check_updates",json!({})),
-            "prepareClient"=>{
-                let offers=if w.responses["clientOffers"].is_object(){w.topic("clientOffers")}else{&w.data["updates"]["offers"]};
-                let list=choices(offers);let Some(s)=list.get(i)else{return true};
+            "syncSkill" => self.submit("ui_sync_skills", json!({})),
+            "skillsFolder" => self.work.ext = Some(External::Open(w.root().join("skills"))),
+            "router" => self.rpc("router", "get_router", json!({})),
+            "copyWan" => {
+                self.work.ext = Some(External::Copy(
+                    text(&w.responses["router"]["router"]["wanIp"]).to_owned(),
+                ))
+            }
+            "unmap" => self.present(Dialog::confirm(
+                "remove_router_mapping",
+                "删除本机外部映射",
+                "移除本试用版登记的外部端口映射？",
+                json!({}),
+            )),
+            "gatewayAdd" => {
+                let address = text(&v["gatewayIp"]).trim();
+                let id = w.selection["gateway"].as_str().or_else(|| {
+                    rows(&w.data["gateways"], "gateways")
+                        .iter()
+                        .find(|row| row["wanIp"] == address)
+                        .and_then(|row| row["id"].as_str())
+                });
+                self.submit(
+                    "save_gateway",
+                    json!({"name":text(&v["gatewayName"]).trim(),"wanIp":address,"gatewayId":id}),
+                );
+            }
+            "gatewayEdit" | "gatewayRefresh" | "gatewayRemove" => {
+                let row = w.data["gateways"]["gateways"][i].clone();
+                if k == "gatewayEdit" {
+                    self.work.fields["gatewayName"] = row["name"].clone();
+                    self.work.fields["gatewayIp"] = row["wanIp"].clone();
+                    self.work.selection["gateway"] = row["id"].clone();
+                } else if k == "gatewayRefresh" {
+                    self.submit("refresh_gateway", json!({"gatewayId":row["id"]}));
+                } else {
+                    self.present(Dialog::confirm(
+                        "remove_gateway",
+                        "删除入口",
+                        text(&row["name"]),
+                        json!({"gatewayId":row["id"]}),
+                    ))
+                }
+            }
+            "gatewayReset" => {
+                if flag(&w.data["gateways"], "refreshing") {
+                    self.submit("cancel_gateway_refresh", json!({}));
+                } else {
+                    self.work.clear_gateway();
+                }
+            }
+            "targetRefresh" => self.submit("refresh_feedback_targets", json!({})),
+            "githubLogin" => self.submit("start_feedback_github_login", json!({})),
+            "githubAuth" => {
+                self.work.ext = Some(External::Link(
+                    text(&w.data["github"]["verificationUri"]).into(),
+                ))
+            }
+            "githubLogout" => self.submit("logout_feedback_github", json!({})),
+            "removeAttachment" => {
+                let mut a = self.draft();
+                a["removeAttachmentIds"] = json!([v["attachments"][i]["id"]]);
+                self.submit("save_feedback_draft", a)
+            }
+            "draftSave" => self.save_feedback(false),
+            "feedbackSubmit" => self.save_feedback(true),
+            "feedbackRefresh" => self.submit("refresh_feedback", json!({})),
+            "receipt" => {
+                self.work.selection["receipt"] = w.data["feedback"][i]["submissionId"].clone();
+                self.panel("feedbackHistory");
+            }
+            "receiptOpen" => self.work.ext = remote_feedback(w.feedback_row()).map(External::Link),
+            "receiptRefresh" | "receiptClose" | "receiptDelete" => {
+                let a = json!({"submissionId":w.selection["receipt"]});
+                match k {
+                    "receiptClose" => self.present(Dialog::confirm(
+                        "close_feedback",
+                        "关闭反馈",
+                        "关闭已提交的这条反馈？",
+                        a,
+                    )),
+                    "receiptDelete" => self.present(Dialog::confirm(
+                        "delete_feedback_history",
+                        "移除本机记录",
+                        "移除本地历史记录？服务器上的记录保留。",
+                        a,
+                    )),
+                    _ => self.submit("refresh_feedback", a),
+                }
+            }
+            "copyDiag" => {
+                self.work.ext = Some(External::Copy(
+                    text(&w.topic("diagnose")["copyText"]).into(),
+                ))
+            }
+            "clientUpdate" => {
+                self.panel("clientUpdate");
+                self.rpc("statusUpdate", "get_update_status", json!({}));
+            }
+            "checkClient" => self.submit("check_updates", json!({})),
+            "prepareClient" => {
+                let offers = if w.responses["clientOffers"].is_object() {
+                    w.topic("clientOffers")
+                } else {
+                    &w.data["updates"]["offers"]
+                };
+                let list = choices(offers);
+                let Some(s) = list.get(i) else { return true };
                 self.present(Dialog::new("prepare_update","下载试用版更新","下载",json!({"version":s["version"],"sha256":s["sha256"],"trustedDeviceId":s["deviceId"]}))
                     .note(format!("v{}     {}    {}\n{}",text(&s["version"]),s["nickname"].as_str().or(s["serverName"].as_str()).unwrap_or("GitHub"),size(number(s,"size",0)),text(&s["sha256"]))));
             }
-            "installClient"=>{
-                let s=&w.data["updates"]["staged"];
+            "installClient" => {
+                let s = &w.data["updates"]["staged"];
                 self.present(Dialog::confirm("install_update","安装并重启",format!("仅替换当前独立试用版，升级至 v{}。",text(&s["version"])),json!({"version":s["version"],"sha256":s["sha256"],"restart":true,"reopenWindow":true})));
             }
-            _=>return false
+            _ => return false,
         }
         true
     }

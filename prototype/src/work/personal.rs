@@ -687,7 +687,7 @@ impl Gallery {
                 c,
                 rect(x + 104, r.bottom() - 43, 161, 36),
                 "aiSetup",
-                "复制 AI 接入提示词",
+                "复制整段指令",
                 Subtle,
                 true,
             );

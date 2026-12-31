@@ -759,7 +759,10 @@ impl Gallery {
                 self.notice = "反馈已提交".into();
             }
             "delete_feedback_history" => self.close_panel(),
-            "save_gateway" => self.work.clear_gateway(),
+            "save_gateway" => {
+                self.work.clear_gateway();
+                self.submit("refresh_gateway", json!({"gatewayId":data["id"]}));
+            }
             "remove_router_mapping" => self.rpc("router", "get_router", json!({})),
             "prepare_update" => self.rpc("statusUpdate", "get_update_status", json!({})),
             "install_update" => self.pages.state["stopping"] = json!(true),

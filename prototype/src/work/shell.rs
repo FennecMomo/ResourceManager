@@ -286,6 +286,19 @@ impl Gallery {
     }
     pub fn form_submit(&mut self, op: &'static str, mut a: V) {
         match op {
+            "openPrevious" => {
+                self.work.dialog = None;
+                if a["directory"] == self.work.responses["storage"]["previousDirectory"]
+                    && let Some(old) = a["directory"].as_str().map(PathBuf::from)
+                    && old.is_dir()
+                    && old != self.work.root()
+                {
+                    self.work.ext = Some(External::Open(old));
+                } else {
+                    self.notice = "旧目录不存在或已变化，请刷新存储信息。".into();
+                }
+                return;
+            }
             "batchErrors" => {
                 self.work.dialog = None;
                 return;

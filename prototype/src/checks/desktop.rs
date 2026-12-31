@@ -888,6 +888,16 @@ fn personal(g: &mut Gallery, t: &std::path::Path) {
     frame(g, "feedback-history");
     press(g, "receipt");
     frame(g, "receipt");
+    check(g, Cmd("receiptOpen", 0), false);
+    let remote = "https://rm-test.invalid/issues/42";
+    g.work.data["feedback"][0]["remoteUrl"] = serde_json::json!(remote);
+    g.paint();
+    check(g, Cmd("receiptOpen", 0), true);
+    press(g, "receiptOpen");
+    assert!(matches!(g.work.ext.take(),Some(crate::work::External::Link(url)) if url==remote));
+    g.work.data["feedback"][0]["remoteUrl"] = V::Null;
+    g.paint();
+    check(g, Cmd("receiptOpen", 0), false);
     press(g, "closePanel");
     nav(g, 9);
     edit(g, "nickname", "测试甲已更名");
@@ -902,8 +912,57 @@ fn personal(g: &mut Gallery, t: &std::path::Path) {
     until(g, "save settings", |g| {
         g.work.data["settings"]["nickname"] == "测试甲已更名"
     });
+    until(g, "storage", |g| !g.work.wait("storage"));
+    let previous = t.join("旧位置");
+    std::fs::create_dir(&previous).unwrap();
+    let keep = previous.join("保留引用");
+    std::fs::write(&keep, "reference").unwrap();
+    g.work.responses["storage"]["previousDirectory"] = serde_json::json!(previous);
+    g.set_off(Area::Body, 558);
+    g.paint();
+    check(g, Cmd("oldStorage", 0), true);
+    press(g, "oldStorage");
+    frame(g, "previous");
+    cancel(g);
+    assert!(g.work.ext.is_none());
+    press(g, "oldStorage");
+    press(g, "applyForm");
+    assert!(matches!(g.work.ext.take(),Some(crate::work::External::Open(p)) if p==previous));
+    assert!(keep.is_file());
+    g.work.responses["storage"]["previousDirectory"] = V::Null;
     drag(g, Area::Body, true);
     frame(g, "gateway");
+    check(g, Cmd("gatewayAdd", 0), false);
+    edit(g, "gatewayName", "回环测试");
+    edit(g, "gatewayIp", "127.0.0.1");
+    check(g, Cmd("gatewayAdd", 0), true);
+    press(g, "gatewayAdd");
+    until(g, "saved gateway", |g| {
+        !g.work.wait("write")
+            && g.work.data["gateways"]["gateways"][0]["lastRefreshUtc"].is_string()
+    });
+    let gateway = g.work.data["gateways"]["gateways"][0].clone();
+    assert!(rows(&gateway, "devices").len() >= 2);
+    drag(g, Area::Body, true);
+    frame(g, "gateway-connected");
+    press(g, "gatewayEdit");
+    edit(g, "gatewayName", "回环修改");
+    press(g, "gatewayAdd");
+    until(g, "gateway edit", |g| {
+        !g.work.wait("write")
+            && g.work.data["gateways"]["gateways"][0]["name"] == "回环修改"
+            && g.work.data["gateways"]["gateways"][0]["lastRefreshUtc"].is_string()
+    });
+    assert_eq!(g.work.data["gateways"]["gateways"][0]["id"], gateway["id"]);
+    press(g, "gatewayRemove");
+    submit(g);
+    until(g, "remove loopback", |g| {
+        rows(&g.work.data["gateways"], "gateways").is_empty()
+    });
+    drag(g, Area::Body, true);
+    println!(
+        "PASS feedback remote link and disabled routing, old files preserved, saved gateway refresh against known loopback peers"
+    );
     press(g, "syncSkill");
     until(g, "sync", |g| g.work.rows("skills").len() == 2);
     press(g, "clientUpdate");
