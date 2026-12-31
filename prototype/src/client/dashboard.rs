@@ -54,7 +54,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
     peers.sort_by_key(|p| (p["status"] != "在线", text(&p["name"]).to_string()));
     let servers = workspace::execute(h, "list_server_directory", &V::Null)?;
     let messages = chat::execute(h, "list_conversations", &V::Null)?;
-    let mut result = json!({"stamp":stamp,"revision":revision,"settings":settings::current(h),"root":h.root,"fileIntent":h.active("file-intents")[0],"lab":h.active("lab"),"tray":h.active("trayRunning"),"trayError":h.active("trayError"),"reviewServer":h.active("reviewServer"),
+    let mut result = json!({"stamp":stamp,"revision":revision,"settings":settings::current(h),"root":h.root,"updates":updates::status(h),"fileIntent":h.active("file-intents")[0],"lab":h.active("lab"),"tray":h.active("trayRunning"),"trayError":h.active("trayError"),"reviewServer":h.active("reviewServer"),
         "devices":peers,"servers":servers["servers"],"conversations":messages["conversations"],
         "pending":due,"notices":notifications(h),"reminders":h.store.list("resource-reminders"),
         "incoming":h.store.list("ai").into_iter().filter(|v|matches!(text(&v["state"]),"AwaitingApproval"|"Running"|"Ready"|"Sending")).count(),
@@ -64,8 +64,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
     match number(a, "tab", 0) {
         3 | 9 => {
             result["skills"] = h.store.get("skillSync");
-            result["updates"] =
-                updates::execute(h, "get_update_status", &V::Null).unwrap_or_default();
+
             result["gateways"] = gateway::execute(h, "list_gateways", &V::Null)?;
         }
         8 => {

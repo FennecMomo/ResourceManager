@@ -730,7 +730,7 @@ def upgrade(t):
     import shutil
     global EXE
     newer=EXE
-    original=ROOT.parent/'dist/port/trial-old.exe'
+    original=Path(os.environ.get('RM_TRIAL_PRIOR_EXE',ROOT.parent/'dist/port/trial-old.exe'))
     provider=t/'publisher'
     provider.mkdir()
     package=provider/'RM-Gallery.exe'
@@ -1200,6 +1200,26 @@ def preferences(t):
             assert a.rpc("list_servers")["servers"][0]["id"]==sid
             assert a.rpc('get_settings')['nickname']=='测试连接'
         print("PASS retained binding, offline restart, switch on and automatic reconnect with same ID")
+
+def channel(t):
+    import shutil
+    fake=t/'ResourceManager.exe'
+    shutil.copyfile(SERVER,fake)
+    with Client(t/'provider',offlineUpdates=True) as a,Client(t/'reader',offlineUpdates=True) as b:
+        b.rpc('connect_peer',address=a.addr)
+        publish(a,fake)
+        assert not b.rpc('check_updates')['sources']
+        wrong=t/'RM-Gallery.exe'
+        shutil.copyfile(SERVER,wrong)
+        publish(a,wrong)
+        assert not b.rpc('check_updates')['sources']
+        same=t/'current';same.mkdir()
+        shutil.copyfile(EXE,same/'RM-Gallery.exe')
+        publish(a,same/'RM-Gallery.exe')
+        assert not b.rpc('check_updates')['sources']
+        state=b.rpc('get_update_status')
+        assert not state['checkingUpdate'] and state['status']=='未发现试用版更新'
+        print("PASS unrelated Windows PE and same version excluded from trial update list")
 
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:

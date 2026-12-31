@@ -65,6 +65,9 @@ fn existing(root: &Path) -> Option<HWND> {
 pub fn notify_existing(root: &Path, action: usize) -> bool {
     existing(root).is_some_and(|win| unsafe { PostMessageW(win, REOPEN, action, 0) != 0 })
 }
+pub fn open_after_update(h: &Hub) -> Result<()> {
+    launch(h, OPEN)
+}
 fn launch(h: &Hub, action: usize) -> Result<()> {
     if notify_existing(&h.control, action) {
         return Ok(());

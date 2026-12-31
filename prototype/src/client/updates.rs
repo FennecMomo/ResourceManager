@@ -28,6 +28,9 @@ fn verified(p: &Path, v: &str, digest: &str) -> Result<()> {
     if fmt(version(p)?, 3) != v || !share::file_hash(p)?.eq_ignore_ascii_case(hash(digest)?) {
         return Err("更新包版本或校验值不一致".into());
     }
+    trial_product(p)
+}
+fn trial_product(p: &Path) -> Result<()> {
     let full = p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     unsafe {
         let size = GetFileVersionInfoSizeW(full.as_ptr(), null_mut());
@@ -68,10 +71,11 @@ pub fn offer(v: &V) -> Option<V> {
     if size == 0 || size > MAX {
         return None;
     }
+    trial_product(path).ok()?;
     let ver = fmt(version(path).ok()?, 3);
     let digest = share::file_hash(path).ok()?;
     Some(
-        json!({"resourceId":v["id"],"version":ver,"sha256":digest.to_lowercase(),"size":size,"modifiedUtc":chrono::DateTime::<chrono::Utc>::from(path.metadata().ok()?.modified().ok()?).to_rfc3339()}),
+        json!({"product":"ResourceManager.Rust","resourceId":v["id"],"version":ver,"sha256":digest.to_lowercase(),"size":size,"modifiedUtc":chrono::DateTime::<chrono::Utc>::from(path.metadata().ok()?.modified().ok()?).to_rfc3339()}),
     )
 }
 pub fn latest(h: &Hub, visitor: &str) -> Option<V> {
@@ -141,8 +145,14 @@ fn official() -> Result<V> {
         )?;
         Ok(json!({"url":url,"version":v,"size":bytes,"sha256":digest}))
     };
-    let mut exe = asset("ResourceManager.exe")?;
-    exe["manifest"] = asset("ResourceManager-delta.json").unwrap_or_default();
+    // A public WPF release on the same repository is not a trial update.
+    if !assets.iter().any(|f| f["name"] == "RM-Gallery.exe")
+        || parse(v, 3)? <= parse(crate::APP_VERSION, 3)?
+    {
+        return Ok(V::Null);
+    }
+    let mut exe = asset("RM-Gallery.exe")?;
+    exe["manifest"] = asset("RM-Gallery-delta.json").unwrap_or_default();
     Ok(exe)
 }
 fn delta(offer: &V, folder: &Path, output: &Path) -> Result<()> {
@@ -155,7 +165,7 @@ fn delta(offer: &V, folder: &Path, output: &Path) -> Result<()> {
     let manifest: V = serde_json::from_slice(&data)?;
     let to = arg(offer, "version")?;
     let from = crate::APP_VERSION;
-    let link = format!("{RELEASE}/v{to}/ResourceManager-v{from}-to-v{to}.xdelta");
+    let link = format!("{RELEASE}/v{to}/RM-Gallery-v{from}-to-v{to}.xdelta");
     let size = number(&manifest, "patchSize", 0);
     if manifest["schema"] != 1
         || manifest["algorithm"] != "xdelta3-3.2.1-lzma"
@@ -207,7 +217,7 @@ pub fn check(h: &Hub) -> Result<V> {
             continue;
         }
         if let Ok(mut v) = peer::request(h, dev, "GET", "/api/v1/updates/latest", V::Null)
-            && v.is_object()
+            && v["product"] == "ResourceManager.Rust"
         {
             v["deviceId"] = json!(dev);
             v["nickname"] = peer["nickname"].clone();
@@ -215,10 +225,22 @@ pub fn check(h: &Hub) -> Result<V> {
         }
     }
     for b in h.store.list("servers") {
+        if b["status"] != "在线" {
+            continue;
+        }
         match transfer::catalogs(h, &b) {
             Ok(v) => {
                 for owner in v.as_array().into_iter().flatten() {
                     for pkg in library::rows(owner, "updates") {
+                        if !library::rows(&owner["catalog"], "resources")
+                            .iter()
+                            .any(|r| {
+                                r["id"] == pkg["resourceId"]
+                                    && text(&r["name"]).eq_ignore_ascii_case("RM-Gallery.exe")
+                            })
+                        {
+                            continue;
+                        }
                         let mut entry = pkg.clone();
                         entry["serverBindingId"] = b["id"].clone();
                         entry["serverName"] = b["name"].clone();
@@ -243,8 +265,9 @@ pub fn check(h: &Hub) -> Result<V> {
             Err(e) => (V::Null, json!(e.to_string())),
         }
     };
+    let installed = parse(crate::APP_VERSION, 3)?;
     sources.retain(|v| {
-        parse(text(&v["version"]), 3).is_ok()
+        parse(text(&v["version"]), 3).is_ok_and(|v| v > installed)
             && hash(text(&v["sha256"])).is_ok()
             && number(v, "size", 0) <= MAX
     });
@@ -406,11 +429,15 @@ fn install(h: &Hub, a: &V) -> Result<V> {
         .arg("--apply-update")
         .arg(&target)
         .arg(arg(a, "sha256")?)
-        .arg(if restart {
-            "restart-background"
-        } else {
-            "no-restart"
-        })
+        .arg(
+            if restart && flag(a, "reopenWindow") && h.active("trayRunning") == true {
+                "restart"
+            } else if restart {
+                "restart-background"
+            } else {
+                "no-restart"
+            },
+        )
         .arg(std::process::id().to_string())
         .arg(ticket)
         .spawn()?;
@@ -503,17 +530,42 @@ pub fn apply(args: &[std::ffi::OsString]) -> Result<()> {
     fs::remove_file(&backup)?;
     Ok(())
 }
+pub fn status(h: &Hub) -> V {
+    let offers = h.active("offers");
+    let staged = h.store.get("staged");
+    let step = h.active("updating");
+    let note = match text(&step) {
+        "check_updates" => "正在检查更新",
+        "prepare_update" => "正在下载并核验",
+        "install_update" => "正在安装",
+        _ if staged.is_object() => "等待安装",
+        _ if offers.is_null() => "尚未检查",
+        _ if offers["github"].is_object() || !library::rows(&offers, "sources").is_empty() => {
+            "发现试用版更新"
+        }
+        _ if offers["githubError"].is_string()
+            || !library::rows(&offers, "serverErrors").is_empty() =>
+        {
+            "部分来源检查失败"
+        }
+        _ => "未发现试用版更新",
+    };
+    json!({"currentVersion":crate::APP_VERSION,"checkingUpdate":step.is_string(),"packaged":true,
+        "status":note,"staged":staged,"offers":offers})
+}
 pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
+    if op == "get_update_status" {
+        return Ok(status(h));
+    }
     let lock = h.serial("client-update");
     let _guard = lock.try_lock().map_err(|_| "更新操作正在进行中")?;
-    match op {
-        "get_update_status" => Ok(
-            json!({"currentVersion":crate::APP_VERSION,"checkingUpdate":false,"packaged":true,
-            "status":if h.store.get("staged").is_null(){"未准备更新"}else{"等待安装"},"staged":h.store.get("staged"),"offers":h.active("offers")}),
-        ),
+    h.set_active("updating", json!(op));
+    let result = match op {
         "check_updates" => check(h),
         "prepare_update" => prepare(h, a),
         "install_update" => install(h, a),
         _ => Err("未知更新操作".into()),
-    }
+    };
+    h.remove_active("updating");
+    result
 }

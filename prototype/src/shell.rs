@@ -225,7 +225,19 @@ impl Gallery {
         );
         c.fill(rect(33, h - 68, 28, 28), 8, 0xe9f1fd, 0xdfeafa);
         c.center(rect(33, h - 68, 28, 28), "\u{e895}", 5, 0x4e6f9c);
-        f.text(73, h - 80, 127, "独立试用版", 10, INK);
+        let state = text(&self.work.data["updates"]["status"]);
+        f.text(
+            73,
+            h - 80,
+            127,
+            if matches!(state, "" | "尚未检查") {
+                "独立试用版"
+            } else {
+                state
+            },
+            10,
+            INK,
+        );
         f.text(
             73,
             h - 60,

@@ -256,6 +256,12 @@ pub fn run(root: &Path) -> Result<()> {
     {
         crate::tray::start(&hub);
     }
+    if hub.store.get("desktopEnabled") == true
+        && args.get(1).is_some_and(|s| s == "--update-start")
+        && args.len() == 3
+    {
+        let _ = crate::tray::open_after_update(&hub);
+    }
     let lab = crate::client::lab::start(&hub);
     for conn in listener.incoming() {
         let Ok(mut stream) = conn else { continue };

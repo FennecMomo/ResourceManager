@@ -28,6 +28,7 @@ def assemble(exe:Path,host:Path,sample:Path,out:Path):
     for name in ['GitLfs.LICENSE.md','NOTICE.md']:
         path=ROOT/'tools/embedded-git'/name
         if path.exists():shutil.copyfile(path,licenses/name)
+    shutil.copyfile(ROOT/'tools/delta/LICENSE',licenses/'xdelta3.LICENSE')
     doc=ROOT/'prototype/TRIAL.md'
     if doc.is_file():shutil.copyfile(doc,out/'试用说明.md')
     return target

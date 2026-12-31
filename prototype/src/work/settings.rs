@@ -670,7 +670,7 @@ impl Gallery {
             }
             "installClient"=>{
                 let s=&w.data["updates"]["staged"];
-                self.present(Dialog::confirm("install_update","安装并重启",format!("仅替换当前独立试用版，升级至 v{}。",text(&s["version"])),json!({"version":s["version"],"sha256":s["sha256"],"restart":true})));
+                self.present(Dialog::confirm("install_update","安装并重启",format!("仅替换当前独立试用版，升级至 v{}。",text(&s["version"])),json!({"version":s["version"],"sha256":s["sha256"],"restart":true,"reopenWindow":true})));
             }
             _=>return false
         }
