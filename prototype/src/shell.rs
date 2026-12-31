@@ -207,7 +207,22 @@ impl Gallery {
         let can_stop = self.pages.alive() && !self.pages.receiving();
         let version = rect(19, h - 86, 187, 63);
         c.add(version, Cmd("clientUpdate", 0), self.work.connected);
-        c.box_fill(version, 12, 0xdde8f6, 0xf9fbff, 0xf4f8fe);
+        let hit = Cmd("clientUpdate", 0);
+        c.box_fill(
+            version,
+            12,
+            if c.hot == Some(hit) && self.work.connected {
+                0x81abe4
+            } else {
+                0xdde8f6
+            },
+            if c.pressed == Some(hit) {
+                0xc5ddff
+            } else {
+                0xf9fbff
+            },
+            0xf4f8fe,
+        );
         c.fill(rect(33, h - 68, 28, 28), 8, 0xe9f1fd, 0xdfeafa);
         c.center(rect(33, h - 68, 28, 28), "\u{e895}", 5, 0x4e6f9c);
         f.text(73, h - 80, 127, "独立试用版", 10, INK);

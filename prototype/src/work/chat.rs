@@ -411,7 +411,12 @@ impl Gallery {
                     MUTED,
                 );
                 let bubble = rect(x, top + 30, text_width, h);
-                if out {
+                let hit = Cmd(if is_text { "copyMessage" } else { "photo" }, i);
+                if c.pressed == Some(hit) {
+                    c.fill(bubble, 11, 0xc7ddff, 0xcce0ff)
+                } else if c.hot == Some(hit) {
+                    c.box_fill(bubble, 11, 0x92b3e9, 0xf2f7ff, 0xe6f0fe)
+                } else if out {
                     c.fill(bubble, 11, 0xddeaff, 0xcfe1fc)
                 } else {
                     c.fill(bubble, 11, 0xffffff, 0xfdfefe)

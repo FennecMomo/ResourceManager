@@ -154,7 +154,11 @@ impl Catalog {
             let search = terms.join("\n").to_lowercase();
             let own = !mine.is_empty() && s(&i["owner"]) == mine;
             items.push(Item {
-                meta: i.clone(),
+                meta: if display["serverId"].is_string() {
+                    i.clone()
+                } else {
+                    Value::Null
+                },
                 id: id.into(),
                 name: s(&i["name"]).into(),
                 category: s(&i["category"]).into(),

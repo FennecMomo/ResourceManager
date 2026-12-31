@@ -247,6 +247,8 @@ impl<'a> Canvas<'a> {
         self.add(r, id, enabled);
         if enabled && self.pressed == Some(id) {
             self.fill(r, 8, 0xd8e6fc, 0xe4eeff)
+        } else if selected && enabled && self.hot == Some(id) {
+            self.fill(r, 8, 0xddeaff, 0xe9f3ff)
         } else if selected {
             self.fill(r, 8, 0xe5efff, 0xf0f6ff)
         } else if enabled && self.hot == Some(id) {

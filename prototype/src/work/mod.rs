@@ -3,6 +3,7 @@ mod chat;
 mod editor;
 mod files;
 mod forms;
+mod keyboard;
 mod library;
 mod pages;
 mod personal;
@@ -81,6 +82,10 @@ pub struct Work {
     pub original: PathBuf,
     pub dirty: HashSet<&'static str>,
     pub badge: Option<(bool, Instant)>,
+    pub history_layout: std::cell::RefCell<(i32, u32, Vec<i32>)>,
+    pub select_index: Option<usize>,
+    pub key_focus: Option<Action>,
+    pub write_source: Option<(usize, Option<&'static str>, Option<&'static str>)>,
     pub operation: Option<(&'static str, String)>,
 }
 impl Work {
@@ -116,6 +121,10 @@ impl Work {
             folded: HashSet::new(),
             original: dir,
             dirty: HashSet::new(),
+            history_layout: Default::default(),
+            select_index: None,
+            key_focus: None,
+            write_source: None,
             operation: None,
             badge: None,
         }
@@ -275,8 +284,14 @@ fn tick(c: &mut Canvas, r: Rect, id: Action, label: &str, checked: bool, on: boo
         c.fill(
             box_r,
             4,
-            if on { BLUE } else { 0x8ca9d3 },
-            if c.pressed == Some(id) {
+            if on {
+                if c.hot == Some(id) { 0x4992fa } else { BLUE }
+            } else {
+                0xaabedb
+            },
+            if !on {
+                0x91add3
+            } else if c.pressed == Some(id) {
                 0x164cbb
             } else {
                 0x3872d8
@@ -292,8 +307,18 @@ fn tick(c: &mut Canvas, r: Rect, id: Action, label: &str, checked: bool, on: boo
             } else {
                 0xa6b4c8
             },
-            0xffffff,
-            0xf1f6fc,
+            if c.pressed == Some(id) {
+                0xcde3ff
+            } else if on {
+                0xffffff
+            } else {
+                0xf4f7fb
+            },
+            if c.pressed == Some(id) {
+                0xb8d5ff
+            } else {
+                0xf1f6fc
+            },
         );
     }
     c.f.text(
@@ -346,9 +371,9 @@ impl Gallery {
         std::thread::spawn(move || {
             let result =
                 crate::service::call(&root, json!({"op":"rpc","command":cmd,"arguments":args}))
-                    .and_then(|v| {
+                    .and_then(|mut v| {
                         if v["success"] == true {
-                            Ok(v["data"].clone())
+                            Ok(v["data"].take())
                         } else {
                             Err(text(&v["error"]).to_string().into())
                         }
@@ -529,6 +554,11 @@ impl Gallery {
             self.work.selection["gitTask"] = json!(crate::service::random_id());
             args["_gitTask"] = self.work.selection["gitTask"].clone();
         }
+        self.work.write_source = Some((
+            self.pages.tab,
+            self.work.overlay,
+            self.work.dialog.as_ref().map(|d| d.op),
+        ));
         self.rpc("write", command, args);
     }
     pub fn present(&mut self, dialog: Dialog) {
@@ -547,12 +577,27 @@ impl Gallery {
     pub fn operation_done(&mut self, cmd: &str, args: &V, data: &V) {
         self.notice = "已完成".into();
         self.work.error.clear();
-        self.work.dialog = None;
-        self.work.picker = None;
-        self.dismiss();
+        let same_view = self.work.write_source.take().is_none_or(|s| {
+            s == (
+                self.pages.tab,
+                self.work.overlay,
+                self.work.dialog.as_ref().map(|d| d.op),
+            )
+        });
+        if same_view && self.work.dialog.is_some() {
+            self.work.dialog = None;
+            self.work.picker = None;
+            self.dismiss();
+        }
         self.work.last_tick = Instant::now() - Duration::from_secs(5);
         match cmd {
-            "set_publication_note" => self.work.fields["pubNote"] = data["note"].clone(),
+            "set_publication_note"
+                if self.work.selection["publication"] == data["id"]
+                    && (text(&self.work.fields["pubNote"]) == text(&args["note"])
+                        || text(&args["note"]).is_empty()) =>
+            {
+                self.work.fields["pubNote"] = data["note"].clone()
+            }
             "ui_send_cards" | "ui_publication_servers" => {
                 self.notice = format!("已完成 {} 项", data["count"]);
                 if !rows(data, "failures").is_empty() {
@@ -776,7 +821,7 @@ impl Gallery {
             | "library_edit"
             | "library_move"
             | "library_set_visibility" => {
-                if self.work.overlay == Some("libraryEdit") {
+                if same_view && self.work.overlay == Some("libraryEdit") {
                     self.close_panel();
                 }
                 self.work.selection["reveal"] = data["item"]["id"].clone();
@@ -786,7 +831,7 @@ impl Gallery {
         if cmd.starts_with("library_") && self.pages.tab == 0 {
             self.load_live();
         }
-        if cmd.contains("website") {
+        if same_view && cmd.contains("website") {
             self.end_website();
             self.reload_tab();
         }
@@ -829,7 +874,11 @@ impl Gallery {
                         },
                     ))
         {
-            self.refresh_data();
+            self.rpc(
+                "dashboard",
+                "ui_state",
+                json!({"tab":self.pages.tab,"stamp":self.work.data["stamp"]}),
+            );
             self.work.last_tick = now;
         }
         if self.pages.alive() && now.duration_since(self.work.last_detail) > Duration::from_secs(2)
@@ -916,7 +965,7 @@ impl Gallery {
                     self.refresh_data();
                     continue;
                 }
-                if self.work.data != data {
+                if data["unchanged"] != true && self.work.data != data {
                     self.apply_data(data);
                     changed = true
                 }

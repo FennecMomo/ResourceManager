@@ -657,7 +657,19 @@ impl Gallery {
         let y = y + 36 + f.lines(x, y + 30, width, text(&step["description"]), 0, INK);
         let area = rect(x, y, width, (r.bottom() - y - 96).max(42));
         if let Some(img) = &w.image {
-            c.fill(area, 7, 0xf4f7fb, 0xe8eff8);
+            c.box_fill(
+                area,
+                7,
+                if c.pressed == Some(Cmd("helpZoom", 0)) {
+                    BLUE
+                } else if c.hot == Some(Cmd("helpZoom", 0)) {
+                    0x86b6f8
+                } else {
+                    LINE
+                },
+                0xf4f7fb,
+                0xe8eff8,
+            );
             f.fit(img, area.inset(4));
             c.add(area, Cmd("helpZoom", 0), true);
         }
@@ -712,9 +724,17 @@ impl Gallery {
         f.text(249, 123, 275, "按版本或功能检索", 0, MUTED);
         self.textbox(c, rect(249, 153, 220, 37), "historyQuery", "", false);
         let q = text(&w.fields["historyQuery"]).trim().to_lowercase();
+        static TERMS: OnceLock<Vec<String>> = OnceLock::new();
+        let terms = TERMS.get_or_init(|| {
+            releases()
+                .iter()
+                .map(|v| v.to_string().to_lowercase())
+                .collect()
+        });
         let list: Vec<_> = releases()
             .iter()
-            .filter(|v| q.is_empty() || v.to_string().to_lowercase().contains(&q))
+            .enumerate()
+            .filter(|(i, _)| q.is_empty() || terms[*i].contains(&q))
             .collect();
         let current = concat!("当前 v", env!("CARGO_PKG_VERSION"));
         let label = format!("{} 个版本 · 从新到旧", list.len());
@@ -739,18 +759,30 @@ impl Gallery {
         let x = r.x + 45;
         let width = r.w - 64;
         let wrap = width - 108;
+        let mut layout = w.history_layout.borrow_mut();
+        if layout.0 != wrap || layout.1 != f.dpi {
+            *layout = (
+                wrap,
+                f.dpi,
+                releases()
+                    .iter()
+                    .map(|entry| {
+                        96 + rows(entry, "changes")
+                            .iter()
+                            .map(|v| f.line_height(wrap, text(&v["text"]), 0).max(22) + 10)
+                            .sum::<i32>()
+                    })
+                    .collect(),
+            );
+        }
         if list.is_empty() {
             hint(c, r, "没有匹配的版本")
         }
         c.region(r, |c| {
             f.gradient(r.x + 13, r.y + 5, 2, r.h - 5, 0xd5e4f8, 0xdce6f4);
-            for entry in list {
+            for (i, entry) in list {
                 let changes = rows(entry, "changes");
-                let h = 96
-                    + changes
-                        .iter()
-                        .map(|v| f.line_height(wrap, text(&v["text"]), 0).max(22) + 10)
-                        .sum::<i32>();
+                let h = layout.2[i];
                 let start = y;
                 y += h + 18;
                 if y <= r.y || start >= r.bottom() {

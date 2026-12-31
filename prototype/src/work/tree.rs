@@ -244,7 +244,7 @@ impl Gallery {
                 if let Some((cmd, idx)) = n.expand {
                     let hit = Cmd(cmd, idx);
                     let e = rect(x, yy, 21, 30);
-                    c.add(e, hit, true);
+                    c.highlight(e, hit, false, true);
                     c.center(
                         e,
                         if n.open { "\u{e70d}" } else { "\u{e76c}" },

@@ -269,7 +269,7 @@ impl Gallery {
                 );
                 if i == PROJECTS && self.work.mode == 1 && !dirs.is_empty() {
                     let exp = rect(x, y + 2, 20, 34);
-                    c.add(exp, Cmd("foldGit", 0), true);
+                    c.highlight(exp, Cmd("foldGit", 0), false, true);
                     c.center(
                         exp,
                         if expand_projects {
@@ -282,7 +282,7 @@ impl Gallery {
                     );
                 } else if parent {
                     let exp = rect(x, y + 2, 20, 34);
-                    c.add(exp, Expand(i), true);
+                    c.highlight(exp, Expand(i), false, true);
                     c.center(
                         exp,
                         if self.library.closed.contains(&i) {

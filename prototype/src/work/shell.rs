@@ -305,7 +305,9 @@ impl Gallery {
             "discardStop" | "discardClose" => {
                 self.work.dialog = None;
                 self.reset_settings();
-                self.request_exit(op == "discardStop");
+                if self.request_exit(op == "discardStop") {
+                    self.work.closing = Some(false);
+                }
                 return;
             }
             "connect_peer" => {

@@ -3,6 +3,9 @@
 use super::*;
 use crate::{client::library::rows, network::text, ui::Action::*};
 use serde_json::Value as V;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    VK_DOWN, VK_END, VK_ESCAPE, VK_F, VK_RETURN, VK_TAB, VK_UP,
+};
 fn until(g: &mut Gallery, what: &str, check: impl Fn(&Gallery) -> bool) {
     let start = Instant::now();
     loop {
@@ -64,6 +67,72 @@ fn frame(g: &mut Gallery, tag: &str) {
     g.pressed = None;
     g.paint();
     capture(g, &format!("live-{tag}"));
+    audit(g, tag);
+}
+// Check each new control kind where it is actually rendered. This deliberately
+// cancels presses outside the control, so the audit cannot submit or delete data.
+fn audit(g: &mut Gallery, tag: &str) {
+    if std::env::var_os("RM_AUDIT_CONTROLS").is_none() {
+        return;
+    }
+    thread_local! {static POINTS:std::cell::RefCell<std::collections::HashSet<String>>=Default::default();}
+    let selected = g.work.key_focus.take();
+    let candidates = g.layout.spots.clone();
+    for hit in candidates {
+        if hit.rect.w < 13 || hit.rect.h < 16 {
+            continue;
+        }
+        let r = hit.rect;
+        if !g
+            .layout
+            .at(r.x + r.w / 2, r.y + r.h / 2)
+            .is_some_and(|s| s.id == hit.id && s.enabled == hit.enabled)
+            || g.layout.target(hit.id) != Some(hit.rect)
+        {
+            continue;
+        }
+        let group = match hit.id {
+            Cmd("closePicker" | "toolAlpha", _) => continue,
+            Cmd(k, _) => format!("command:{k}"),
+            Input(key, _) if g.work.field.is_some_and(|(k, _)| k == key) => continue,
+            Input(k, _) => format!("input:{k}"),
+            Chooser(k) => format!("picker:{k}"),
+            Toggle(k) => format!("tick:{k}:{}", g.work.value(k) == true),
+            Browse(k, dir) => format!("browse:{k}:{dir}"),
+            MultiPick(k, _) => format!("set:{k}"),
+            Menu(k) => format!("menu:{k:?}"),
+            Nav(n) => format!("nav:{n}"),
+            _ => continue,
+        };
+        let name = format!("{group}:{}", hit.enabled);
+        if !POINTS.with(|seen| seen.borrow_mut().insert(name.clone())) {
+            continue;
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            verify_button(g, hit.id, hit.enabled, false)
+        }));
+        let name = if result.is_err() {
+            g.pressed = None;
+            g.hot = None;
+            g.paint();
+            g.work.selection["auditFailed"] = serde_json::json!(true);
+            format!("FAILED {name}")
+        } else {
+            name
+        };
+        if let Some(dir) = std::env::var_os("RM_PREVIEW_DIR") {
+            use std::io::Write;
+            let mut log = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(PathBuf::from(dir).join("states.tsv"))
+                .unwrap();
+            writeln!(log, "{tag}\t{name}").unwrap();
+        }
+    }
+    g.work.key_focus = selected;
+    g.hot = None;
+    g.paint();
 }
 fn check(g: &mut Gallery, id: A, on: bool) {
     verify_button(g, id, on, false)
@@ -186,7 +255,11 @@ fn library(g: &mut Gallery, t: &std::path::Path) {
     edit(g, "libTags", "测试，装配");
     edit(g, "libNote", "v1 检查");
     click(g, Chooser("libStyle"));
-    click(g, Cmd("option", 2));
+    assert!(g.work_key(VK_END, false, false));
+    assert_eq!(g.work.select_index, Some(4));
+    assert!(g.work_key(VK_UP, false, false));
+    assert!(g.work_key(VK_UP, false, false));
+    assert!(g.work_key(VK_RETURN, false, false));
     assert_eq!(g.work.fields["libStyle"], "auto");
     until(g, "automatic artwork", |g| {
         !g.work.wait("coverPreview") && g.work.image.is_some()
@@ -307,10 +380,18 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     frame(g, "diagnose");
     press(g, "closePanel");
     press(g, "addServer");
+    click(g, Input("name", false));
+    assert!(g.work_key(VK_TAB, false, false));
+    assert_eq!(g.work.field, Some(("address", false)));
+    assert!(g.work_key(VK_TAB, false, true));
+    assert_eq!(g.work.field, Some(("name", false)));
     check(g, Cmd("cancelForm", 0), true);
     cancel(g);
     nav(g, 5);
     until(g, "websites", |g| !g.work.wait("sites"));
+    assert!(g.work_key(VK_F, true, false));
+    assert_eq!(g.work.field, Some(("siteQuery", false)));
+    g.dismiss();
     frame(g, "sites");
     check(g, Cmd("editSite", 0), true);
     press(g, "editSite");
@@ -332,6 +413,10 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     press(g, "cancelSite");
     nav(g, 4);
     frame(g, "published");
+    press(g, "publishMenu");
+    assert!(g.work_key(VK_DOWN, false, false));
+    assert!(g.work_key(VK_ESCAPE, false, false));
+    assert!(g.work.ext.is_none());
     press(g, "publishMenu");
     assert!(g.work.picker.is_some());
     click(g, Cmd("option", 1));

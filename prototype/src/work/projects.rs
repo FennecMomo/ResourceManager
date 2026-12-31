@@ -17,7 +17,7 @@ impl Work {
             .find(|v| v["id"] == self.selection["project"])
             .unwrap_or(&V::Null)
     }
-    fn git_params(&self) -> V {
+    pub(super) fn git_params(&self) -> V {
         let st = self.topic("gitState");
         json!({"serverId":self.server(),"projectId":self.selection["project"],"revision":self.project()["revision"],
             "path":self.selection["repo"],"expectedHead":st["head"],"expectedBranch":st["branch"],"limit":500})

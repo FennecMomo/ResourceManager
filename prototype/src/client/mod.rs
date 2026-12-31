@@ -243,8 +243,11 @@ impl Engine {
             .clone()
     }
     pub fn set_active(&self, k: &str, v: V) {
-        self.active.lock().unwrap().insert(k.into(), v);
-        self.store.bump();
+        let mut active = self.active.lock().unwrap();
+        if active.get(k) != Some(&v) {
+            active.insert(k.into(), v);
+            self.store.bump();
+        }
     }
     pub fn active(&self, k: &str) -> V {
         self.active
@@ -255,8 +258,9 @@ impl Engine {
             .unwrap_or_default()
     }
     pub fn remove_active(&self, k: &str) {
-        self.active.lock().unwrap().remove(k);
-        self.store.bump();
+        if self.active.lock().unwrap().remove(k).is_some() {
+            self.store.bump();
+        }
     }
     pub fn peer(&self, device: &str) -> Result<V> {
         self.store

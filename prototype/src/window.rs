@@ -25,6 +25,7 @@ fn with<R>(op: impl FnOnce(&mut Gallery) -> R) -> Option<R> {
 }
 impl Gallery {
     pub fn pointer_down(&mut self, x: i32, y: i32) {
+        self.work.key_focus = None;
         self.motion.stop();
         self.hot = self.layout.at(x, y).map(|s| s.id);
         self.pressed = self.layout.at(x, y).filter(|s| s.enabled).map(|s| s.id);
@@ -36,6 +37,8 @@ impl Gallery {
             | A::OpenDownloads
             | A::Connect
             | A::Help
+            | A::Cmd(..)
+            | A::Browse(..)
             | A::Chip(_)
             | A::Stop),
         ) = self.pressed
@@ -555,6 +558,18 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
         }
     }
     let handled = with(|g| {
+        let previous = g.work.field;
+        if g.work_key(
+            key,
+            GetKeyState(VK_CONTROL as i32) < 0,
+            GetKeyState(VK_SHIFT as i32) < 0,
+        ) {
+            if g.input_visible && (g.work.field != previous || !g.editing) {
+                hide_edit(hwnd);
+                g.input_visible = false;
+            }
+            return true;
+        }
         if key == VK_ESCAPE {
             if g.work.picker.take().is_some() {
             } else if g.work.dialog.is_some() && !g.work.wait("write") {
@@ -588,7 +603,7 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
             }
         } else if g.editing || g.menu.is_some() {
             return false;
-        } else if g.pages.tab == 0 {
+        } else if g.pages.tab == 0 && g.work.mode == 0 {
             let cols = g.geometry().cols;
             match key {
                 VK_F5 => g.activate(A::Refresh),
@@ -754,6 +769,10 @@ pub unsafe fn show(mut g: Gallery) {
             } else {
                 crate::checks::window(g);
             }
+            assert_ne!(
+                g.work.selection["auditFailed"], true,
+                "one or more runtime control state checks failed"
+            );
         });
         assert_eq!(IsWindowVisible(hwnd), 0);
         DestroyWindow(hwnd);

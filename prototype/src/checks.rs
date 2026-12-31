@@ -35,6 +35,13 @@ pub fn benchmark(
     g.paint();
     let visible = ms(t);
     let ready = g.images.entries.len();
+    let first_ids = g
+        .catalog
+        .hits
+        .iter()
+        .take(6)
+        .map(|&i| g.catalog.items[i].id.clone())
+        .collect::<Vec<_>>();
     if let Some(path) = preview {
         g.frame.save(&path)
     }
@@ -109,9 +116,19 @@ pub fn benchmark(
     g.search("不存在的原型测试值");
     g.paint();
     assert!(g.catalog.hits.is_empty());
+    g.search("");
+    let order = [1, 4, 0, 5, 6, 7, 3, 8, 9, 10, 2, 11];
+    let mut switch = |n: usize| {
+        g.pages.tab = order[n % order.len()];
+        g.paint();
+    };
+    for i in 0..order.len() {
+        switch(i);
+    }
+    let page_switch = median(order.len() * 2, switch);
     println!(
         "{}",
-        serde_json::json!({ "visible":visible,"ready":ready,"cache":cache,"setup":setup,"parse":parse,"first":first,"decode":decode,"covers":covers,"matches":matches,"counts":counts,"search":search,"scroll":scroll,"ws":ws,"commit":commit })
+        serde_json::json!({ "pageSwitch":page_switch,"firstIds":first_ids,"visible":visible,"ready":ready,"cache":cache,"setup":setup,"parse":parse,"first":first,"decode":decode,"covers":covers,"matches":matches,"counts":counts,"search":search,"scroll":scroll,"ws":ws,"commit":commit })
     );
 }
 

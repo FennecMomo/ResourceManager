@@ -45,20 +45,38 @@ internal static partial class Program
         var parse = timer.Elapsed.TotalMilliseconds;
         window.ApplyLibraryCatalog(row,index,null,null,false);
         Layout();
-        var covers = 0;
         var watch = Stopwatch.StartNew();
-        foreach (var card in window.LibraryList.Items)
-        {
-            var item = (LibraryItem)card.GetType().GetProperty("Item")!.GetValue(card)!;
-            if (!Guid.TryParseExact(item.Id,"N",out _)) throw new InvalidDataException();
-            var path = Path.Combine(directory,item.Id+".img");
-            if (!File.Exists(path)) continue;
-            var bitmap = LibraryArtwork.Decode(File.ReadAllBytes(path),320);
-            card.GetType().GetMethod("SetPicture")!.Invoke(card,[bitmap]);
-            covers++;
-        }
-        var decode = watch.Elapsed.TotalMilliseconds;
         void Draw() { Layout(); frame.Clear(); frame.Render(content); }
+        string ItemId(object card)
+        {
+            var id = ((LibraryItem)card.GetType().GetProperty("Item")!.GetValue(card)!).Id;
+            if (!Guid.TryParseExact(id,"N",out _)) throw new InvalidDataException();
+            return id;
+        }
+        int Decode(IEnumerable<object> cards)
+        {
+            int decoded = 0;
+            foreach (var card in cards)
+            {
+                var path = Path.Combine(directory,ItemId(card)+".img");
+                if (!File.Exists(path)) continue;
+                var bitmap = LibraryArtwork.Decode(File.ReadAllBytes(path),320);
+                card.GetType().GetMethod("SetPicture")!.Invoke(card,[bitmap]);
+                decoded++;
+            }
+            return decoded;
+        }
+        // Match the Rust viewport: 2 columns x 3 visible rows at 1260 x 820.
+        Draw();
+        var first = timer.Elapsed.TotalMilliseconds;
+        var viewport = window.LibraryList.Items.Cast<object>().Take(6).ToArray();
+        var firstIds = viewport.Select(ItemId).ToArray();
+        var ready = Decode(viewport);
+        Draw();
+        var visible = timer.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        var covers = Decode(window.LibraryList.Items.Cast<object>());
+        var decode = watch.Elapsed.TotalMilliseconds;
         Draw();
         if (output != null)
         {
@@ -106,7 +124,6 @@ internal static partial class Program
             Console.WriteLine("Reference pages saved");
             return window;
         }
-        var first = timer.Elapsed.TotalMilliseconds;
         if (window.IsVisible || window.IsLoaded || window.LibraryList.Items.Count != catalog.Items.Length)
             throw new InvalidOperationException("Unexpected window state or count");
         var panel = (LibraryTilePanel)typeof(MainWindow).GetField("libraryPanel",Private)!.GetValue(window)!;
@@ -133,8 +150,15 @@ internal static partial class Program
         var scroll = Median(15,i=> { panel.SetVerticalOffset((i+1)*230); Draw(); });
         if(panel.VerticalOffset < 230) throw new InvalidOperationException("No scrolling");
         using var process = Process.GetCurrentProcess();
-        Console.WriteLine(JsonSerializer.Serialize(new {setup,parse,decode,first,counts,matches,covers,search,scroll,
-            ws=process.WorkingSet64/1048576.0,commit=process.PrivateMemorySize64/1048576.0}));
+        var ws=process.WorkingSet64/1048576.0;
+        var commit=process.PrivateMemorySize64/1048576.0;
+        // Match the original sidebar order. Measure the synchronous tab, layout and
+        // offscreen repaint only. Neither client runs discovery or waits for a server.
+        var order = new[] {0,1,9,11,2,3,4,5,6,10,7,8};
+        void Switch(int i) { window.Tabs.SelectedIndex=order[i%order.Length]; Draw(); }
+        for (var i=0;i<order.Length;i++) Switch(i);
+        var pageSwitch=Median(order.Length*2,Switch);
+        Console.WriteLine(JsonSerializer.Serialize(new {setup,parse,decode,first,visible,firstIds,ready,counts,matches,covers,search,scroll,pageSwitch,ws,commit}));
         return window;
     }
 }

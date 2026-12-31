@@ -97,6 +97,8 @@ impl Gallery {
         self.menu = None;
         self.editing = false;
         self.work.field = None;
+        self.work.select_index = None;
+        self.work.key_focus = None;
         self.candidate.clear();
         self.option_cursor = None;
         self.hot = None;
@@ -511,6 +513,7 @@ impl Gallery {
                 self.form(&mut c, dialog);
             }
             self.picker(&mut c);
+            self.focus_ring(&c);
             let mut repeat = false;
             for bar in &c.layout.scroll {
                 let offset = &mut self.offsets[bar.area as usize];

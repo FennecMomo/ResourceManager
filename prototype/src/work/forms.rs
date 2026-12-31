@@ -147,7 +147,7 @@ impl Gallery {
         let a = Input(k, multi);
         let on = self.work.field == Some((k, multi)) && self.editing;
         if multi {
-            let edge = if on {
+            let edge = if on || c.pressed == Some(a) {
                 BLUE
             } else if c.hot == Some(a) {
                 0x99b8e4
@@ -472,8 +472,11 @@ impl Gallery {
             34,
             |c, i, row| {
                 let (key, label) = &items[i];
-                let active =
-                    self.work.value(k) == key.as_str() || self.work.selection[*k] == key.as_str();
+                let active = if let Some(n) = self.work.select_index {
+                    n == i
+                } else {
+                    self.work.value(k) == key.as_str() || self.work.selection[*k] == key.as_str()
+                };
                 c.highlight(row, Cmd("option", i), active, true);
                 c.f.text(
                     row.x + 10,
@@ -533,6 +536,15 @@ impl Gallery {
                 self.work.error.clear();
             }
             Cmd("applyForm", _) => {
+                if self.work.wait("write")
+                    || !self
+                        .layout
+                        .spots
+                        .iter()
+                        .any(|hit| hit.id == id && hit.enabled)
+                {
+                    return true;
+                }
                 if let Some(d) = self.work.dialog.clone() {
                     match d.args() {
                         Ok(args) => self.form_submit(d.op, args),
