@@ -13,7 +13,7 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 struct Source(*mut GpImage);
-pub struct Image(HBITMAP, pub i32, pub i32);
+pub struct Image(pub(crate) HBITMAP, pub i32, pub i32);
 impl Drop for Image {
     fn drop(&mut self) {
         unsafe {
@@ -86,6 +86,9 @@ impl Image {
         }
     }
     pub fn load(path: &Path) -> Option<Self> {
+        crate::thumbnail::load(path).or_else(|| Self::gdiplus(path))
+    }
+    fn gdiplus(path: &Path) -> Option<Self> {
         unsafe {
             let mut src = null_mut();
             if GdipLoadImageFromFile(wide(&path.to_string_lossy()).as_ptr(), &mut src) != 0 {
