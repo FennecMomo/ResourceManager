@@ -1,5 +1,22 @@
 use std::{env, fs, path::PathBuf};
 fn main() {
+    println!("cargo:rerun-if-env-changed=RM_RUST_GIT_ARCHIVES");
+    if env::var_os("CARGO_FEATURE_EMBEDDED_GIT").is_some() {
+        let dir = env::var_os("RM_RUST_GIT_ARCHIVES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("../.tools/windows-git"));
+        for (key, name) in [
+            ("RM_GIT_ZIP", "MinGit-2.56.1.2-64-bit.zip"),
+            ("RM_LFS_ZIP", "git-lfs-windows-amd64-v3.8.1.zip"),
+        ] {
+            let path = dir
+                .join(name)
+                .canonicalize()
+                .expect("Pinned Git archive not found");
+            println!("cargo:rustc-env={key}={}", path.display());
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("../ResourceManager.App/Assets/Help");
     println!("cargo:rerun-if-changed={}", root.display());

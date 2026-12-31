@@ -155,6 +155,13 @@ pub fn dispatch(h: &Hub, op: &str, args: &V) -> Result<V> {
         | "save_memo"
         | "delete_memo"
         | "list_memos" => personal::execute(h, op, args),
+        key if key.starts_with("library_") => library::execute(h, op, args),
+        key if key.ends_with("_website")
+            || matches!(key, "list_websites" | "replace_website_package") =>
+        {
+            websites::execute(h, op, args)
+        }
+        key if key.starts_with("project_") => projects::execute(h, op, args),
         "exit_client" => {
             h.quitting.store(true, Ordering::Release);
             Ok(json!({"exiting":true}))

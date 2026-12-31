@@ -80,3 +80,9 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 仅限独立工作树。保留 0.5 快照入口作为对照。原型的本机控制和数据都限定在单独的 runtime 中，密钥按 Windows 用户保护。新增 Rust 原生签名设备协议、工作区会话、发布和分组权限、目录传输、分块续传、工作区中继、收藏、提醒和备忘录存储、帮助、设置及校验后切换资料目录。启动时不登记正式 MCP 或开机项，不覆盖其他程序实例。--mcp [资料目录] 的 173 项定义取自原版；工具定义和业务迁移分别验收。这个提交不作为已完成的桌面版交付。
 
 在仓库根目录构建 tools/ServerChecks 后，运行 python prototype/test_client.py stdio base peers files storage resume local。测试生成独立身份和目录、原版 C# 回环对端及 0.14.3 回环服务器，覆盖双向握手、文件夹、空文件、同名保护、指定设备可见性、上传暂停、下载重启续传、资料迁移。SHA-256 与实际文件对照。帮助文本与工具定义通过 python prototype/export_contract.py tools/ServerChecks/bin/Release/net10.0-windows/ResourceManager.exe 从未连接客户端的工具目录导出。
+
+## 0.7.0 · 资源库、网站和 Git 服务层
+
+原生 Rust 实现工作区资源、可见性、协作、回收站、版本下载、自动封面、站点登记与托管包替换、Git / LFS 和个人/团队分类。用 0.14.3 临时服务器和两个独立用户执行 python prototype/test_client.py library sites projects，覆盖版本冲突、实际下载、站点访问及换包、权限与备注、脏工作区拒绝拉取、快进和大文件字节核对。此检查点仍在接入桌面。
+
+构建单文件内置 Git 版本前将 RM_RUST_GIT_ARCHIVES 指向已下载的固定版本 MinGit 和 Git LFS ZIP 所在目录，执行 cargo build --release --locked --manifest-path prototype/Cargo.toml --features embedded-git。运行时校验两份官方归档的固定 SHA-256 并按独立资料目录展开，只在子进程环境传递 Git 凭据。开发构建未内嵌时也可从指定目录读取，未提供则使用系统 Git。

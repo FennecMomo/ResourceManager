@@ -1,11 +1,16 @@
 //! Shared Rust services for the independent Windows client. No production profile fallback.
 pub mod api;
+pub mod art;
+pub mod git;
+pub mod library;
 pub mod mcp;
 pub mod peer;
 pub mod personal;
+pub mod projects;
 pub mod settings;
 pub mod share;
 pub mod transfer;
+pub mod websites;
 pub mod wire;
 pub mod workspace;
 use crate::network::{Result, text};

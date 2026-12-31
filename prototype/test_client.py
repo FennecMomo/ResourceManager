@@ -340,7 +340,163 @@ def local(t):
         assert (Path(old)/'client.redb').exists()
         print('PASS isolated storage migration, rebase and retained source')
 
+
+def library(t):
+    with workspace(t) as (address,_),Client(t/'a') as a, Client(t/'b') as b:
+        one=a.rpc('add_server',name='隔离A',address=address)['id']
+        two=b.rpc('add_server',name='隔离B',address=address)['id']
+        def A(op,**kw):return a.rpc('library_'+op,serverId=one,**kw)
+        def B(op,**kw):return b.rpc('library_'+op,serverId=two,**kw)
+        f=A('create_folder',name="装配")
+        sub=A('create_folder',parent="装配",name="电气")
+        folder=tree(t)
+        p=A('publish',path=str(folder),name="机器人控制",category='模型',tags=['#机械','控制'],description='验证',coverStyle='auto',coverBadge='ARM')
+        item=p['item']
+        key=item['id']
+        assert B('search',query="jqr",tag='机械')['items'][0]['id']==key
+        cover=B('get_cover',itemId=key)
+        assert cover['mimeType']=='image/png' and cover['_image'].startswith('iVBOR')
+        A('reference',itemId=key,folder='装配/电气')
+        assert not A('get',itemId=key)['canDelete']
+        assert B('search',folder='装配')['total']==1
+        assert A('list_folders')['folders'][0]['path']=='装配'
+        cached=B('cache')
+        assert Path(cached['directory'],'library.json').exists()
+        result=B('fetch',itemId=key,targetDirectory=str(t))
+        check_tree(folder,Path(result['path']))
+        assert A('get',itemId=key)['item']['downloads']==1
+        print('PASS live catalog, cover, pinyin, references, signed folder fetch')
+        b.denied('library_edit',serverId=two,itemId=key,name="无权",revision=item['revision'])
+        q=B('propose_change',itemId=key,requestEdit=True,message="协作")
+        assert A("list_requests")['total']==1
+        A("review_requests",requestIds=[q["id"]],approve=True)
+        assert B('get',itemId=key)['canEdit']
+        src=t/'新图纸.txt'
+        src.write_bytes('版本二'.encode())
+        B('commit',path=str(src),itemId=key,note='v2',baseVersion=1)
+        assert len(B('check_updates')['updates'])==1
+        B('ignore_update',itemId=key,version=2)
+        assert B('check_updates')['updates'][0]['ignored']
+        result=A('fetch',itemId=key,targetDirectory=str(t))
+        assert Path(result['path']).read_bytes()==src.read_bytes()
+        a.denied('library_commit',serverId=one,path=str(src),itemId=key,note='stale',baseVersion=1)
+        A("set_editor",itemId=key,deviceId=b.device,allow=False)
+        print("PASS editor grant/withdraw, version conflict, update and ignore")
+        A('unreference',itemId=key,folder='装配/电气')
+        item=A('get',itemId=key)['item']
+        item=A('edit',itemId=key,revision=item['revision'],name='更新名称',coverStyle='project')['item']
+        item=A('move',itemId=key,revision=item['revision'],folder='装配/电气')['item']
+        A("set_project_member",projectId=f['folder']['id'],deviceId=b.device,allow=True)
+        assert B('get',itemId=key)['canEdit']
+        item=A('set_visibility',itemId=key,revision=item['revision'],hidden=True)['item']
+        assert B('search')['total']==0
+        item=A('set_visibility',itemId=key,revision=item['revision'],hidden=False)['item']
+        A('delete',itemId=key,revision=item['revision'],baseVersion=2)
+        trash=A("list_trash")['items'][0]
+        item=A("restore",itemId=key,revision=trash['revision'],baseVersion=2)['item']
+        A('delete',itemId=key,revision=item['revision'],baseVersion=2)
+        trash=A("list_trash")['items'][0]
+        assert A('purge',itemId=key,revision=trash['revision'],baseVersion=2)['purged']
+        A('delete_folder',folder='装配/电气')
+        A('rename_folder',folder='装配',name='训练')
+        A('delete_folder',folder='训练')
+        print('PASS project rights, visibility, restore, purge, folder management')
+        skill=t/'skill'
+        skill.mkdir()
+        a.denied('library_publish',serverId=one,path=str(skill),name='Skill',category='Skill')
+        (skill/'SKILL.md').write_text('# test',encoding='utf8')
+        assert A('publish',path=str(skill),name='Skill',category='Skill')['item']['category']=='Skill'
+        print('PASS SkillsHub folder validation')
+
+
+def sites(t):
+    import zipfile
+    with workspace(t) as (address,_),Client(t/'web-a') as a,Client(t/'web-b') as b:
+        sid=a.rpc("add_server",name="隔离",address=address)['id']
+        sid2=b.rpc("add_server",name="隔离",address=address)['id']
+        def send(op,**kw):return a.rpc(op,serverId=sid,**kw)
+        a.denied("publish_website",serverId=sid,name='测试',address='file:///c:/')
+        s=send("publish_website",name="旧网站",address="https://example.org")['website']
+        assert s['publisher']=='' and not s['hosted']
+        assert send("list_websites",query="jwwz"[:2])["total"]==1
+        b.denied('remove_website',serverId=sid2,websiteId=s['id'],revision=s['revision'])
+        k=send('update_website',websiteId=s['id'],revision=s['revision'],name='新名称')['website']
+        assert k['revision']>s['revision']
+        assert send("remove_website",websiteId=k['id'],revision=k['revision'])['removed']
+        zip_path=t/'站点.zip'
+        for i in [1,2]:
+            with zipfile.ZipFile(zip_path,'w') as z:z.writestr('index.html',f'<!doctype html><body>Version {i}</body>')
+            if i==1:s=send('deploy_website',path=str(zip_path),name='演示')['website']
+            else:s=send('replace_website_package',websiteId=s['id'],revision=s['revision'],path=str(zip_path))['website']
+            assert s['hosted'] and send('check_website',websiteId=s['id'])['status']=='在线'
+            c=http.client.HTTPConnection('127.0.0.1',s['port'],timeout=3)
+            c.request('GET','/')
+            assert f'Version {i}'.encode() in c.getresponse().read()
+            c.close()
+        send("remove_website",websiteId=s['id'],revision=s['revision'])
+        print('PASS blank publisher, ownership, deploy, replace, live HTTP and unlink')
+
+
+def projects(t):
+    with workspace(t) as (address,admin),Client(t/'a') as a,Client(t/'b') as b:
+        one=a.rpc("add_server",name="一",address=address)['id']
+        two=b.rpc("add_server",name="二",address=address)['id']
+        created=a.rpc('project_create',serverId=one,name='Rust 实训',teamDirectory='训练/设备',teamAlias='公共名称')
+        p=created['project']
+        pid=p['id']
+        def A(op,**kwargs):return a.rpc('project_'+op,serverId=one,projectId=pid,**kwargs)
+        def B(op,**kwargs):return b.rpc('project_'+op,serverId=two,projectId=pid,**kwargs)
+        A('organize',scope='personal',alias='我的名称',directory='我的/常用')
+        listed=A('list')
+        print('Git',listed['gitRuntime'])
+        assert listed['hasGit'] and listed['hasLfs']
+        assert listed['projects'][0]['directory']=='我的/常用'
+        edit=A('organize',scope='team',alias='团队标注',directory='研发/工具',organizationRevision=p['organizationRevision'])['project']
+        assert edit["displayName"]=='我的名称'
+        assert A('organize',scope='personal',alias='',inheritDirectory=True)['project']['directory']=='研发/工具'
+        assert not B('list')['projects']
+        B('request_access')
+        edit=A('list')['projects'][0]
+        A('set_member',deviceId=b.device,revision=edit['revision'],role='write')
+        assert B('list')['projects'][0]['displayName']=='团队标注'
+        print('PASS team organization, personal precedence, access request and role')
+        root=t/'工程甲'
+        root.mkdir()
+        (root/'Assets').mkdir()
+        (root/'ProjectSettings').mkdir()
+        (root/'Assets/机械.fbx').write_bytes(os.urandom(1024*256))
+        (root/'readme.md').write_text("1")
+        st=A('attach',path=str(root),initialize=True)
+        def expected(x):return dict(path=x['path'],expectedBranch=x['branch'],expectedHead=x['head'])
+        old=expected(st)
+        st=A('commit',files=[v['path'] for v in st['files']],message='第一版',**old)
+        a.denied('project_push',projectId=pid,serverId=one,**old)
+        st=A('push',**expected(st))
+        assert st['head']==st['remoteHead']
+        target=t/'工程乙'
+        clone=B('clone',path=str(target))
+        assert (target/'Assets/机械.fbx').read_bytes()==(root/'Assets/机械.fbx').read_bytes()
+        print('PASS initialize, selective commit, expectedHead, push, clone, real LFS bytes')
+        (root/'readme.md').write_text("2")
+        st=A('commit',files=['readme.md'],message='第二版',**expected(st))
+        A('push',**expected(st))
+        fetched=B('fetch',path=str(target))
+        assert fetched['behind']==1
+        (target/'unsaved').write_text('keep')
+        b.denied('project_pull',serverId=two,projectId=pid,**expected(fetched))
+        assert (target/'unsaved').read_text()=='keep'
+        (target/'unsaved').unlink()
+        B('pull',**expected(fetched))
+        assert (target/'readme.md').read_text()=='2'
+        assert len(A('history')['commits'])==2
+        assert len(B('history',path=str(target))['commits'])==2
+        B('unlink',path=str(target))
+        assert (target/'readme.md').read_text()=='2'
+        fresh=A('list')['projects'][0]
+        assert A('archive',revision=fresh['revision'],archived=True)['project']['archived']
+        print('PASS fast-forward only, dirty state retained, histories, unlink and archive')
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
-        with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=ROOT.parent/'dist') as d:
+        with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check=='projects' else ROOT.parent/'dist')) as d:
             globals()[check](Path(d))
