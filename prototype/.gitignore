@@ -2,3 +2,6 @@
 /sample/
 *.img
 library.json
+display.json
+/runtime/
+/review/

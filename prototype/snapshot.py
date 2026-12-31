@@ -70,6 +70,10 @@ with subprocess.Popen([exe, '--mcp'], stdin=subprocess.PIPE, stdout=subprocess.P
             image = next(p for p in parts if p['type']=='image')
             (args.out/(item['id']+'.img')).write_bytes(base64.b64decode(image['data'],validate=True))
             covers += 1
+    mine = read('get_settings')['deviceId']
+    visible = {mine} | {i['owner'] for i in items} | {v['author'] for i in items for v in i['versions']}
+    names = {member['deviceId']:member['nickname'] for member in server['members'] if member['deviceId'] in visible}
+    (args.out/'display.json').write_text(json.dumps(dict(mine=mine,names=names,name=server['name']),ensure_ascii=False),encoding='utf8')
     fixture = dict(items=items, folders=folders, references=refs, collaboration=True)
     (args.out/'library.json').write_text(json.dumps(fixture,ensure_ascii=False),encoding='utf8')
     print('covers:', covers)

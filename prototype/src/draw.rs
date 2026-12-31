@@ -74,20 +74,42 @@ pub struct Frame {
     old: HGDIOBJ,
     bitmap: HBITMAP,
     pixels: *mut u8,
+    pub dpi: u32,
+    pub pw: i32,
+    pub ph: i32,
     pub w: i32,
     pub h: i32,
-    pub fonts: [HFONT; 6],
-    logo: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+    pub fonts: [HFONT; 12],
+    typefaces: [*mut GpFont; 12],
+    format: *mut GpStringFormat,
+    pub logo: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+}
+pub fn scale(n: i32, dpi: u32) -> i32 {
+    (n as f64 * dpi as f64 / 96.).round() as i32
+}
+pub fn logical(n: i32, dpi: u32) -> i32 {
+    (n as f64 * 96. / dpi.max(1) as f64).round() as i32
 }
 impl Frame {
     pub fn new(w: i32, h: i32) -> Self {
+        Self::physical(w, h, 96)
+    }
+    pub fn px(&self, v: i32) -> i32 {
+        scale(v, self.dpi)
+    }
+    pub fn scaled(&self, r: crate::ui::Rect) -> crate::ui::Rect {
+        let (x, y) = (self.px(r.x), self.px(r.y));
+        crate::ui::rect(x, y, self.px(r.right()) - x, self.px(r.bottom()) - y)
+    }
+    pub fn physical(pw: i32, ph: i32, dpi: u32) -> Self {
+        let (w, h) = (logical(pw, dpi), logical(ph, dpi));
         unsafe {
             let dc = CreateCompatibleDC(null_mut());
             let mut info = BITMAPINFO::default();
             info.bmiHeader = BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
+                biWidth: pw,
+                biHeight: -ph,
                 biPlanes: 1,
                 biBitCount: 32,
                 ..Default::default()
@@ -97,19 +119,25 @@ impl Frame {
             assert!(!bitmap.is_null());
             let old = SelectObject(dc, bitmap);
             SetBkMode(dc, TRANSPARENT as i32);
-            let fonts = [
-                (14, 400),
-                (15, 400),
-                (16, 650),
-                (22, 700),
-                (18, 400),
-                (14, 400),
+            let fonts: [HFONT; 12] = [
+                (13, 400),
+                (14, 600),
+                (15, 600),
+                (22, 600),
+                (17, 400),
+                (13, 400),
+                (12, 400),
+                (13, 600),
+                (16, 700),
+                (11, 400),
+                (12, 600),
+                (20, 600),
             ]
             .into_iter()
             .enumerate()
             .map(|(index, (size, weight))| {
                 CreateFontW(
-                    -size,
+                    -scale(size, dpi),
                     0,
                     0,
                     0,
@@ -120,9 +148,9 @@ impl Frame {
                     1,
                     0,
                     0,
-                    5,
+                    4,
                     0,
-                    wide(if index >= 4 {
+                    wide(if index == 4 || index == 5 {
                         "Segoe MDL2 Assets"
                     } else {
                         "Microsoft YaHei UI"
@@ -146,12 +174,29 @@ impl Frame {
                 len,
                 1,
                 0x30000,
-                34,
-                34,
+                scale(38, dpi),
+                scale(38, dpi),
                 0,
             );
+            let typefaces = fonts.map(|font| {
+                let mut native = null_mut();
+                let old = SelectObject(dc, font);
+                GdipCreateFontFromDC(dc, &mut native);
+                SelectObject(dc, old);
+                native
+            });
+            let mut format = null_mut();
+            GdipStringFormatGetGenericTypographic(&mut format);
+            GdipSetStringFormatFlags(format, StringFormatFlagsNoWrap);
+            GdipSetStringFormatLineAlign(format, StringAlignmentCenter);
+            GdipSetStringFormatTrimming(format, StringTrimmingEllipsisCharacter);
             Self {
                 logo,
+                pw,
+                ph,
+                dpi,
+                typefaces,
+                format,
                 dc,
                 old,
                 bitmap,
@@ -166,17 +211,18 @@ impl Frame {
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::DrawIconEx(
                 self.dc,
-                20,
-                18,
+                self.px(24),
+                self.px(47),
                 self.logo,
-                34,
-                34,
+                self.px(38),
+                self.px(38),
                 0,
                 null_mut(),
                 3,
             );
         }
-        self.text(65, 20, 145, "资源管理器", 2, crate::INK);
+        self.text(73, 44, 142, "资源管理器", 8, crate::INK);
+        self.text(73, 62, 142, "局域网资源共享", 6, crate::MUTED);
     }
     pub fn clipped(&self, x: i32, y: i32, w: i32, h: i32, r: i32, draw: impl FnOnce()) {
         if w <= 0 || h <= 0 {
@@ -184,7 +230,14 @@ impl Frame {
         }
         unsafe {
             SaveDC(self.dc);
-            let region = CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, 2 * r, 2 * r);
+            let region = CreateRoundRectRgn(
+                self.px(x),
+                self.px(y),
+                self.px(x + w) + 1,
+                self.px(y + h) + 1,
+                self.px(2 * r),
+                self.px(2 * r),
+            );
             ExtSelectClipRgn(self.dc, region, RGN_AND);
             DeleteObject(region);
             draw();
@@ -192,18 +245,154 @@ impl Frame {
         }
     }
     pub fn round(&self, x: i32, y: i32, w: i32, h: i32, r: i32, a: u32, b: u32) {
-        self.clipped(x, y, w, h, r, || self.gradient(x, y, w, h, a, b));
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        if w < 2 || h < 2 {
+            return self.gradient(x, y, w, h, a, b);
+        }
+        let crate::ui::Rect { x, y, w, h } = self.scaled(crate::ui::rect(x, y, w, h));
+        let d = self.px(r * 2).min(w).min(h);
+        if d < 2 {
+            self.gradient(x, y, w, h, a, b);
+            return;
+        }
+        unsafe {
+            let mut gfx = null_mut();
+            if GdipCreateFromHDC(self.dc, &mut gfx) != 0 {
+                return;
+            }
+            let mut path = null_mut();
+            if GdipCreatePath(FillModeWinding, &mut path) == 0 {
+                GdipSetSmoothingMode(gfx, SmoothingModeAntiAlias);
+                GdipSetPixelOffsetMode(gfx, PixelOffsetModeHalf);
+                for (xx, yy, start) in [
+                    (x, y, 180.),
+                    (x + w - d, y, 270.),
+                    (x + w - d, y + h - d, 0.),
+                    (x, y + h - d, 90.),
+                ] {
+                    GdipAddPathArcI(path, xx, yy, d, d, start, 90.);
+                }
+                GdipClosePathFigure(path);
+                let mut brush = null_mut();
+                if GdipCreateLineBrushI(
+                    &Point { X: x, Y: y },
+                    &Point { X: x, Y: y + h },
+                    0xff000000 | a,
+                    0xff000000 | b,
+                    WrapModeTileFlipXY,
+                    &mut brush,
+                ) == 0
+                {
+                    GdipFillPath(gfx, brush.cast(), path);
+                    GdipDeleteBrush(brush.cast());
+                }
+                GdipDeletePath(path);
+            }
+            GdipDeleteGraphics(gfx);
+        }
     }
-    pub fn paper(&self, x: i32, y: i32, w: i32, h: i32, edge: u32, bottom: u32) {
-        self.round(x, y, w, h, 11, edge, edge);
-        self.round(x + 1, y + 1, w - 2, h - 2, 10, 0xffffff, bottom);
+    pub fn select_row(&self, r: crate::ui::Rect, amount: f32) {
+        let r = self.scaled(r);
+        let dx = (amount * self.px(12) as f32).round() as i32;
+        unsafe {
+            if dx > 0 && r.w > dx {
+                BitBlt(
+                    self.dc,
+                    r.x,
+                    r.y,
+                    r.w - dx,
+                    r.h,
+                    self.dc,
+                    r.x + dx,
+                    r.y,
+                    SRCCOPY,
+                );
+            }
+            let mut gfx = null_mut();
+            if GdipCreateFromHDC(self.dc, &mut gfx) == 0 {
+                let mut brush = null_mut();
+                if GdipCreateSolidFill((((122. * amount) as u32) << 24) | 0xf6f8fb, &mut brush) == 0
+                {
+                    GdipFillRectangleI(gfx, brush.cast(), r.x, r.y, r.w, r.h);
+                    GdipDeleteBrush(brush.cast());
+                }
+                if dx > 0 && GdipCreateSolidFill(0xfff6f8fb, &mut brush) == 0 {
+                    GdipFillRectangleI(gfx, brush.cast(), r.right() - dx, r.y, dx, r.h);
+                    GdipDeleteBrush(brush.cast());
+                }
+                GdipDeleteGraphics(gfx);
+            }
+        }
+    }
+    pub fn slide(&self, r: crate::ui::Rect, dy: i32, alpha: u8) {
+        // Slide just the page body. Header, workspace, status and native controls stay anchored.
+        self.clip(r);
+        unsafe {
+            if dy != 0 {
+                let q = self.scaled(r);
+                BitBlt(
+                    self.dc,
+                    q.x,
+                    q.y + self.px(dy),
+                    q.w,
+                    q.h,
+                    self.dc,
+                    q.x,
+                    q.y,
+                    SRCCOPY,
+                );
+                self.gradient(
+                    r.x,
+                    if dy > 0 { r.y } else { r.bottom() + dy },
+                    r.w,
+                    dy.abs(),
+                    0xf6f8fb,
+                    0xf7f9fc,
+                );
+            }
+            let mut gfx = null_mut();
+            if alpha != 0 && GdipCreateFromHDC(self.dc, &mut gfx) == 0 {
+                let mut brush = null_mut();
+                if GdipCreateSolidFill(((alpha as u32) << 24) | 0xf6f8fb, &mut brush) == 0 {
+                    let r = self.scaled(r);
+                    GdipFillRectangleI(gfx, brush.cast(), r.x, r.y, r.w, r.h);
+                    GdipDeleteBrush(brush.cast());
+                }
+                GdipDeleteGraphics(gfx);
+            }
+        }
+        self.unclip();
+    }
+    pub fn region_pixels(&self, r: crate::ui::Rect) -> Vec<u32> {
+        let r = self
+            .scaled(r)
+            .intersect(crate::ui::rect(0, 0, self.pw, self.ph));
+        unsafe {
+            GdiFlush();
+            let pixels = std::slice::from_raw_parts(
+                self.pixels.cast::<u32>(),
+                self.pw as usize * self.ph as usize,
+            );
+            let mut output = Vec::with_capacity((r.w * r.h) as usize);
+            for y in r.y..r.bottom() {
+                let i = (y * self.pw + r.x) as usize;
+                output.extend(
+                    pixels[i..i + r.w as usize]
+                        .iter()
+                        .map(|pixel| pixel & 0xffffff),
+                );
+            }
+            output
+        }
     }
     pub fn save(&self, p: &Path) {
         unsafe {
             GdiFlush();
             std::fs::write(
                 p,
-                std::slice::from_raw_parts(self.pixels, (self.w * self.h * 4) as usize),
+                std::slice::from_raw_parts(self.pixels, (self.pw * self.ph * 4) as usize),
             )
             .unwrap()
         }
@@ -214,6 +403,7 @@ impl Frame {
             let prev = SelectObject(src, img.0);
             SetStretchBltMode(self.dc, HALFTONE);
             SetBrushOrgEx(self.dc, 0, 0, null_mut());
+            let crate::ui::Rect { x, y, w, h } = self.scaled(crate::ui::rect(x, y, w, h));
             StretchBlt(self.dc, x, y, w, h, src, 0, 0, 320, 200, SRCCOPY);
             SelectObject(src, prev);
             DeleteDC(src);
@@ -229,7 +419,10 @@ impl Frame {
                 Blue: (c as u16) << 8,
                 Alpha: 0xffff,
             };
-            let vertices = [v(x, y, a), v(x + w, y + h, b)];
+            let vertices = [
+                v(self.px(x), self.px(y), a),
+                v(self.px(x + w), self.px(y + h), b),
+            ];
             let rect = GRADIENT_RECT {
                 UpperLeft: 0,
                 LowerRight: 1,
@@ -244,15 +437,90 @@ impl Frame {
             );
         }
     }
-    pub fn text(&self, x: i32, y: i32, w: i32, s: &str, font: usize, c: u32) {
+    pub fn measure(&self, s: &str, font: usize) -> i32 {
         unsafe {
+            let old = SelectObject(self.dc, self.fonts[font]);
+            let mut size = std::mem::zeroed();
+            let value = wide(s);
+            GetTextExtentPoint32W(self.dc, value.as_ptr(), value.len() as i32 - 1, &mut size);
+            SelectObject(self.dc, old);
+            logical(size.cx, self.dpi)
+        }
+    }
+    pub fn lines(&self, x: i32, y: i32, width: i32, s: &str, font: usize, c: u32) -> i32 {
+        if s.is_empty() {
+            return 0;
+        }
+        unsafe {
+            let old = SelectObject(self.dc, self.fonts[font]);
+            SetTextColor(self.dc, c.swap_bytes() >> 8);
+            let (x, y, width) = (self.px(x), self.px(y), self.px(width));
+            let flags = DT_NOPREFIX | DT_WORDBREAK | DT_EDITCONTROL;
+            let mut rect = RECT {
+                left: x,
+                top: y,
+                right: x + width,
+                bottom: y + 1,
+            };
+            let value = wide(s);
+            DrawTextW(self.dc, value.as_ptr(), -1, &mut rect, flags | DT_CALCRECT);
+            rect.right = x + width;
+            DrawTextW(self.dc, value.as_ptr(), -1, &mut rect, flags);
+            SelectObject(self.dc, old);
+            logical(rect.bottom - y, self.dpi)
+        }
+    }
+    pub fn clip(&self, r: crate::ui::Rect) {
+        unsafe {
+            SaveDC(self.dc);
+            let r = self.scaled(r);
+            IntersectClipRect(self.dc, r.x, r.y, r.right(), r.bottom());
+        }
+    }
+    pub fn unclip(&self) {
+        unsafe {
+            RestoreDC(self.dc, -1);
+        }
+    }
+    pub fn text(&self, x: i32, y: i32, w: i32, s: &str, font: usize, c: u32) {
+        if w <= 0 || s.is_empty() || y + 30 < 0 || y >= self.h {
+            return;
+        }
+        unsafe {
+            let (x, y, w, h) = (self.px(x), self.px(y), self.px(w), self.px(30));
+            let mut gfx = null_mut();
+            if !self.typefaces[font].is_null() && GdipCreateFromHDC(self.dc, &mut gfx) == 0 {
+                let mut brush = null_mut();
+                GdipSetTextRenderingHint(gfx, TextRenderingHintAntiAliasGridFit);
+                let r = RectF {
+                    X: x as f32,
+                    Y: y as f32,
+                    Width: w as f32,
+                    Height: h as f32,
+                };
+                GdipCreateSolidFill(c | 0xff000000, &mut brush);
+                let drawn = GdipDrawString(
+                    gfx,
+                    wide(s).as_ptr(),
+                    -1,
+                    self.typefaces[font],
+                    &r,
+                    self.format,
+                    brush.cast(),
+                );
+                GdipDeleteBrush(brush.cast());
+                GdipDeleteGraphics(gfx);
+                if drawn == 0 {
+                    return;
+                }
+            }
             let old = SelectObject(self.dc, self.fonts[font]);
             SetTextColor(self.dc, c.swap_bytes() >> 8);
             let mut rect = RECT {
                 left: x,
                 top: y,
                 right: x + w,
-                bottom: y + 30,
+                bottom: y + h,
             };
             DrawTextW(
                 self.dc,
@@ -272,6 +540,12 @@ impl Drop for Frame {
             SelectObject(self.dc, self.old);
             DeleteObject(self.bitmap);
             DeleteDC(self.dc);
+            for native in self.typefaces {
+                if !native.is_null() {
+                    GdipDeleteFont(native);
+                }
+            }
+            GdipDeleteStringFormat(self.format);
             for f in self.fonts {
                 DeleteObject(f);
             }

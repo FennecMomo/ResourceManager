@@ -1,254 +1,603 @@
-use crate::{BLUE, FOOT, Gallery, INK, LEFT, LINE, MUTED, TOP, TREE};
-use windows_sys::Win32::Graphics::Gdi::*;
+//! Port of MainWindow.Library* and LibraryTilePanel. Measurements are logical 96-dpi pixels.
+use crate::{
+    BLUE, Gallery, INK, LINE, MUTED,
+    catalog::*,
+    ui::{Action::*, Style::*, *},
+};
+use std::collections::BTreeSet;
 
-impl Gallery {
-    pub fn row(&self) -> i32 {
-        if self.pages.list { 62 } else { 230 }
-    }
-    pub fn paint(&self) {
-        let f = &self.frame;
-        let c = &self.catalog;
-        f.gradient(0, 0, f.w, f.h, 0xf8fafd, 0xf3f6fa);
-        f.gradient(0, 0, LEFT, f.h, 0xffffff, 0xf8fafd);
-        f.gradient(LEFT - 1, 0, 1, f.h, 0xe4eaf2, 0xdbe4ef);
-        if self.navigation() {
-            return;
+pub const LIB_TOP: i32 = 173;
+const GRID_TOP: i32 = 203;
+#[derive(Default)]
+pub struct Library {
+    pub list: bool,
+    pub preferred: i32,
+    pub closed: BTreeSet<usize>,
+    pub version: usize,
+}
+pub struct Geometry {
+    pub navigation: Rect,
+    pub grid: Rect,
+    pub detail: Rect,
+    pub cols: i32,
+    pub row: i32,
+    pub stride: i32,
+}
+impl Geometry {
+    pub fn new(w: i32, h: i32, pref: i32, list: bool) -> Self {
+        let width = pref.clamp(176, (w - 262 - 496).clamp(176, 480));
+        let navigation = rect(243, LIB_TOP, width, h - 87 - LIB_TOP);
+        let left = navigation.right() + 14;
+        let rest = w - 19 - left;
+        let right_width = (rest * 48 / 148).clamp(282, 390);
+        let detail = rect(
+            w - 19 - right_width,
+            GRID_TOP,
+            right_width,
+            h - 87 - GRID_TOP,
+        );
+        let grid = rect(left, GRID_TOP, detail.x - left, detail.h);
+        let cols = if list {
+            1
+        } else {
+            ((grid.w - 17) / 178).max(1)
+        };
+        let stride = if list {
+            grid.w - 17
+        } else {
+            ((grid.w - 17) / cols).min(270)
+        };
+        Self {
+            navigation,
+            grid,
+            detail,
+            cols,
+            stride,
+            row: if list { 69 } else { 224 },
         }
-        f.text(22, TREE - 37, 178, "资源目录", 0, MUTED);
-        for (i, name) in c.folders.iter().enumerate().skip(self.side as usize) {
-            let y = TREE + (i as i32 - self.side) * 34;
-            if y + 33 > f.h - 56 {
-                break;
+    }
+    pub fn max_offset(&self, n: usize) -> i32 {
+        (((n as i32 + self.cols - 1) / self.cols) * self.row - self.grid.h).max(0)
+    }
+    pub fn visible(&self, n: usize, offset: i32) -> std::ops::Range<usize> {
+        let a = (offset / self.row * self.cols) as usize;
+        let b = ((offset + self.grid.h + self.row - 1) / self.row * self.cols) as usize;
+        a.min(n)..b.min(n)
+    }
+}
+impl Gallery {
+    pub fn geometry(&self) -> Geometry {
+        Geometry::new(
+            self.frame.w,
+            self.frame.h,
+            self.library.preferred,
+            self.library.list,
+        )
+    }
+    pub fn visible_tree(&self) -> Vec<(usize, i32, bool)> {
+        let mut rows = Vec::new();
+        let mut hidden = None;
+        let folders = &self.catalog.folders;
+        for (i, path) in folders.iter().enumerate() {
+            let depth = path.matches('/').count() as i32;
+            if hidden.is_some_and(|d| depth > d) {
+                continue;
             }
-            let on = i == c.scope;
-            let over = self.pages.hover == Some(crate::pages::FOLDER + i);
-            if on || over {
-                let (a, b) = if self.pages.down == Some(crate::pages::FOLDER + i) {
-                    (0xd9e7fb, 0xe4effe)
-                } else if on {
-                    (0xe5efff, 0xf0f6ff)
-                } else {
-                    (0xf3f7fc, 0xe9eff8)
-                };
-                f.round(12, y, LEFT - 24, 32, 7, a, b);
-            }
-            let x = 23 + name.matches('/').count().min(5) as i32 * 14;
-            if i >= 2 {
-                let (a, b) = if on {
-                    (0x589bfa, BLUE)
-                } else {
-                    (0xffd37f, 0xeaa541)
-                };
-                f.round(x, y + 10, 8, 7, 2, a, b);
-                f.round(x, y + 12, 16, 11, 2, b, b);
-                f.round(x, y + 14, 16, 9, 2, a, b);
+            let parent = i > GLOBAL
+                && folders.get(i + 1).is_some_and(|next| {
+                    next.strip_prefix(path)
+                        .is_some_and(|rest| rest.starts_with('/'))
+                });
+            hidden = if parent && self.library.closed.contains(&i) {
+                Some(depth)
             } else {
+                None
+            };
+            rows.push((i, depth, parent));
+        }
+        rows
+    }
+    fn tree(&self, c: &mut Canvas, g: &Geometry) {
+        let f = c.f;
+        let r = g.navigation;
+        c.card(r);
+        f.text(r.x + 14, r.y + 14, 90, "目录", 2, INK);
+        c.button(
+            rect(r.right() - 100, r.y + 13, 88, 31),
+            Disabled("新建项目目录"),
+            "＋ 项目目录",
+            Quiet,
+            false,
+        );
+        let rows = self.visible_tree();
+        let extent = rows
+            .iter()
+            .map(|(i, depth, _)| {
+                47 + depth * 13 + f.measure(self.catalog.folders[*i].rsplit('/').next().unwrap(), 0)
+            })
+            .max()
+            .unwrap_or(0);
+        let outer = rect(r.x + 10, r.y + 54, r.w - 20, r.h - 109);
+        let inner = rect(
+            outer.x,
+            outer.y,
+            outer.w - 15,
+            outer.h - if outer.w - 15 < extent { 15 } else { 0 },
+        );
+        let yoff = self.off(Area::Tree);
+        let xoff = self.off(Area::TreeX);
+        c.region(inner, |c| {
+            for (pos, &(i, depth, parent)) in rows.iter().enumerate() {
+                let y = inner.y + pos as i32 * 36 - yoff;
+                if y + 36 <= inner.y || y >= inner.bottom() {
+                    continue;
+                }
+                let x = inner.x + depth * 13 - xoff;
+                let name = self.catalog.folders[i].rsplit('/').next().unwrap();
+                let active = self.catalog.scope == i;
+                let enabled = i != PROJECTS && (i != MINE || self.catalog.identified);
+                let color = if active {
+                    BLUE
+                } else if enabled {
+                    INK
+                } else {
+                    0x98a8be
+                };
+                c.highlight(
+                    rect(x + 1, y + 2, inner.w.max(extent) - depth * 13 - 1, 34),
+                    Tree(i),
+                    active,
+                    enabled,
+                );
+                if parent {
+                    let exp = rect(x, y + 2, 20, 34);
+                    c.add(exp, Expand(i), true);
+                    c.center(
+                        exp,
+                        if self.library.closed.contains(&i) {
+                            "\u{e76c}"
+                        } else {
+                            "\u{e70d}"
+                        },
+                        5,
+                        if c.hot == Some(Expand(i)) {
+                            BLUE
+                        } else {
+                            MUTED
+                        },
+                    );
+                }
                 f.text(
-                    x,
-                    y + 1,
-                    22,
-                    if i == 0 { "\u{e80a}" } else { "\u{e774}" },
+                    x + 21,
+                    y + 4,
+                    19,
+                    match i {
+                        ALL => "\u{e80a}",
+                        MINE => "\u{e77b}",
+                        SKILLS => "\u{e734}",
+                        PROJECTS => "\u{e8f1}",
+                        GLOBAL => "\u{e774}",
+                        _ if depth == 0 => "\u{e821}",
+                        _ => "\u{e8b7}",
+                    },
                     5,
-                    if on { BLUE } else { MUTED },
+                    color,
+                );
+                f.text(
+                    x + 41,
+                    y + 4,
+                    extent.max(inner.w) - depth * 13 - 41,
+                    name,
+                    0,
+                    color,
                 );
             }
-            f.text(
-                x + 25,
-                y + 1,
-                LEFT - x - 44,
-                name.rsplit('/').next().unwrap(),
-                0,
-                if on { BLUE } else { INK },
-            );
-        }
-        let visible = (f.h - 56 - TREE) / 34;
-        let total = c.folders.len() as i32;
-        if visible < total {
-            let span = visible * 34;
-            f.round(
-                LEFT - 8,
-                TREE + span * self.side / total,
-                4,
-                span * visible / total,
-                2,
-                0xcdd8e6,
-                0xbfcde0,
-            );
-        }
-        let x = LEFT + 24;
-        let title = c.folders[c.scope].replace('/', "   ›   ");
-        f.text(x, 19, 105, "资源库", 3, INK);
-        f.text(
-            x + 85,
-            21,
-            f.w - x - 510,
-            &format!("›    {title}"),
-            1,
-            0x455b76,
+        });
+        c.bar(
+            Area::Tree,
+            inner,
+            rect(inner.right() + 1, inner.y, 13, inner.h),
+            rows.len() as i32 * 36,
         );
+        c.bar(
+            Area::TreeX,
+            inner,
+            rect(inner.x, inner.bottom() + 1, inner.w, 13),
+            extent,
+        );
+        c.button(
+            rect(r.x + 10, r.bottom() - 47, r.w - 20, 34),
+            Disabled("申请与修改意见"),
+            "申请与修改意见",
+            Subtle,
+            false,
+        );
+        let grip = rect(r.right(), r.y, 14, r.h);
+        c.add(grip, Grip, true);
+        let h = if c.pressed == Some(Grip) { 88 } else { 58 };
+        let grip = rect(grip.x + 5, grip.y + (grip.h - h) / 2, 5, h);
+        if c.hot == Some(Grip) || c.pressed == Some(Grip) {
+            c.fill(grip, 3, 0x3978e2, BLUE)
+        } else {
+            c.box_fill(grip, 3, 0xa8bcdc, 0xf3f7fc, 0xe9eff8)
+        }
+    }
+    fn cover(&self, c: &Canvas, idx: usize, r: Rect) {
+        let f = c.f;
+        f.clipped(r.x, r.y, r.w, r.h, 7, || {
+            f.gradient(r.x, r.y, r.w, r.h, 0xeef3fa, 0xeaf1fa);
+            let cover = self
+                .images
+                .entries
+                .get(&idx)
+                .map(|entry| &entry.0)
+                .or_else(|| {
+                    self.images
+                        .defaults
+                        .get(self.catalog.items[idx].category.as_str())
+                })
+                .or_else(|| self.images.defaults.get("其他"));
+            if let Some(img) = cover {
+                let dw = r.w.min(r.h * 8 / 5);
+                let dh = dw * 5 / 8;
+                f.image(img, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+            } else {
+                let label = &self.catalog.items[idx].category;
+                c.center(r, label, if r.h < 60 { 6 } else { 2 }, 0x58739c)
+            }
+        })
+    }
+    fn tiles(&self, c: &mut Canvas, g: &Geometry) {
+        let f = c.f;
+        let cat = &self.catalog;
+        let r = g.grid;
+        let title = cat.folders[cat.scope].replace('/', " / ");
+        f.text(r.x + 2, 168, g.detail.right() - r.x - 96, &title, 2, INK);
+        for list in [false, true] {
+            let a = View(list);
+            let slot = rect(g.detail.right() - if list { 35 } else { 71 }, 168, 34, 30);
+            c.highlight(slot, a, self.library.list == list, true);
+            c.center(
+                slot,
+                if list { "\u{ea37}" } else { "\u{e80a}" },
+                5,
+                if self.library.list == list {
+                    BLUE
+                } else {
+                    MUTED
+                },
+            );
+        }
+        let off = self.off(Area::Grid);
+        if cat.hits.is_empty() {
+            c.center(r, "没有匹配的资源", 0, MUTED);
+        }
+        c.region(r, |c| {
+            for n in g.visible(cat.hits.len(), off) {
+                let idx = cat.hits[n];
+                let item = &cat.items[idx];
+                let x = r.x + 1 + n as i32 % g.cols * g.stride;
+                let y = r.y + 1 + n as i32 / g.cols * g.row - off;
+                let w = g.stride - 12;
+                let tile = rect(x, y, w, g.row - 12);
+                let id = Card(idx);
+                let on = self.selected == Some(idx);
+                c.add(tile, id, true);
+                let (edge, top, bottom) = if c.pressed == Some(id) {
+                    (BLUE, 0xd7e7ff, 0xe4effe)
+                } else if on {
+                    (BLUE, 0xe5efff, 0xf0f6ff)
+                } else if c.hot == Some(id) {
+                    (0xaac7f4, 0xffffff, 0xf3f8ff)
+                } else {
+                    (0xdfe7f1, 0xffffff, 0xf8fafd)
+                };
+                c.box_fill(tile, 12, edge, top, bottom);
+                let version = &item.versions[0];
+                let kind = format!("{}   v{}", item.category, item.versions.len());
+                let link = cat.scope > GLOBAL && item.paths[0] == "全局资源";
+                let count = item
+                    .downloads
+                    .map(|n| format!("下载 {n}"))
+                    .unwrap_or_default();
+                if self.library.list {
+                    self.cover(c, idx, rect(x + 8, y + 8, 64, 40));
+                    f.text(x + 82, y + 1, w - 94, &item.name, 1, INK);
+                    f.text(
+                        x + 82,
+                        y + 24,
+                        w - 94,
+                        &format!("{kind}   ·   {}   {count}", version.size),
+                        6,
+                        MUTED,
+                    );
+                    continue;
+                }
+                self.cover(c, idx, rect(x + 10, y + 10, w - 20, 106));
+                if !count.is_empty() {
+                    let len = (f.measure(&count, 6) + 12).min(w - 30);
+                    let badge = rect(x + w - 14 - len, y + 92, len, 20);
+                    c.fill(badge, 2, 0xffffff, 0xf8fafd);
+                    c.center(badge, &count, 6, 0x23456c);
+                }
+                if !item.availability.is_empty() {
+                    let badge = rect(
+                        x + 14,
+                        y + 92,
+                        (f.measure(item.availability, 6) + 10).min(w - 92),
+                        20,
+                    );
+                    c.fill(badge, 3, 0xfffcfc, 0xffeeee);
+                    c.center(badge, item.availability, 6, 0x993541);
+                }
+                if link {
+                    let badge = rect(x + 16, y + 16, 66, 23);
+                    c.fill(badge, 5, 0x346ccb, 0x2452b5);
+                    c.center(badge, "全局引用", 10, 0xffffff);
+                }
+                f.text(x + 12, y + 120, w - 24, &item.name, 1, 0x101722);
+                let sw = f.measure(&version.size, 6);
+                f.text(x + 12, y + 145, (w - sw - 30).max(22), &kind, 6, BLUE);
+                f.text(x + w - sw - 13, y + 145, sw + 3, &version.size, 6, MUTED);
+                if !item.tags.is_empty() {
+                    f.text(
+                        x + 12,
+                        y + 167,
+                        w - 24,
+                        &format!("#{}", item.tags.join("  #")),
+                        6,
+                        0x41659b,
+                    );
+                }
+            }
+        });
+        c.bar(
+            Area::Grid,
+            r,
+            rect(r.right() - 16, r.y, 13, r.h),
+            ((cat.hits.len() as i32 + g.cols - 1) / g.cols) * g.row,
+        );
+    }
+    fn details(&self, c: &mut Canvas, g: &Geometry) {
+        let r = g.detail;
+        let Some(idx) = self.selected else { return };
+        let item = &self.catalog.items[idx];
+        c.card(r);
+        let f = c.f;
+        let actions = rect(r.x + 16, r.bottom() - 54, r.w - 32, 38);
+        let writable = item.mine;
+        let mut left = actions.x;
+        if writable {
+            let part = actions.w / 3;
+            c.button(
+                rect(left, actions.y, part - 4, 38),
+                Disabled("删除资源"),
+                "删除",
+                Danger,
+                false,
+            );
+            c.button(
+                rect(left + part, actions.y, part - 5, 38),
+                Disabled("修改资源"),
+                "修改",
+                Secondary,
+                false,
+            );
+            left += part * 2;
+        }
+        c.button(
+            rect(left, actions.y, actions.right() - left, 38),
+            Disabled("从快照下载原件"),
+            "下载此版本",
+            Primary,
+            false,
+        );
+        let body = rect(
+            actions.x,
+            r.y + 16,
+            actions.w - 21,
+            actions.y - 14 - r.y - 16,
+        );
+        let x = body.x;
+        let w = body.w;
+        let start = body.y - self.off(Area::Details);
+        let mut y = start;
+        c.region(body, |c| {
+            self.cover(c, idx, rect(x, y, w, 158));
+            y += 172;
+            y += f.lines(x, y, w, &item.name, 2, INK) + 6;
+            y += f.lines(
+                x,
+                y,
+                w,
+                &format!("{}   ·   发布者 {}", item.category, item.owner),
+                0,
+                MUTED,
+            ) + 8;
+            if item.mine {
+                c.button(
+                    rect(x, y, 80, 31),
+                    Disabled("改变资源可见性"),
+                    if item.availability.is_empty() {
+                        "关闭资源"
+                    } else {
+                        "开放资源"
+                    },
+                    Subtle,
+                    false,
+                );
+            } else {
+                c.button(
+                    rect(x, y, 98, 31),
+                    Disabled("申请修改权限"),
+                    "申请修改权限",
+                    Subtle,
+                    false,
+                );
+                c.button(
+                    rect(x + 104, y, 85, 31),
+                    Disabled("提修改意见"),
+                    "提修改意见",
+                    Subtle,
+                    false,
+                );
+            }
+            y += 37;
+            let linked = self.catalog.scope > GLOBAL && item.paths[0] == "全局资源";
+            let origin = if linked {
+                "来自全局资源 · 跟随最新版本".into()
+            } else {
+                item.paths[0].replace('/', " / ")
+            };
+            let start_y = y;
+            y += f.lines(x, y, w, &origin, 0, 0x41659b);
+            c.add(rect(x, start_y, w, y - start_y), Location(0), true);
+            let mut next = x;
+            for (i, tag) in item.tags.iter().enumerate() {
+                let label = format!("#{tag}");
+                let width = (f.measure(&label, 7) + 16).min(w.min(208));
+                if next + width > x + w {
+                    next = x;
+                    y += 35
+                }
+                c.button(
+                    rect(next, y + 7, width, 28),
+                    Chip(i),
+                    &label,
+                    if self.catalog.filters[1] == *tag {
+                        Primary
+                    } else {
+                        Secondary
+                    },
+                    true,
+                );
+                next += width + 6;
+            }
+            if next != x {
+                y += 35;
+            }
+            for (i, path) in item.paths.iter().enumerate().skip(1) {
+                let id = Location(i);
+                c.highlight(rect(x, y + 6, w, 26), id, false, true);
+                f.text(
+                    x + 2,
+                    y + 4,
+                    w - 5,
+                    &format!("引用   {}", path.replace('/', " / ")),
+                    6,
+                    BLUE,
+                );
+                y += 32;
+            }
+            if !item.desc.is_empty() {
+                y += 10;
+                y += f.lines(x, y, w, &item.desc, 0, 0x202733);
+            }
+            y += 14;
+            f.gradient(x, y, w, 1, LINE, LINE);
+            y += 15;
+            f.text(x, y - 6, w, "版本历史", 7, INK);
+            y += 25;
+            let v = &item.versions[self.library.version];
+            c.input(
+                rect(x, y, w, 38),
+                Menu(Choice::Version),
+                &v.label,
+                "",
+                false,
+                true,
+                true,
+            );
+            y += 48;
+            y += f.lines(
+                x,
+                y,
+                w,
+                &format!("{}   ·   {}\n{}\n{}", v.file, v.size, v.author, v.note),
+                0,
+                INK,
+            );
+        });
+        c.bar(
+            Area::Details,
+            body,
+            rect(body.right() + 5, body.y, 14, body.h),
+            y - start + 12,
+        );
+    }
+    pub fn library_page(&self, c: &mut Canvas) {
+        let g = self.geometry();
+        let f = c.f;
+        let cat = &self.catalog;
+        c.input(
+            rect(243, 121, 146, 38),
+            Menu(Choice::Server),
+            &cat.server,
+            "",
+            false,
+            true,
+            true,
+        );
+        for (i, x, w, label, choice) in [
+            (0, 397, 106, "全部分类", Choice::Category),
+            (1, 511, 116, "全部标签", Choice::Tag),
+        ] {
+            c.input(
+                rect(x, 121, w, 38),
+                Menu(choice),
+                &cat.filters[i],
+                label,
+                self.menu == Some(choice),
+                true,
+                true,
+            );
+        }
+        let search = rect(637, 121, f.w - 820, 38);
+        c.input(
+            search,
+            Edit,
+            &cat.filters[2],
+            "搜索资源或标签",
+            self.editing && self.menu.is_none(),
+            false,
+            true,
+        );
+        if !cat.filters[2].is_empty() {
+            let slot = rect(search.right() - 31, 124, 28, 32);
+            c.highlight(slot, Clear, false, true);
+            c.center(slot, "\u{e711}", 5, MUTED);
+        }
+        if self.editing && self.menu.is_none() {
+            c.layout.edit = Some(rect(search.x + 13, 131, search.w - 46, 18));
+        }
+        c.button(
+            rect(f.w - 173, 121, 50, 38),
+            Refresh,
+            "刷新",
+            Secondary,
+            true,
+        );
+        c.button(
+            rect(f.w - 115, 121, 96, 38),
+            Disabled("新建资源"),
+            "＋  新建资源",
+            Primary,
+            false,
+        );
+        self.tree(c, &g);
+        self.tiles(c, &g);
+        self.details(c, &g);
         f.text(
-            x,
-            55,
-            f.w - x - 40,
+            257,
+            f.h - 81,
+            f.w - 292,
             &format!(
-                "{} 项资源     ·     {} 个目录",
-                c.hits.len(),
-                c.folders.len() - 2
+                "{} 项资源    ·    {} 个目录    ·    只读快照",
+                cat.hits.len(),
+                cat.folders.len() - GLOBAL - 1
             ),
-            0,
+            6,
             MUTED,
         );
-        let border = if self.input_focus {
-            BLUE
-        } else if self.input_hot {
-            0xb3c7e2
-        } else {
-            0xdbe4ef
-        };
-        f.round(f.w - 406, 17, 290, 38, 9, border, border);
-        f.round(f.w - 405, 18, 288, 36, 8, 0xecf1f8, 0xffffff);
-        f.gradient(f.w - 402, 24, 281, 24, 0xffffff, 0xffffff);
-        f.text(f.w - 394, 21, 23, "\u{e721}", 5, MUTED);
-        if !self.input_visible {
-            f.text(
-                f.w - 367,
-                21,
-                242,
-                if c.query.is_empty() {
-                    "搜索资源、标签或文件"
-                } else {
-                    &c.query
-                },
-                0,
-                if c.query.is_empty() { MUTED } else { INK },
-            );
-        }
-        f.paper(f.w - 104, 17, 80, 38, LINE, 0xf8fafd);
-        for n in 0..2 {
-            let id = 8 + n;
-            let on = self.pages.list == (n == 1);
-            let left = f.w - 101 + n as i32 * 37;
-            if on || self.pages.hover == Some(id) {
-                let (a, b) = if self.pages.down == Some(id) {
-                    (0xd2e3ff, 0xe0eaff)
-                } else if on {
-                    (0xe4eeff, 0xeff5ff)
-                } else {
-                    (0xf3f7fc, 0xe9eff8)
-                };
-                f.round(left, 20, 36, 32, 7, a, b);
-            }
-            f.text(
-                left + 9,
-                21,
-                22,
-                if n == 0 { "\u{e80a}" } else { "\u{ea37}" },
-                4,
-                if on { BLUE } else { MUTED },
-            );
-        }
-        let cols = self.cols();
-        let w = self.stride() - 14;
-        unsafe {
-            SaveDC(f.dc);
-            IntersectClipRect(f.dc, LEFT, TOP, f.w, f.h - FOOT);
-        }
-        for (i, &idx) in c
-            .hits
-            .iter()
-            .enumerate()
-            .skip((self.offset / self.row() * cols) as usize)
-        {
-            let x = LEFT + 22 + i as i32 % cols * self.stride();
-            let y = TOP + i as i32 / cols * self.row() - self.offset;
-            if y >= f.h - FOOT {
-                break;
-            }
-            let item = &c.items[idx];
-            let on = self.selected == Some(idx);
-            let hot = self.hot == Some(idx);
-            let edge = if on {
-                BLUE
-            } else if hot {
-                0x9abcf5
-            } else {
-                0xdfe6f0
-            };
-            let bottom = if on {
-                0xe9f2ff
-            } else if hot {
-                0xf1f6ff
-            } else {
-                0xfbfcff
-            };
-            let h = if self.pages.list { 57 } else { 216 };
-            f.paper(x, y, w, h, edge, bottom);
-            if on {
-                f.round(x + 1, y + 1, w - 2, h - 2, 10, 0xd6e6fe, 0xa2c5ff);
-                f.round(x + 2, y + 2, w - 4, h - 4, 9, 0xf6faff, bottom);
-            }
-            let (iw, ih) = if self.pages.list {
-                (64, 40)
-            } else {
-                (w - 16, 136)
-            };
-            let left = x + 8;
-            if let Some((img, _)) = self.images.entries.get(&idx) {
-                let dw = iw.min(ih * 8 / 5);
-                let dh = dw * 5 / 8;
-                let dx = left + (iw - dw) / 2;
-                let dy = y + 8 + (ih - dh) / 2;
-                f.clipped(dx, dy, dw, dh, 7, || f.image(img, dx, dy, dw, dh));
-            } else {
-                f.round(left, y + 8, iw, ih, 7, 0xeaf1fb, 0xdce8f9);
-                let text_width = (item.category.chars().count() as i32
-                    * if self.pages.list { 12 } else { 17 })
-                .min(iw - 6);
-                f.text(
-                    left + (iw - text_width) / 2,
-                    y + 8 + ih / 2 - 15,
-                    iw - 4,
-                    &item.category,
-                    if self.pages.list { 0 } else { 2 },
-                    0x56759e,
-                );
-            }
-            if self.pages.list {
-                f.text(x + 88, y + 13, w - 344, &item.name, 1, INK);
-                f.text(x + w - 248, y + 13, 228, &item.info, 0, MUTED);
-            } else {
-                f.text(x + 14, y + 148, w - 28, &item.name, 2, INK);
-                f.text(x + 14, y + 177, w - 28, &item.info, 0, 0x637691);
-            }
-        }
-        unsafe {
-            RestoreDC(f.dc, -1);
-        }
-        if c.hits.is_empty() {
-            f.text(x, TOP + 32, 420, "没有匹配的资源", 2, INK);
-        }
-        if self.max_scroll() > 0 {
-            let (pos, thumb) = self.thumb();
-            f.round(f.w - 11, pos, 5, thumb, 3, 0xbecde0, 0x9fb2c9);
-        }
-        f.gradient(LEFT, f.h - FOOT, f.w - LEFT, FOOT, 0xffffff, 0xf7fafe);
-        f.gradient(LEFT, f.h - FOOT, f.w - LEFT, 1, LINE, LINE);
-        if let Some(id) = self.selected {
-            let item = &c.items[id];
-            f.text(
-                x,
-                f.h - 57,
-                f.w - x - 24,
-                &format!("{}    /    {}", item.name, item.paths.join("、")),
-                2,
-                BLUE,
-            );
-            f.text(x, f.h - 31, f.w - x - 24, &item.desc, 0, INK);
-        } else {
-            f.text(x, f.h - 44, 360, "办公室   /   只读快照", 0, MUTED);
-        }
-        unsafe {
-            GdiFlush();
-        }
     }
 }

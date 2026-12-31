@@ -1,10 +1,10 @@
-# RM Gallery 0.4.0 · 独立 Windows 原型
+# RM Gallery 0.5.0 · 独立 Windows 原型
 
-基线 Windows 1.19.5（b6f2535）。Rust 原型与现有客户端各用自己的进程、端口、资料和启动入口，不读取正式客户端的凭据。程序文件放在 dist/rust-ui，目录内的 sample、runtime 和页面图不进 Git。启动 RM-Gallery.exe，无需安装，关闭窗口保留后台，在设备、服务器或传输页点击“退出原型及后台”完全退出。后台运行的是同一 EXE 的 --core 模式，不会注册系统服务、开机启动或抢占正式版管道。
+基线 Windows 1.19.5（b6f2535）。Rust 原型与现有客户端各用自己的进程、端口、资料和启动入口，不读取正式客户端的凭据。程序文件放在 dist/rust-classic，目录内的 sample、runtime 和页面图不进 Git。启动 RM-Gallery.exe，无需安装，关闭窗口保留后台，在任意页面右下角点击“退出原型及后台”完全退出。后台运行的是同一 EXE 的 --core 模式，不会注册系统服务、开机启动或抢占正式版管道。
 
-- 资源库使用离线只读快照，支持目录、引用、标签和拼音搜索。可滚动、拖动滚动条和点击卡片查看详情。仅采样的封面有图片。
-- 设备页点“发现设备”按 ResourceManager.LanDiscovery.v1 查询局域网，点设备读取其可访问的单文件。未借用已安装设备的授权，正式版可能拒绝匿名请求。点“打开共享文件夹”放入一个普通文件，点“本机共享”再点击“下载”即可走完整 HTTP 接收路径。
-- 传输页显示活动任务、实际字节和当前后台会话的最近 50 条结果。一次接收一个文件，临时文件完成后通过同盘硬链接发布，使用 NTFS，拒绝覆盖。SHA-256 是接收端计算的摘要。无目录打包、断点续传或跨后台重启的任务恢复。
+- 资源库使用离线只读快照，支持目录、引用、标签和拼音搜索。可滚动、拖动滚动条和点击卡片查看详情。有采样的封面优先用快照，没有封面的资源复用原客户端的分类插图。Ctrl+F 定位搜索，方向键可切换资源，Escape 收起筛选。刷新仅重新读取本地目录。
+- 设备页点“刷新”按 ResourceManager.LanDiscovery.v1 查询局域网，点设备读取其可访问的单文件。未借用已安装设备的授权，正式版可能拒绝匿名请求。在“我的发布”中打开共享文件夹放入一个普通文件。在设备页上方选择“本机共享”，选中文件后点“下载资源”即可走完整 HTTP 接收路径。
+- 下载页显示活动任务、实际字节和当前后台会话的最近 50 条结果。一次接收一个文件，临时文件完成后通过同盘硬链接发布，使用 NTFS，拒绝覆盖。SHA-256 是接收端计算的摘要。无目录打包、断点续传或跨后台重启的任务恢复。
 - 服务器页通过工作区 capabilities 和 health/ready 对照固定服务 ID 与公钥。连接成功后后台每分钟复查一次，无需窗口打开。不执行加入工作区、上传或写操作，不同步实时资源目录。当前只支持局域网和本机 IPv4 HTTP。
 
 ### 运行目录及范围
@@ -18,10 +18,12 @@ runtime/settings.json 的 server 对象包含 address（IPv4:端口）、id 和 
 ```powershell
 cargo build --locked --release --manifest-path prototype/Cargo.toml
 dotnet build tools/ServerChecks -c Release
-python prototype/snapshot.py <在线服务器绑定ID> dist/rust-ui/sample --covers 48
-Copy-Item prototype/target/release/rm-gallery.exe dist/rust-ui/RM-Gallery.exe
-python prototype/compare.py dist/rust-ui/sample
-python prototype/check_core.py prototype/target/release/rm-gallery.exe dist/rust-ui/sample
+python prototype/snapshot.py <在线服务器绑定ID> dist/rust-classic/sample --covers 48
+dotnet tools/ServerChecks/bin/Release/net10.0-windows/ResourceManager.ServerChecks.dll --gallery-reference dist/rust-classic/sample dist/rust-classic/review/wpf
+Copy-Item -LiteralPath dist/rust-classic/review/wpf/artwork -Destination dist/rust-classic/sample/artwork -Recurse
+Copy-Item prototype/target/release/rm-gallery.exe dist/rust-classic/RM-Gallery.exe
+python prototype/compare.py dist/rust-classic/sample
+python prototype/check_core.py prototype/target/release/rm-gallery.exe dist/rust-classic/sample
 ```
 
 原型的 --check-window <快照目录> 创建隐藏窗口并验证搜索框输入及清空。--bench <快照目录> [输出文件] 不显示窗口，使用同一绘制函数，输出文件为 1260×820 BGRA 原始像素。输出 JSON 含命中 ID，仅用作本机比对。WPF 使用 ServerChecks --gallery-snapshot <快照目录>，临时资料、离线绑定、实际 MainWindow 和 LibraryArtwork.Decode，不创建桌面集成。
@@ -61,3 +63,14 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 沿用正式客户端图标、224 像素侧栏、浅色渐变与蓝色选中标记。四个主入口纵向排列，资源目录放在导航下方，目录和内容均可拖动滚动。搜索右侧可以切换网格和列表，切换时保留目录、筛选和选择。传输中显示进度，任务结束后仅留一条结果，接收记录仍保留摘要。
 
 0.4 原型与仍在使用的 0.3 原型分目录，首次试用不要复制旧目录下的 control.json、core.lock 或设备 ID。四页预览来自隐藏窗口调用的实际绘制函数，原生搜索控件在离屏输出中使用相同位置的文本代替。
+
+
+## 0.5.0 · 原版界面及交互对照
+
+- 基于正式版 MainWindow.xaml、Surfaces.xaml、LibraryTilePanel 和 MainWindow.Motion，按 1260 × 820 的 WPF 离屏结果检查结构。左侧工作空间宽 224，目录默认宽 232，可拖动。默认尺寸下资源卡片区域为 470 × 530，右侧常驻详情为 282 × 530。宽度改变时优先保留目录和详情的可用尺寸。
+- 恢复目录折叠、横纵滚动、可输入的分类及标签筛选、我的资源、SkillsHub、引用跳转、标签按钮和版本选择。保留 0.4 的列表模式。发布者映射来自本地快照的 display.json，未提供身份时禁用“我的资源”。版本记录是快照信息，无法下载原件或写入工作区。
+- 设备、我的发布、资源库、下载、服务器已接入原型功能。我的发布仅查看独立共享目录。其他页面及正式写操作保留位置并置灰，底部提示范围。版本卡不检查正式更新。窗口关闭不停止共享，使用右下角独立退出按钮结束后台。
+- 切页 180 ms、快速切页不重播，按钮和选中反馈 235 ms。按系统动画及高对比度设置关闭动效。滚轮按 0.68 缩放，逐帧移动剩余距离的 24%；Shift+滚轮横向浏览长目录。隐藏窗口验证实际绘制的普通、悬停、按下、取消、选中及禁用状态，稳态画面按控件区域比对。
+- --gallery-reference 导出原 WPF 四页、布局坐标和八类正式插图，输出须为新目录。复测 Rust 画面可将 RM_PREVIEW_DIR 设为已建的临时目录后运行 --check-window；page0 至 page3 的原始像素用 1260 × 820、BGRX 解读。compare-ui.html 的左侧使用 wpf/{library,devices,servers,downloads}.png 或 v04/page0.png 至 page3.png，右侧使用 rust/page0.png 至 page3.png。部署时将模板作为同级 index.html。图像内可能含设备和网络信息，不入库。
+- 复验用 322 项、33 目录、273 处引用、48 张真实封面。五轮中位数：Rust 首次文字卡片 29.25 ms，可见区六张图就绪 69.69 ms，搜索 11.51 ms，滚动等图 21.22 ms，工作集 27.87 MiB；WPF 预载 48 张后首次绘制 417.06 ms，搜索 50.37 ms，滚动 21.60 ms，工作集 309.19 MiB。Rust 单独串行解码 48 张为 201.22 ms，WPF 为 86.97 ms。口径与功能范围不同，不推算整机帧率或正式版占用。
+- 另验 1010 × 670、1600 × 940 及 100%、125%、150%、200% 离屏绘制和命中区域，双端回环传输 16 MiB、同名保护、截断清理、离开并重开界面复用核心。可见桌面的多显示器切换、输入法候选、实际拖动手感和跨物理设备传输仍待验收。

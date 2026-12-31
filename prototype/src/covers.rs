@@ -20,6 +20,7 @@ pub struct Covers {
     root: PathBuf,
     pub entries: HashMap<usize, (Image, u64)>,
     missing: HashSet<usize>,
+    pub defaults: HashMap<&'static str, Image>,
     tick: u64,
     pub pending: bool,
 }
@@ -55,11 +56,35 @@ impl Covers {
             root: dir.into(),
             entries: HashMap::new(),
             missing: HashSet::new(),
+            defaults: [
+                "模型",
+                "图像",
+                "音频",
+                "代码模块",
+                "软件",
+                "插件",
+                "Skill",
+                "其他",
+            ]
+            .into_iter()
+            .filter_map(|k| {
+                let file = dir.join("artwork").join(format!("{k}.png"));
+                if !file.is_file() {
+                    return None;
+                }
+                Image::load(&file).map(|img| (k, img))
+            })
+            .collect(),
             tick: 0,
             pending: false,
         }
     }
-    pub fn update(&mut self, c: &Catalog, range: std::ops::Range<usize>) -> bool {
+    pub fn update(
+        &mut self,
+        c: &Catalog,
+        range: std::ops::Range<usize>,
+        selected: Option<usize>,
+    ) -> bool {
         self.tick += 1;
         let mut changed = false;
         for (id, img) in self.rx.try_iter() {
@@ -77,7 +102,7 @@ impl Covers {
         }
         let count = range.len();
         self.pending = false;
-        for &id in &c.hits[range] {
+        for id in selected.into_iter().chain(c.hits[range].iter().copied()) {
             if let Some(entry) = self.entries.get_mut(&id) {
                 entry.1 = self.tick;
                 continue;
@@ -97,7 +122,7 @@ impl Covers {
             }
         }
         // Keep the visible set and up to 12 recently used cards; no stale work queue.
-        while self.entries.len() > count + 12 {
+        while self.entries.len() > count + 12 + usize::from(selected.is_some()) {
             let oldest = *self.entries.iter().min_by_key(|(_, v)| v.1).unwrap().0;
             self.entries.remove(&oldest);
         }

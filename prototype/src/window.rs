@@ -1,0 +1,558 @@
+//! Native window surface. Hidden checks use the same routing and never post input to the desktop.
+use crate::draw::{logical, scale};
+use crate::{
+    Gallery,
+    draw::{Frame, wide},
+    service::Bridge,
+    ui::{Action as A, Area},
+};
+use std::{
+    cell::RefCell,
+    ptr::{null, null_mut},
+};
+use windows_sys::Win32::UI::Controls::{EM_SETLIMITTEXT, EM_SETSEL};
+use windows_sys::Win32::UI::HiDpi::*;
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Gdi::*,
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+};
+const WM_MOUSELEAVE: u32 = 0x02a3;
+thread_local! {static UI:RefCell<Option<Gallery>>=const{RefCell::new(None)};}
+fn with<R>(op: impl FnOnce(&mut Gallery) -> R) -> Option<R> {
+    UI.with(|cell| cell.try_borrow_mut().ok()?.as_mut().map(op))
+}
+impl Gallery {
+    pub fn pointer_down(&mut self, x: i32, y: i32) {
+        self.motion.stop();
+        self.hot = self.layout.at(x, y).map(|s| s.id);
+        self.pressed = self.layout.at(x, y).filter(|s| s.enabled).map(|s| s.id);
+        if let Some(
+            id @ (A::Refresh
+            | A::Discover
+            | A::Get
+            | A::Folder
+            | A::OpenDownloads
+            | A::Connect
+            | A::Help
+            | A::Chip(_)
+            | A::Stop),
+        ) = self.pressed
+        {
+            self.motion.begin_effect(id, std::time::Instant::now());
+        }
+        match self.pressed {
+            Some(A::Grip) => self.drag_anchor = x - self.geometry().navigation.right(),
+            Some(A::Scroll(area)) => {
+                if let Some(sc) = self.layout.scroll(area) {
+                    self.drag_anchor = if sc.thumb.inside(x, y) {
+                        sc.along(x, y) - sc.thumb_start()
+                    } else {
+                        sc.thumb_size() / 2
+                    };
+                    self.set_off(area, sc.position(sc.along(x, y) - self.drag_anchor));
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
+        match self.pressed {
+            Some(A::Grip) => {
+                self.drag_width(x - self.drag_anchor);
+                return true;
+            }
+            Some(A::Scroll(area)) => {
+                if let Some(sc) = self.layout.scroll(area) {
+                    self.set_off(area, sc.position(sc.along(x, y) - self.drag_anchor));
+                }
+                return true;
+            }
+            _ => {}
+        }
+        let next = self.layout.at(x, y).map(|s| s.id);
+        let changed = next != self.hot;
+        self.hot = next;
+        changed
+    }
+    pub fn pointer_up(&mut self, x: i32, y: i32) -> Option<A> {
+        let id = self.pressed.take()?;
+        if self
+            .layout
+            .at(x, y)
+            .is_some_and(|s| s.id == id && s.enabled)
+            && !matches!(id, A::Scroll(_) | A::Grip)
+        {
+            self.activate(id);
+            if matches!(id, A::Card(_) | A::File(_) | A::History(_) | A::Peer(_)) {
+                self.motion.begin_effect(id, std::time::Instant::now());
+            }
+            return Some(id);
+        }
+        None
+    }
+    pub fn resize(&mut self, w: i32, h: i32) {
+        self.resize_px(w, h, 96);
+    }
+    pub fn resize_px(&mut self, w: i32, h: i32, dpi: u32) {
+        if w == self.frame.pw && h == self.frame.ph && self.frame.dpi == dpi {
+            return;
+        }
+        self.motion.stop();
+        let old = self.geometry();
+        self.frame = Frame::physical(w, h, dpi);
+        self.keep_anchor(&old);
+    }
+}
+unsafe fn borders(hwnd: HWND, x: i32, y: i32) -> LRESULT {
+    let mut pt = POINT { x, y };
+    ScreenToClient(hwnd, &mut pt);
+    let mut bounds = RECT::default();
+    GetClientRect(hwnd, &mut bounds);
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let (x, y) = (logical(pt.x, dpi), logical(pt.y, dpi));
+    bounds.right = logical(bounds.right, dpi);
+    bounds.bottom = logical(bounds.bottom, dpi);
+    if IsZoomed(hwnd) == 0 {
+        let bottom = y >= bounds.bottom - 5;
+        if x < 5 {
+            return (if y < 8 {
+                HTTOPLEFT
+            } else if bottom {
+                HTBOTTOMLEFT
+            } else {
+                HTLEFT
+            }) as isize;
+        }
+        if x >= bounds.right - 5 {
+            return (if y < 8 {
+                HTTOPRIGHT
+            } else if bottom {
+                HTBOTTOMRIGHT
+            } else {
+                HTRIGHT
+            }) as isize;
+        }
+        if y < 5 {
+            return HTTOP as isize;
+        }
+        if bottom {
+            return HTBOTTOM as isize;
+        }
+    }
+    if y < 36 && x < bounds.right - 145 {
+        HTCAPTION as isize
+    } else {
+        HTCLIENT as isize
+    }
+}
+unsafe fn sync_editor(hwnd: HWND, g: &mut Gallery) {
+    let edit = GetDlgItem(hwnd, 1);
+    if edit.is_null() {
+        return;
+    }
+    if !g.editing {
+        if g.input_visible {
+            ShowWindow(edit, SW_HIDE);
+            g.input_visible = false;
+        }
+        return;
+    }
+    if let Some(r) = g.layout.edit {
+        if !g.input_visible {
+            let content = if g.menu.is_some() {
+                &g.candidate
+            } else {
+                &g.catalog.filters[2]
+            };
+            SetWindowTextW(edit, wide(content).as_ptr());
+            g.input_visible = true;
+            let r = g.frame.scaled(r);
+            MoveWindow(edit, r.x, r.y, r.w, r.h, 1);
+            ShowWindow(edit, SW_SHOWNA);
+            if IsWindowVisible(hwnd) != 0 {
+                SetFocus(edit);
+            }
+            SendMessageW(edit, EM_SETSEL, 0, -1);
+        }
+    }
+}
+unsafe fn command(hwnd: HWND, action: A) {
+    match action {
+        A::Close => {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+        A::Max => {
+            ShowWindow(
+                hwnd,
+                if IsZoomed(hwnd) != 0 {
+                    SW_RESTORE
+                } else {
+                    SW_MAXIMIZE
+                },
+            );
+        }
+        A::Min => {
+            ShowWindow(hwnd, SW_MINIMIZE);
+        }
+        _ => {}
+    }
+}
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let x = l as i16 as i32;
+    let y = (l >> 16) as i16 as i32;
+    match msg {
+        WM_SETTINGCHANGE => {
+            with(|g| {
+                g.motion.enabled = crate::motion::Motion::allowed();
+                if !g.motion.enabled {
+                    g.motion.stop();
+                }
+            });
+            return DefWindowProcW(hwnd, msg, w, l);
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            return 0;
+        }
+        WM_NCCALCSIZE => {
+            if w != 0 && IsZoomed(hwnd) != 0 {
+                let layout = &mut *(l as *mut NCCALCSIZE_PARAMS);
+                let mut monitor = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if GetMonitorInfoW(
+                    MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                    &mut monitor,
+                ) != 0
+                {
+                    layout.rgrc[0] = monitor.rcWork;
+                }
+            }
+            return 0;
+        }
+        WM_NCHITTEST => return borders(hwnd, x, y),
+        WM_NCACTIVATE => return DefWindowProcW(hwnd, msg, w, -1),
+        WM_ERASEBKGND => return 1,
+        WM_GETMINMAXINFO => {
+            let dpi = GetDpiForWindow(hwnd).max(96);
+            (*(l as *mut MINMAXINFO)).ptMinTrackSize = POINT {
+                x: scale(1010, dpi),
+                y: scale(670, dpi),
+            };
+            return 0;
+        }
+        WM_SETCURSOR if l as u16 == HTCLIENT as u16 => {
+            let icon = with(|g| match g.pressed.or(g.hot) {
+                Some(A::Grip) => IDC_SIZEWE,
+                Some(A::Edit) => IDC_IBEAM,
+                _ => IDC_ARROW,
+            })
+            .unwrap_or(IDC_ARROW);
+            SetCursor(LoadCursorW(null_mut(), icon));
+            return 1;
+        }
+        WM_DPICHANGED => {
+            let bounds = *(l as *const RECT);
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+            return 0;
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let dc = BeginPaint(hwnd, &mut ps);
+            with(|g| {
+                if g.pages.tab == 0 {
+                    g.pump();
+                    if g.images.pending {
+                        SetTimer(hwnd, 1, 20, None);
+                    }
+                }
+                g.paint();
+                BitBlt(dc, 0, 0, g.frame.pw, g.frame.ph, g.frame.dc, 0, 0, SRCCOPY);
+                sync_editor(hwnd, g);
+            });
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_MOUSELEAVE
+        | WM_TIMER | WM_SIZE | WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_COMMAND => {}
+        _ => return DefWindowProcW(hwnd, msg, w, l),
+    }
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let (physical_w, physical_h) = (x, y);
+    let (x, y) = if msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL {
+        (x, y)
+    } else {
+        (logical(x, dpi), logical(y, dpi))
+    };
+    let mut action = None;
+    let redraw = with(|g| {
+        match msg {
+            WM_TIMER if w == crate::motion::FRAME as usize => {
+                g.advance(std::time::Instant::now());
+                if !g.motion.active() {
+                    KillTimer(hwnd, crate::motion::FRAME as usize);
+                }
+            }
+            WM_TIMER if w == 2 => {
+                if !g.pages.poll() {
+                    return false;
+                }
+                if g.pages.state["stopping"] == true {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+            }
+            WM_TIMER => {
+                let dirty = g.pages.tab == 0 && g.pump();
+                if !g.images.pending || g.pages.tab != 0 {
+                    KillTimer(hwnd, 1);
+                }
+                return dirty;
+            }
+            WM_SIZE if x >= 1010 && y >= 670 => {
+                g.maximized = IsZoomed(hwnd) != 0;
+                g.resize_px(physical_w, physical_h, dpi);
+                let edit = GetDlgItem(hwnd, 1);
+                if !edit.is_null() {
+                    SendMessageW(edit, WM_SETFONT, g.frame.fonts[0] as usize, 0);
+                    if g.input_visible {
+                        g.paint();
+                        if let Some(r) = g.layout.edit {
+                            let r = g.frame.scaled(r);
+                            MoveWindow(edit, r.x, r.y, r.w, r.h, 1);
+                        }
+                    }
+                }
+            }
+            WM_LBUTTONDOWN => {
+                g.pointer_down(x, y);
+                if g.pressed.is_some() {
+                    SetCapture(hwnd);
+                }
+                if g.editing && g.pressed.is_none() {
+                    g.dismiss();
+                }
+            }
+            WM_LBUTTONUP => {
+                let editing = g.editing;
+                action = g.pointer_up(x, y);
+                if editing && !matches!(action, None | Some(A::Backdrop)) {
+                    ShowWindow(GetDlgItem(hwnd, 1), SW_HIDE);
+                    g.input_visible = false;
+                }
+                if GetCapture() == hwnd {
+                    ReleaseCapture();
+                }
+            }
+            WM_CAPTURECHANGED => g.pressed = None,
+            WM_MOUSEMOVE => {
+                let changed = g.pointer_move(x, y);
+                if changed {
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    TrackMouseEvent(&mut track);
+                }
+                return changed;
+            }
+            WM_MOUSELEAVE => g.hot = None,
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                let mut pt = POINT { x, y };
+                ScreenToClient(hwnd, &mut pt);
+                let horizontal = msg == WM_MOUSEHWHEEL || GetKeyState(VK_SHIFT as i32) < 0;
+                let delta = (w >> 16) as i16 as i32 * if msg == WM_MOUSEHWHEEL { -1 } else { 1 };
+                g.wheel(logical(pt.x, dpi), logical(pt.y, dpi), delta, horizontal);
+            }
+            WM_COMMAND if w >> 16 == EN_CHANGE as usize && w & 65535 == 1 && g.editing => {
+                let mut buf = [0; 513];
+                let n = GetWindowTextW(l as HWND, buf.as_mut_ptr(), 513);
+                g.input(&String::from_utf16_lossy(&buf[..n.max(0) as usize]));
+            }
+            _ => return false,
+        }
+        if g.motion.active() && msg != WM_TIMER {
+            SetTimer(hwnd, crate::motion::FRAME as usize, 16, None);
+        }
+        true
+    })
+    .unwrap_or(false);
+    if redraw {
+        InvalidateRect(hwnd, null(), 0);
+    }
+    if let Some(id) = action {
+        command(hwnd, id);
+    }
+    0
+}
+unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
+    use windows_sys::Win32::UI::Input::Ime::*;
+    let edit = GetDlgItem(hwnd, 1);
+    if GetFocus() == edit {
+        let ime = ImmGetContext(edit);
+        if !ime.is_null() {
+            let composing = ImmGetCompositionStringW(ime, GCS_COMPSTR, null_mut(), 0) > 0;
+            ImmReleaseContext(edit, ime);
+            if composing {
+                return false;
+            }
+        }
+        if key == VK_A && GetKeyState(VK_CONTROL as i32) < 0 {
+            SendMessageW(edit, EM_SETSEL, 0, -1);
+            return true;
+        }
+    }
+    let handled = with(|g| {
+        if key == VK_ESCAPE {
+            g.dismiss();
+        } else if g.menu.is_some() && matches!(key, VK_UP | VK_DOWN) {
+            g.move_option(if key == VK_UP { -1 } else { 1 });
+        } else if (g.editing || g.menu.is_some()) && key == VK_RETURN {
+            g.commit_input();
+        } else if key == VK_F && GetKeyState(VK_CONTROL as i32) < 0 && g.pages.tab == 0 {
+            g.activate(A::Edit);
+            if g.input_visible {
+                ShowWindow(GetDlgItem(hwnd, 1), SW_HIDE);
+                g.input_visible = false;
+            }
+        } else if g.editing || g.menu.is_some() {
+            return false;
+        } else if g.pages.tab == 0 {
+            let cols = g.geometry().cols;
+            match key {
+                VK_F5 => g.activate(A::Refresh),
+                VK_UP => g.move_selection(-cols),
+                VK_DOWN => g.move_selection(cols),
+                VK_LEFT => g.move_selection(-1),
+                VK_RIGHT => g.move_selection(1),
+                VK_HOME => g.move_selection(-1_000_000),
+                VK_END => g.move_selection(1_000_000),
+                VK_PRIOR => g.set_off(Area::Grid, g.off(Area::Grid) - g.geometry().grid.h),
+                VK_NEXT => g.set_off(Area::Grid, g.off(Area::Grid) + g.geometry().grid.h),
+                _ => return false,
+            }
+        } else {
+            return false;
+        }
+        true
+    })
+    .unwrap_or(false);
+    if handled {
+        InvalidateRect(hwnd, null(), 0);
+    }
+    handled
+}
+pub unsafe fn show(mut g: Gallery) {
+    let arg = std::env::args_os().nth(1);
+    let check_core = arg.as_deref().is_some_and(|x| x == "--check-core");
+    let hidden = check_core || arg.as_deref().is_some_and(|x| x == "--check-window");
+    if !hidden {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let dpi = if hidden {
+        96
+    } else {
+        GetDpiForSystem().max(96)
+    };
+    g.motion.enabled = !hidden && crate::motion::Motion::allowed();
+    if !hidden || check_core {
+        g.pages.bridge = Some(Bridge::connect(g.pages.root.clone()));
+    }
+    UI.with(|s| s.replace(Some(g)));
+    let class = wide("ResourceManager.Rust.IsolatedShell");
+    let instance = GetModuleHandleW(null());
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(proc),
+        hInstance: instance,
+        lpszClassName: class.as_ptr(),
+        hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+        hIcon: with(|g| CopyIcon(g.frame.logo)).unwrap_or(null_mut()),
+        ..Default::default()
+    };
+    RegisterClassW(&wc);
+    let title = format!("资源管理器   ·   Rust {}", crate::APP_VERSION);
+    let hwnd = CreateWindowExW(
+        0,
+        class.as_ptr(),
+        wide(&title).as_ptr(),
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+        CW_USEDEFAULT,
+        CW_USEDEFAULT,
+        scale(1260, dpi),
+        scale(820, dpi),
+        null_mut(),
+        null_mut(),
+        instance,
+        null(),
+    );
+    assert!(!hwnd.is_null());
+    let edit = CreateWindowExW(
+        0,
+        wide("EDIT").as_ptr(),
+        null(),
+        WS_CHILD | ES_AUTOHSCROLL as u32,
+        0,
+        0,
+        0,
+        0,
+        hwnd,
+        1 as HMENU,
+        instance,
+        null(),
+    );
+    assert!(!edit.is_null());
+    let font = with(|g| g.frame.fonts[0]).unwrap();
+    SendMessageW(edit, WM_SETFONT, font as usize, 0);
+    SendMessageW(edit, EM_SETLIMITTEXT, 512, 0);
+    if hidden {
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        with(|g| {
+            g.activate(A::Edit);
+            g.paint();
+            sync_editor(hwnd, g);
+        });
+        for q in ["机器人", ""] {
+            SetWindowTextW(edit, wide(q).as_ptr());
+            with(|g| {
+                assert_eq!(g.catalog.filters[2], q);
+                g.paint();
+            });
+        }
+        with(|g| {
+            g.dismiss();
+            sync_editor(hwnd, g);
+            crate::checks::window(g);
+        });
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        DestroyWindow(hwnd);
+    } else {
+        SetTimer(hwnd, 2, 200, None);
+        ShowWindow(hwnd, SW_SHOW);
+    }
+    let mut msg = MSG::default();
+    while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+        if msg.message == WM_KEYDOWN
+            && (msg.hwnd == hwnd || msg.hwnd == edit)
+            && shortcut(hwnd, msg.wParam as u16)
+        {
+            continue;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    UI.with(|s| s.replace(None));
+    UnregisterClassW(class.as_ptr(), instance);
+    DestroyIcon(wc.hIcon);
+}

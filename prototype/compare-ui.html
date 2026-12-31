@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>资源管理器 · 原版与 Rust 界面对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#1b2b43;background:linear-gradient(150deg,#f8fafd,#edf3fa);min-height:100vh;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
+main{width:min(1308px,100%);margin:auto;padding:18px 24px}
+header,nav,.bar,.switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+h1{font-size:19px;margin:0 auto 0 0}
+button,select{font:500 14px inherit;font-family:inherit;font-size:14px;cursor:pointer;border:1px solid #d7e2f1;border-radius:9px;color:#29415f;background:linear-gradient(#fff,#f3f7fc);padding:8px 15px}
+button:hover{border-color:#82aaea}
+button:active{background:linear-gradient(#d0dff5,#ebf4ff)}
+button[aria-pressed=true]{color:white;border-color:#215ecc;background:linear-gradient(#326fdf,#215cca)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #9bbef8}
+.bar{justify-content:space-between;margin:18px 0 9px;color:#486184;font-size:14px}
+.bar b{font-size:15px;color:#2867d9}
+#view{position:relative;aspect-ratio:1260/820;overflow:hidden;border-radius:10px;background:linear-gradient(120deg,#fff,#e4ebf6);box-shadow:0 4px 16px #26467014;--divider:50%}
+img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+#before{clip-path:inset(0 calc(100% - var(--divider)) 0 0)}
+#rule{position:absolute;left:var(--divider);height:100%;width:2px;background:linear-gradient(#2258c9,#4297ff,#2258c9);box-shadow:0 0 0 1px #ffffffaa}
+#rule::after{content:"↔";position:absolute;top:46%;left:-15px;font-size:22px;color:#fff;width:32px;line-height:32px;text-align:center;border:1px solid #fff;border-radius:50%;background:linear-gradient(#387aea,#2054bb);box-shadow:0 4px 9px #19438d48}
+input{display:block;flex:1;cursor:ew-resize;accent-color:#2867d9}
+#view{touch-action:none;cursor:ew-resize;user-select:none}
+#view img{pointer-events:none}
+#controls{display:flex;gap:10px;margin:15px 0 0}
+p{font-size:13px;color:#53647b;line-height:1.7}
+</style>
+<main>
+<header><h1>资源管理器 · 界面对照</h1><nav aria-label="切换页面"></nav></header>
+<div class="bar"><label>左侧　<select id="base"><option value="wpf">原版 WPF 1.19.5</option><option value="v04">旧原型 Rust 0.4</option></select></label><span>向左右拖动分界线</span><b>Rust 0.5　右侧</b></div>
+<div id="view"><img id="after" alt="Rust 0.5"><img id="before" alt="对照版本"><div id="rule"></div></div>
+<div id="controls"><button data-at="100">只看左侧</button><input aria-label="左侧占比" type="range" min="0" max="100" value="50"><button data-at="50">居中</button><button data-at="0">只看新版</button></div>
+<p>同为 1260 × 820 的实际离屏绘制。原版使用隔离资料，原型使用独立后台。版本、联网状态和只读权限可能不同。灰色入口尚未迁移。对照图仅保存在本机。</p>
+</main>
+<script>
+const $=s=>document.querySelector(s),view=$('#view'),range=$('input');
+const names=['资源库','设备','服务器','下载'],files=['library','devices','servers','downloads'];
+let page=0;
+function draw(){
+  const original=$('#base').value==='wpf';
+  $('#after').src='rust/page'+page+'.png';
+  $('#before').src=original?'wpf/'+files[page]+'.png':'v04/page'+page+'.png';
+  $('#before').alt=$('#base').selectedOptions[0].textContent+' '+names[page];
+  $('#after').alt='Rust 0.5 '+names[page];
+  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(page===i)));
+}
+function set(n){
+  range.value=n;view.style.setProperty('--divider',range.value+'%');
+  $('#rule').hidden=Number(range.value)===0||Number(range.value)===100;
+}
+function move(e){const b=view.getBoundingClientRect();set(Math.min(100,Math.max(0,(e.clientX-b.left)*100/b.width)))}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);move(e)};
+view.onpointermove=e=>{if(view.hasPointerCapture(e.pointerId))move(e)};
+range.oninput=()=>set(range.value);
+$('#base').onchange=draw;
+document.querySelectorAll('[data-at]').forEach(b=>b.onclick=()=>set(b.dataset.at));
+names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{page=i;draw()};$('nav').appendChild(b)});
+draw();
+</script>
+</html>
