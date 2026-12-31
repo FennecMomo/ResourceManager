@@ -110,6 +110,79 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     let b = &b;
     let sid = arg(b, "id")?;
     let save = |v: &V| json!({"serverId":sid,"project":display(h,b,v)});
+    if op == "ui_create_project" {
+        let mut draft = a.clone();
+        let mode = text(&a["localMode"]);
+        if draft["folderId"] == "" {
+            draft["folderId"] = V::Null;
+        }
+        let alias = text(&a["personalAlias"]).trim();
+        if alias.chars().count() > 80 || alias.chars().any(char::is_control) {
+            return Err("个人备注名无效".into());
+        }
+        let personal = if flag(a, "inheritDirectory") {
+            None
+        } else {
+            Some(directory(text(&a["personalDirectory"]))?)
+        };
+        if mode != "remote" {
+            let path = validate_path(h, a)?;
+            if h.store
+                .list("checkouts")
+                .iter()
+                .any(|r| local::same(&path, Path::new(text(&r["path"]))))
+            {
+                return Err("此目录已关联其他项目，请先解除原关联或选择另一个目录。".into());
+            }
+            if git::runtime(h)["stage"] != "ready" {
+                return Err("Git 和 Git LFS 未就绪".into());
+            }
+            if mode == "existing" {
+                let local = Repo::local(h, path);
+                local.ensure_root()?;
+                let branch = local.run(&["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+                if branch.is_empty() {
+                    return Err("请先切换到分支".into());
+                }
+                draft["defaultBranch"] = json!(branch);
+            } else if mode == "init" {
+                if path.join(".git").exists() {
+                    return Err("此目录已有仓库，请选择关联已有 Git 仓库。".into());
+                }
+                let Some(parent) = path.ancestors().find(|q| q.is_dir()) else {
+                    return Err("无法创建本机工程目录".into());
+                };
+                if Repo::local(h, parent.into())
+                    .run(&["rev-parse", "--show-toplevel"])
+                    .is_ok()
+                {
+                    return Err("不能在另一个 Git 仓库内部初始化".into());
+                }
+            } else {
+                return Err("本地工程模式无效".into());
+            }
+        }
+        let mut result = execute(h, "project_create", &draft)?;
+        let key = arg(&result["project"], "id")?.to_owned();
+        if !alias.is_empty() || personal.is_some() {
+            let name = format!("organization:{}:{key}", arg(b, "serverIdentity")?);
+            if let Err(e) = h
+                .store
+                .put(&name, json!({"alias":alias,"directory":personal}))
+            {
+                result["personalError"] = json!(e.to_string());
+            }
+        }
+        if mode != "remote" {
+            draft["projectId"] = json!(key);
+            draft["initialize"] = json!(mode == "init");
+            match execute(h, "project_attach", &draft) {
+                Ok(checkout) => result["checkout"] = checkout,
+                Err(e) => result["attachError"] = json!(e.to_string()),
+            }
+        }
+        return Ok(result);
+    }
     if op == "project_create" {
         let draft = json!({"name":arg(a,"name")?,"description":text(&a["description"]),"defaultBranch":a["defaultBranch"].as_str().unwrap_or("main"),
             "folderId":a["folderId"],"teamAlias":text(&a["teamAlias"]),"teamDirectory":directory(text(&a["teamDirectory"]))?});
@@ -277,6 +350,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
         .into_iter()
         .find(|c| text(&c["path"]).eq_ignore_ascii_case(&path.to_string_lossy()));
     let mut repo = Repo::local(h, path.clone());
+    repo.cancel = a["_gitTask"].as_str().map(str::to_owned);
     repo.remote = format!("rm-{}", &key[..10]);
     repo.url = workspace::url(b, &format!("{route}.git"))?;
     if matches!(op, "project_attach" | "project_clone") {

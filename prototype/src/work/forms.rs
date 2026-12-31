@@ -206,6 +206,17 @@ impl Gallery {
         c.layout.choices.insert(key, opts);
     }
     pub fn form(&self, c: &mut Canvas, d: &Dialog) {
+        if matches!(
+            d.op,
+            "ui_create_project"
+                | "arrangeProject"
+                | "project_attach"
+                | "project_clone"
+                | "project_request_access"
+        ) {
+            self.project_editor(c, d);
+            return;
+        }
         let f = c.f;
         let width = if d.fields.is_empty() {
             462

@@ -80,6 +80,14 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_create_project" => projects::execute(h, op, a),
+        "ui_cancel_git" => {
+            let key = require_id(arg(a, "taskId")?)?;
+            if h.active(&format!("git-txn:{key}")) == true {
+                h.set_active(&format!("cancel-git:{key}"), json!(true));
+            }
+            Ok(json!({"cancelRequested":true}))
+        }
         "ui_send_cards" => {
             if library::rows(a, "deviceIds").is_empty() {
                 return Err("请先选择收件设备".into());

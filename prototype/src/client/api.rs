@@ -220,7 +220,16 @@ pub fn dispatch(h: &Hub, op: &str, args: &V) -> Result<V> {
 pub fn invoke(h: &Hub, cmd: &V) -> V {
     let op = text(&cmd["command"]);
     let args = &cmd["arguments"];
-    match dispatch(h, op, args) {
+    let task = args["_gitTask"].as_str().filter(|t| require_id(t).is_ok());
+    if let Some(key) = task {
+        h.set_active(&format!("git-txn:{key}"), json!(true));
+    }
+    let result = dispatch(h, op, args);
+    if let Some(key) = task {
+        h.remove_active(&format!("git-txn:{key}"));
+        h.remove_active(&format!("cancel-git:{key}"));
+    }
+    match result {
         Ok(v) => json!({"success":true,"data":v,"revision":h.store.revision()}),
         Err(e) => json!({"success":false,"error":e.to_string()}),
     }

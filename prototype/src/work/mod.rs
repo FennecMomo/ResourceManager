@@ -8,6 +8,7 @@ mod pages;
 mod personal;
 pub mod platform;
 mod progress;
+mod project_form;
 mod projects;
 mod review;
 mod settings;
@@ -492,13 +493,20 @@ impl Gallery {
             self.reload_tab();
         }
     }
-    pub fn submit(&mut self, command: &'static str, args: V) {
+    pub fn submit(&mut self, command: &'static str, mut args: V) {
         if self.work.wait("write") {
             self.notice = "请等待当前操作完成".into();
             return;
         }
         self.work.error.clear();
         self.notice = "正在处理…".into();
+        if matches!(
+            command,
+            "project_clone" | "project_fetch" | "project_push" | "project_pull"
+        ) {
+            self.work.selection["gitTask"] = json!(crate::service::random_id());
+            args["_gitTask"] = self.work.selection["gitTask"].clone();
+        }
         self.rpc("write", command, args);
     }
     pub fn present(&mut self, dialog: Dialog) {
@@ -648,9 +656,18 @@ impl Gallery {
             "upload_to_server" => {
                 self.panel("uploads");
             }
-            "ui_arrange_project" | "project_create" | "project_organize" | "project_archive"
-            | "project_set_member" => {
-                if cmd == "project_create" {
+            "ui_create_project" | "ui_arrange_project" | "project_create" | "project_organize"
+            | "project_archive" | "project_set_member" => {
+                if matches!(cmd, "project_create" | "ui_create_project") {
+                    self.notice = if let Some(error) = data["attachError"].as_str() {
+                        format!("仓库已创建，本地关联失败    {error}")
+                    } else if let Some(err) = data["personalError"].as_str() {
+                        format!("仓库已创建，保存备注失败    {err}")
+                    } else if data["checkout"].is_object() {
+                        "目录已关联。推送前请核对分支和提交。".into()
+                    } else {
+                        "已创建项目".into()
+                    };
                     self.reset_project();
                     self.work.selection["project"] = data["project"]["id"].clone();
                 }
@@ -701,6 +718,7 @@ impl Gallery {
                 self.work.selection["aiOut"] = json!(true);
                 self.work.selection["aiId"] = data["id"].clone();
             }
+            "project_request_access" => self.notice = "申请已提交，请等待项目管理员处理。".into(),
             "check_updates" => self.work.responses["clientOffers"] = data.clone(),
             "library_publish"
             | "library_commit"
@@ -805,6 +823,9 @@ impl Gallery {
                 continue;
             } else {
                 self.work.pending.remove(topic);
+            }
+            if topic == "write" {
+                self.work.selection["gitTask"] = V::Null;
             }
             let data = match result {
                 Ok(v) => v,

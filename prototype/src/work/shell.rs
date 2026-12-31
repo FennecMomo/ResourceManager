@@ -94,6 +94,10 @@ impl Gallery {
     }
     pub fn choose(&mut self, key: &'static str, value: &str) {
         if self.work.dialog.is_some() {
+            if matches!(key, "personalPathMode" | "teamPathMode") {
+                self.project_directory(key, value);
+                return;
+            }
             self.work.set(key, json!(value));
             return;
         }
@@ -323,7 +327,8 @@ impl Gallery {
                 self.submit("ui_arrange_project", a);
                 return;
             }
-            "project_create" => {
+            "project_attach" => a["initialize"] = json!(a["localMode"] == "init"),
+            "project_create" | "ui_create_project" => {
                 if a["folderId"] == "" {
                     a["folderId"] = V::Null;
                 }

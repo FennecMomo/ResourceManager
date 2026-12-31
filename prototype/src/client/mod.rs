@@ -14,6 +14,7 @@ pub mod local;
 pub mod mcp;
 pub mod peer;
 pub mod personal;
+pub mod process;
 pub mod projects;
 pub mod settings;
 pub mod share;

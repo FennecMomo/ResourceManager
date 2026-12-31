@@ -241,6 +241,12 @@ fn projects(g: &mut Gallery, t: &std::path::Path) {
     cancel(g);
     check(g, Cmd("gitNew", 0), true);
     press(g, "gitNew");
+    edit(g, "name", "新的实训");
+    frame(g, "git-create");
+    click(g, Chooser("localMode"));
+    click(g, Cmd("option", 2));
+    assert_eq!(g.work.value("localMode"), "init");
+    check(g, Cmd("applyForm", 0), false);
     cancel(g);
     click(g, Cmd("gitDir", 1));
     until(g, "directory", |g| !g.work.wait("projects"));
@@ -261,7 +267,9 @@ fn projects(g: &mut Gallery, t: &std::path::Path) {
     check(g, Cmd("gitAttach", 0), true);
     press(g, "gitAttach");
     g.external_file("path", t.join("本地仓库"));
-    click(g, Toggle("initialize"));
+    click(g, Chooser("localMode"));
+    click(g, Cmd("option", 1));
+    frame(g, "git-initialize");
     submit(g);
     until(g, "Git local state", |g| {
         !g.work.wait("projects") && !g.work.wait("gitState")

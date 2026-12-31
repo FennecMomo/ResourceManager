@@ -150,6 +150,16 @@ impl Gallery {
             Primary,
             can,
         );
+        if w.selection["gitTask"].is_string() && w.dialog.is_none() {
+            btn(
+                c,
+                rect(f.w - 119, 121, 100, 38),
+                "gitCancel",
+                "取消操作",
+                Secondary,
+                !w.wait("cancelGit"),
+            );
+        }
         let r = rect(
             g.grid.x,
             g.navigation.y,
@@ -689,16 +699,30 @@ impl Gallery {
                 .text("projectId", "项目编号"),
             ),
             "gitNew" => {
-                let mut folders = list_options(&[("", "不关联")]);
-                folders.extend(
-                    self.catalog
-                        .directories
-                        .iter()
-                        .map(|v| (text(&v["id"]).to_owned(), text(&v["path"]).to_owned())),
+                let draft = json!({"serverId":sid,"defaultBranch":"main","teamDirectory":w.selection["gitDir"],"inheritDirectory":true,"localMode":"remote"});
+                self.present(
+                    Dialog::new("ui_create_project", "新建 Git 项目", "创建", draft)
+                        .text("name", "项目名称")
+                        .text("defaultBranch", "默认分支")
+                        .text("folderId", "关联资源目录")
+                        .multi("description", "项目说明")
+                        .text("localMode", "本地工程")
+                        .path("path", "工程目录", true)
+                        .text("personalAlias", "备注名")
+                        .text("personalDirectory", "项目目录")
+                        .text("teamAlias", "团队备注名")
+                        .text("teamDirectory", "团队目录"),
                 );
-                self.present(Dialog::new("project_create","新建项目","新建",json!({"serverId":sid,"defaultBranch":"main","teamDirectory":w.selection["gitDir"]}))
-                    .text("name","项目名称").text("defaultBranch","默认分支").choose("folderId","关联资源目录",folders)
-                    .multi("description","项目说明").text("teamAlias","团队备注名").text("teamDirectory","团队目录（用 / 分层）"));
+            }
+            "gitCancel" => {
+                if w.selection["gitTask"].is_string() {
+                    self.rpc(
+                        "cancelGit",
+                        "ui_cancel_git",
+                        json!({"taskId":w.selection["gitTask"]}),
+                    );
+                    self.notice = "正在取消操作…".into();
+                }
             }
             "gitOpen" => {
                 let project = &list["projects"][i];
@@ -825,9 +849,10 @@ impl Gallery {
             "gitAttach" | "gitClone" => {
                 a["path"] = V::Null;
                 let form = if k == "gitAttach" {
+                    a["localMode"] = json!("existing");
                     Dialog::new("project_attach", "关联本地工程", "关联", a)
                         .path("path", "本机完整目录", true)
-                        .check("initialize", "将该目录初始化为 Git 仓库")
+                        .text("localMode", "本地工程")
                 } else {
                     Dialog::new("project_clone", "克隆项目", "克隆", a).path(
                         "path",

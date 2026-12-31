@@ -987,7 +987,78 @@ def batches(t):
         assert not list((a.folder/'private').iterdir())
         print('PASS multi upload, multi private messages, cancelled preparation and original files unchanged')
 
+def project_modes(t):
+    with workspace(t) as (address,_), Client(t/'a') as a,Client(t/'b') as b:
+        sid=a.rpc("add_server",name="本地",address=address)['id']
+        sid2=b.rpc("add_server",name="对照",address=address)['id']
+        args=dict(serverId=sid,defaultBranch="trunk",teamDirectory="项目/设备",teamAlias="机械臂",personalAlias="我的机械臂",personalDirectory="个人/近期",inheritDirectory=False)
+        project=a.rpc("ui_create_project",name="已有仓库",localMode='remote',**args)['project']
+        assert not project['checkouts']
+        root=t/'设备'
+        root.mkdir();(root/'示范.txt').write_bytes(b"trial")
+        made=a.rpc('ui_create_project',name='初始化',localMode='init',path=str(root),**args)
+        assert made['checkout']['branch']=='trunk' and made['checkout']['path']==str(root),made
+        a.denied('ui_create_project',name='重复初始化',localMode='init',path=str(root),**args)
+        a.denied('ui_create_project',name='上级已是工程',localMode='init',path=str(root/'子项目'),**args)
+        a.denied('ui_create_project',name='错误目录',localMode='existing',path=str(t/'不存在'),**args)
+        a.denied('ui_create_project',name='重复绑定',localMode='existing',path=str(root),**args)
+        a.rpc("project_unlink",projectId=made["project"]["id"],serverId=sid,path=str(root))
+        known=a.rpc('ui_create_project',name='使用已有工程',localMode='existing',path=str(root),**{**args,'defaultBranch':'main'})
+        assert known['project']['defaultBranch']=='trunk',known
+        assert known['checkout']['path']==str(root)
+        listing=a.rpc("project_list",serverId=sid)
+        assert listing['total']==3
+        assert all(p['displayName']=='我的机械臂' and p['directory']=='个人/近期' for p in listing['projects'])
+        a.rpc('project_set_member',serverId=sid,projectId=project['id'],role='read',revision=project['revision'],deviceId=b.device)
+        other=b.rpc('project_list',serverId=sid2)['projects'][0]
+        assert other['displayName']=='机械臂' and other['directory']=='项目/设备'
+        print("PASS remote-only, init, existing Git, invalid targets rejected before create, detected branch, separate aliases and folders")
+
+def git_cancel(t):
+    """Own loopback server. Hold upload-pack advertisement until our native process is cancelled."""
+    import urllib.parse, concurrent.futures
+    with workspace(t) as (address,_):
+        peer=urllib.parse.urlsplit(address)
+        waiting=threading.Event();release=threading.Event()
+        class HoldGit(http.server.BaseHTTPRequestHandler):
+            def relay(self):
+                if '.git/info/refs' in self.path:
+                    waiting.set();release.wait(15);self.close_connection=True;return
+                body=self.rfile.read(int(self.headers.get('Content-Length',0)))
+                target=http.client.HTTPConnection('127.0.0.1',peer.port,timeout=10)
+                try:
+                    hdr={k:v for k,v in self.headers.items() if k.lower() not in {'host','connection','content-length','accept-encoding'}}
+                    target.request(self.command,self.path,body or None,hdr)
+                    res=target.getresponse();body=res.read()
+                    self.send_response(res.status)
+                    for k,v in res.getheaders():
+                        if k.lower() not in {'connection','content-length','transfer-encoding','date','server'}:self.send_header(k,v)
+                    self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+                finally:target.close()
+            do_GET=do_POST=do_PUT=do_DELETE=do_PATCH=relay
+            def log_message(self,*args):pass
+        slow=http.server.ThreadingHTTPServer(('127.0.0.1',0),HoldGit)
+        threading.Thread(target=slow.serve_forever,daemon=True).start()
+        try:
+            with Client(t/'runtime',offlineUpdates=True) as a,concurrent.futures.ThreadPoolExecutor() as pool:
+                server=a.rpc('add_server',name="取消实验",address="http://127.0.0.1:"+str(slow.server_port))['id']
+                project=a.rpc('project_create',serverId=server,name='取消实验')['project']['id']
+                dest=t/'克隆目标'
+                key=os.urandom(16).hex()
+                clone=pool.submit(a.rpc,'project_clone',serverId=server,projectId=project,path=str(dest),_gitTask=key)
+                try:
+                    if not waiting.wait(12):raise AssertionError(clone.result(1) if clone.done() else 'no git traffic')
+                    a.rpc('ui_cancel_git',taskId=key)
+                    try:clone.result(5)
+                    except ValueError as err:assert '已取消' in str(err),err
+                    else:raise AssertionError("cancel did not prevent clone")
+                    assert not dest.exists() and not list(t.glob(".rm-clone-*"))
+                    assert a.rpc('project_list',serverId=server)['projects'][0]['id']==project
+                finally:release.set()
+        finally:release.set();slow.shutdown();slow.server_close()
+    print('PASS cancel only the trial Git clone, no temporary checkout or damage to server project')
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
-        with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop') else ROOT.parent/'dist')) as d:
+        with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop','project_modes') else ROOT.parent/'dist')) as d:
             globals()[check](Path(d))

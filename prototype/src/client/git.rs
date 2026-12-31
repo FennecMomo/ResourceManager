@@ -134,6 +134,7 @@ pub struct Repo<'a> {
     pub remote: String,
     pub url: String,
     secret: Option<String>,
+    pub cancel: Option<String>,
 }
 impl<'a> Repo<'a> {
     pub fn local(h: &'a Hub, path: PathBuf) -> Self {
@@ -143,6 +144,7 @@ impl<'a> Repo<'a> {
             remote: String::new(),
             url: String::new(),
             secret: None,
+            cancel: None,
         }
     }
     pub fn auth(&mut self, b: &V, project: &str) -> Result<()> {
@@ -250,6 +252,43 @@ impl<'a> Repo<'a> {
         for (i, (k, v)) in set.iter().enumerate() {
             cmd.env(format!("GIT_CONFIG_KEY_{i}"), k)
                 .env(format!("GIT_CONFIG_VALUE_{i}"), v);
+        }
+        // Mutating local commands such as commit/merge finish atomically. A cancel
+        // during network I/O applies only to the child process tree this request owns.
+        let network = matches!(args.first(), Some(&"clone" | &"fetch" | &"push"))
+            || args.first() == Some(&"lfs")
+                && matches!(args.get(1), Some(&"fetch" | &"push" | &"pull"));
+        if let Some(key) = &self.cancel
+            && network
+        {
+            let canceled = || {
+                self.h.quitting.load(Ordering::Acquire)
+                    || self.h.active(&format!("cancel-git:{key}")) == true
+            };
+            if canceled() {
+                return Err("操作已取消".into());
+            }
+            let job = process::OwnedJob::create()?;
+            let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            if job.add(&child).is_err() {
+                return Ok(child.wait_with_output()?);
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(child.wait_with_output());
+            });
+            loop {
+                match rx.recv_timeout(Duration::from_millis(75)) {
+                    Ok(output) => return Ok(output?),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if canceled() => {
+                        job.cancel();
+                        let _ = rx.recv_timeout(Duration::from_secs(5));
+                        return Err("操作已取消，请刷新确认本地与服务器状态".into());
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(_) => return Err("Git 进程意外退出".into()),
+                }
+            }
         }
         Ok(cmd.output()?)
     }
