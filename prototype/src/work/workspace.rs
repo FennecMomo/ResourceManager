@@ -2,7 +2,7 @@ use super::*;
 use crate::client::matches_query;
 
 impl Gallery {
-    fn server_choice(&self) -> &V {
+    pub(super) fn server_choice(&self) -> &V {
         self.work
             .rows("servers")
             .iter()
@@ -612,23 +612,16 @@ impl Gallery {
                 json!({"serverId":self.work.selection["deviceSource"]}),
             ),
             "upload" => {
-                let key = if self.pages.tab == 1 {
+                self.work.selection["uploadTo"] = if self.pages.tab == 1 {
                     self.work.selection["deviceSource"].clone()
                 } else {
                     b["id"].clone()
                 };
-                self.present(
-                    Dialog::new(
-                        "upload_to_server",
-                        "上传到服务器",
-                        "上传",
-                        json!({"serverId":key,"access":"Private"}),
-                    )
-                    .choose("serverId", "服务器", self.work.servers())
-                    .path("path", "文件或文件夹（也可直接输入）", false)
-                    .choose("access", "访问权限", super::pages::access_options())
-                    .set("allowedDeviceIds", "指定设备", self.work.names()),
-                );
+                self.offsets[Area::Options as usize] = 0;
+                self.work.picker = Some((
+                    "uploadFiles",
+                    list_options(&[("file", "上传文件…"), ("directory", "上传文件夹…")]),
+                ));
             }
             "uploads" => self.panel("uploads"),
             "storedAccess" | "deleteStored" => {

@@ -17,26 +17,47 @@ fn path(buf: &[u16]) -> PathBuf {
         &buf[..buf.iter().position(|x| *x == 0).unwrap_or(buf.len())],
     ))
 }
-unsafe fn pick(hwnd: HWND, folder: bool, save: Option<&str>) -> Option<PathBuf> {
-    let mut buf = vec![0u16; 32768];
+unsafe fn choose_files(hwnd: HWND, folder: bool, multiple: bool) -> Result<Vec<PathBuf>> {
+    use windows::Win32::{
+        Foundation::{ERROR_CANCELLED, HWND as Owner},
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        UI::Shell::{
+            FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+            FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+        },
+    };
+    let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+    let mut flags =
+        picker.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
     if folder {
-        let title = wide("选择文件夹");
-        let options = BROWSEINFOW {
-            hwndOwner: hwnd,
-            pszDisplayName: buf.as_mut_ptr(),
-            lpszTitle: title.as_ptr(),
-            ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX,
-            ..Default::default()
-        };
-        let selection = SHBrowseForFolderW(&options);
-        if selection.is_null() {
-            return None;
-        }
-        let ok = SHGetPathFromIDListW(selection, buf.as_mut_ptr());
-        CoTaskMemFree(selection.cast());
-        return (ok != 0).then(|| path(&buf));
+        flags |= FOS_PICKFOLDERS;
+    } else {
+        flags |= FOS_FILEMUSTEXIST;
     }
-    if let Some(name) = save {
+    if multiple {
+        flags |= FOS_ALLOWMULTISELECT;
+    }
+    picker.SetOptions(flags)?;
+    if let Err(e) = picker.Show(Some(Owner(hwnd))) {
+        if e.code() == ERROR_CANCELLED.to_hresult() {
+            return Ok(vec![]);
+        }
+        return Err(e.into());
+    }
+    let selection = picker.GetResults()?;
+    let mut result = Vec::new();
+    for i in 0..selection.GetCount()? {
+        let item = selection.GetItemAt(i)?;
+        let display = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let file = PathBuf::from(OsString::from_wide(display.as_wide()));
+        CoTaskMemFree(display.0.cast());
+        result.push(file);
+    }
+    Ok(result)
+}
+unsafe fn pick_save(hwnd: HWND, name: &str) -> Option<PathBuf> {
+    let mut buf = vec![0u16; 32768];
+    {
         for (out, c) in buf.iter_mut().take(260).zip(name.encode_utf16()) {
             *out = c
         }
@@ -49,21 +70,10 @@ unsafe fn pick(hwnd: HWND, folder: bool, save: Option<&str>) -> Option<PathBuf> 
         nFilterIndex: 1,
         lpstrFile: buf.as_mut_ptr(),
         nMaxFile: buf.len() as u32,
-        Flags: OFN_EXPLORER
-            | OFN_NOCHANGEDIR
-            | OFN_PATHMUSTEXIST
-            | if save.is_some() {
-                OFN_OVERWRITEPROMPT
-            } else {
-                OFN_FILEMUSTEXIST
-            },
+        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT,
         ..Default::default()
     };
-    let ok = if save.is_some() {
-        GetSaveFileNameW(&mut options)
-    } else {
-        GetOpenFileNameW(&mut options)
-    };
+    let ok = GetSaveFileNameW(&mut options);
     (ok != 0).then(|| path(&buf))
 }
 unsafe fn copy(hwnd: HWND, format: u32, bytes: &[u8]) -> bool {
@@ -121,19 +131,39 @@ pub unsafe fn paste_image(hwnd: HWND, path: &std::path::Path) -> Result<Option<P
     image.save(&temp)?;
     Ok(Some(temp))
 }
-pub unsafe fn drop_path(drop: HDROP) -> Option<PathBuf> {
-    let mut name = vec![0; 32768];
-    let len = DragQueryFileW(drop, 0, name.as_mut_ptr(), name.len() as u32);
+pub unsafe fn drop_paths(drop: HDROP) -> Vec<PathBuf> {
+    let count = DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0);
+    let mut files = vec![];
+    let mut name = vec![0u16; 32768];
+    for i in 0..count {
+        let len = DragQueryFileW(drop, i, name.as_mut_ptr(), name.len() as u32);
+        if len > 0 {
+            files.push(path(&name[..len as usize]));
+        }
+    }
     DragFinish(drop);
-    (len > 0).then(|| path(&name))
+    files
 }
-pub unsafe fn perform(hwnd: HWND, action: External) -> Result<Option<(&'static str, PathBuf)>> {
+pub unsafe fn perform(
+    hwnd: HWND,
+    action: External,
+) -> Result<Option<(&'static str, Vec<PathBuf>)>> {
     if IsWindowVisible(hwnd) == 0 {
         return Ok(None);
     }
     match action {
-        External::Choose(k, folder) => return Ok(pick(hwnd, folder, None).map(|p| (k, p))),
-        External::Save(k, name) => return Ok(pick(hwnd, false, Some(&name)).map(|p| (k, p))),
+        External::Choose(k, folder) => {
+            let files = choose_files(
+                hwnd,
+                folder,
+                matches!(
+                    k,
+                    "publishFiles" | "uploadFiles" | "chatFile" | "chatFolder" | "addAttachment"
+                ),
+            )?;
+            return Ok((!files.is_empty()).then_some((k, files)));
+        }
+        External::Save(k, name) => return Ok(pick_save(hwnd, &name).map(|p| (k, vec![p]))),
         External::Copy(s) => {
             let bytes = wide(&s)
                 .into_iter()

@@ -44,7 +44,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
         "devices":peers,"servers":servers["servers"],"conversations":messages["conversations"],
         "pending":personal::due(h),"notices":notifications(h),"reminders":h.store.list("resource-reminders"),
         "incoming":h.store.list("ai").into_iter().filter(|v|matches!(text(&v["state"]),"AwaitingApproval"|"Running"|"Ready"|"Sending")).count(),
-        "activeTransfers":transfer::active(h),"publications":h.store.list("resources"),"groups":h.store.list("groups"),
+        "fileBatch":batch::status(h),"activeTransfers":transfer::active(h),"publications":h.store.list("resources"),"groups":h.store.list("groups"),
         "favorites":h.store.list("favorites"),"downloads":tasks(h,"downloads"),"uploads":tasks(h,"uploads"),
         "software":software::list(h)["applications"]});
     match number(a, "tab", 0) {
@@ -80,6 +80,51 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_send_cards" => {
+            if library::rows(a, "deviceIds").is_empty() {
+                return Err("请先选择收件设备".into());
+            }
+            let mut count = 0;
+            let mut failures = Vec::new();
+            for target in library::rows(a, "deviceIds") {
+                let peer = h.peer(text(target))?;
+                let cmd = if library::rows(&peer, "capabilities")
+                    .iter()
+                    .any(|v| v == "chat-v1")
+                {
+                    "send_resource_card"
+                } else {
+                    "send_resource_reminder"
+                };
+                match chat::execute(
+                    h,
+                    cmd,
+                    &json!({"resourceId":a["resourceId"],"deviceId":target}),
+                ) {
+                    Ok(_) => count += 1,
+                    Err(e) => failures.push(format!("{}    {}", text(&peer["name"]), e)),
+                }
+            }
+            Ok(json!({"count":count,"failures":failures}))
+        }
+        "ui_publication_servers" => {
+            let mut count = 0;
+            let mut failures = Vec::new();
+            for s in h.store.list("servers") {
+                let checked = library::rows(a, "serverIds").contains(&s["id"]);
+                if checked == library::rows(a, "initial").contains(&s["id"]) {
+                    continue;
+                }
+                let req =
+                    json!({"serverId":s["id"],"kind":a["kind"],"id":a["id"],"enabled":checked});
+                match share::execute(h, "set_server_publication", &req) {
+                    Ok(_) => count += 1,
+                    Err(e) => failures.push(format!("{}    {}", text(&s["name"]), e)),
+                }
+            }
+            Ok(json!({"count":count,"failures":failures}))
+        }
+        "ui_start_files" | "ui_files" | "ui_cancel_files" => batch::dispatch(h, op, a),
         "ui_download_item" => library::execute(h, op, a),
         "ui_check_apps" => {
             let mut checked = 0;

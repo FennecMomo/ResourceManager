@@ -189,37 +189,7 @@ impl Gallery {
         }
     }
     pub fn private_file(&mut self, p: PathBuf) {
-        let dev = self.work.device();
-        if dev.is_empty() {
-            self.notice = "请先选择聊天设备".into();
-            return;
-        }
-        self.close_panel();
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        let img = p.extension().is_some_and(|s| {
-            matches!(
-                s.to_string_lossy().to_lowercase().as_str(),
-                "png" | "jpg" | "webp" | "jpeg" | "bmp" | "gif"
-            )
-        });
-        self.present(
-            Dialog::new(
-                "send_private_resource",
-                if img {
-                    "发送图片"
-                } else {
-                    "发送私有资源"
-                },
-                "发送",
-                json!({"deviceId":self.work.device(),"path":p,"mode":"Copy"}),
-            )
-            .note(format!("{}    ·    {}", name, p.display()))
-            .choose(
-                "mode",
-                "发送方式",
-                list_options(&[("Copy", "独立副本"), ("Reference", "引用原文件")]),
-            ),
-        );
+        self.prepare_files("private", vec![p]);
     }
     pub(super) fn chat_page(&self, c: &mut Canvas) {
         let f = c.f;

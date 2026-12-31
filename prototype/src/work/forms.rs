@@ -3,6 +3,7 @@ use super::*;
 pub enum FieldType {
     Text,
     Paragraph,
+    Mode,
     Select(Vec<(String, String)>),
     Check,
     Path(bool),
@@ -47,6 +48,9 @@ impl Dialog {
         d.note = note.into();
         d
     }
+    pub fn mode(self) -> Self {
+        self.add("mode", "分享方式", FieldType::Mode)
+    }
     pub fn note(mut self, label: impl Into<String>) -> Self {
         self.note = label.into();
         self
@@ -83,6 +87,11 @@ impl Dialog {
         for field in &self.fields {
             let k = field.k;
             match &field.kind {
+                FieldType::Mode => {
+                    if !matches!(text(&args[k]), "Copy" | "Reference") {
+                        return Err("请选择分享方式".into());
+                    }
+                }
                 FieldType::Text | FieldType::Paragraph => {
                     if args[k].is_null() {
                         args[k] = json!("")
@@ -213,6 +222,7 @@ impl Gallery {
             .iter()
             .map(|v| match &v.kind {
                 FieldType::Check => 38,
+                FieldType::Mode => 157,
                 FieldType::Paragraph => 130,
                 FieldType::Set(items) => 41 + items.len().max(1) as i32 * 31,
                 _ => 76,
@@ -250,6 +260,59 @@ impl Gallery {
             }
             for field in &d.fields {
                 let k = field.k;
+                if matches!(field.kind, FieldType::Mode) {
+                    for (i, (key, title, help)) in [
+                        (
+                            "Reference",
+                            "引用原位置",
+                            "内容保持在原来的位置，修改后共享内容也会更新。",
+                        ),
+                        (
+                            "Copy",
+                            "保存一份副本",
+                            "复制到软件管理目录，原文件移走后副本仍可共享。",
+                        ),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let r = rect(x, y, w, 71);
+                        let action = Cmd("shareMode", i);
+                        let on = d.args["mode"] == key;
+                        let edge = if c.hot == Some(action) {
+                            BLUE
+                        } else if on {
+                            0x78a7f8
+                        } else {
+                            LINE
+                        };
+                        let bg = if c.pressed == Some(action) {
+                            0xcce1ff
+                        } else if on {
+                            0xeaf3ff
+                        } else if c.hot == Some(action) {
+                            0xf4f8ff
+                        } else {
+                            0xf9fbfe
+                        };
+                        c.add(r, action, true);
+                        c.box_fill(r, 11, edge, 0xffffff, bg);
+                        c.box_fill(
+                            rect(x + 15, y + 26, 18, 18),
+                            9,
+                            if on { BLUE } else { 0xb0c1d7 },
+                            0xffffff,
+                            0xf5f8ff,
+                        );
+                        if on {
+                            c.fill(rect(x + 19, y + 30, 10, 10), 5, 0x4480e3, BLUE);
+                        }
+                        f.text(x + 47, y + 7, w - 60, title, 1, INK);
+                        f.text(x + 47, y + 33, w - 59, help, 6, MUTED);
+                        y += 78;
+                    }
+                    continue;
+                }
                 if matches!(field.kind, FieldType::Check) {
                     tick(
                         c,
@@ -353,7 +416,7 @@ impl Gallery {
             "applyForm",
             if busy { "处理中…" } else { d.submit },
             if d.danger { Danger } else { Primary },
-            !busy,
+            !busy && (d.op != "ui_send_cards" || !rows(&d.args, "deviceIds").is_empty()),
         );
     }
     pub fn picker(&self, c: &mut Canvas) {
@@ -361,6 +424,8 @@ impl Gallery {
             return;
         };
         let Some(anchor) = c.layout.target(Chooser(k)).or_else(|| match *k {
+            "publishFiles" => c.layout.target(Cmd("publishMenu", 0)),
+            "uploadFiles" => c.layout.target(Cmd("upload", 0)),
             "librarySource" => c.layout.target(Menu(Choice::Server)),
             "peerSource" => c.layout.target(Menu(Choice::Source)),
             _ => None,
@@ -412,6 +477,9 @@ impl Gallery {
     }
     pub fn form_control(&mut self, id: Action) -> bool {
         match id {
+            Cmd("shareMode", i) => self
+                .work
+                .set("mode", json!(if i == 0 { "Reference" } else { "Copy" })),
             Input(k, multi) => {
                 self.editing = true;
                 self.work.field = Some((k, multi));

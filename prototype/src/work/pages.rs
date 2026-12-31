@@ -45,7 +45,7 @@ fn order(w: &Work, parent: &str, depth: i32, out: &mut Vec<(bool, usize, i32)>) 
     }
 }
 impl Gallery {
-    fn published_selection(&self) -> (bool, &V) {
+    pub(super) fn published_selection(&self) -> (bool, &V) {
         let groups = self.work.rows("groups");
         let key = text(&self.work.selection["publication"]);
         if let Some(file) = self
@@ -220,18 +220,8 @@ impl Gallery {
                 y += 37;
                 y += f.lines(x, y, width, text(&item["sourcePath"]), 0, MUTED) + 16;
                 f.text(x, y, width, "资源备注", 7, INK);
-                y += 32;
-                y += f.lines(
-                    x,
-                    y,
-                    width,
-                    item["note"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("暂无备注"),
-                    0,
-                    INK,
-                ) + 18;
+                self.textbox(c, rect(x, y + 32, width, 38), "pubNote", "暂无备注", false);
+                y += 83;
             }
             let editable = item["id"] != "default";
             let mut actions = vec![
@@ -253,17 +243,23 @@ impl Gallery {
                 }
             } else {
                 actions.extend([
-                    ("notePub", "修改备注", Secondary, true),
-                    ("movePub", "移动到…", Secondary, true),
                     (
-                        "replacePub",
-                        "更换引用",
+                        "notePub",
+                        "保存备注",
                         Secondary,
-                        item["mode"] == "Reference",
+                        text(&w.fields["pubNote"]) != text(&item["note"]) && !w.wait("write"),
                     ),
+                    (
+                        "clearNote",
+                        "清空备注",
+                        Quiet,
+                        !text(&item["note"]).is_empty() || !text(&w.fields["pubNote"]).is_empty(),
+                    ),
+                    ("movePub", "移动到…", Secondary, true),
+                    ("replacePub", "更换引用", Primary, true),
                     ("pubPath", "打开所在目录", Secondary, true),
-                    ("pubSend", "发送资源", Primary, !w.people().is_empty()),
-                    ("revokePub", "撤销发布", Danger, true),
+                    ("pubSend", "发送给", Secondary, !w.people().is_empty()),
+                    ("revokePub", "撤销所选发布", Danger, true),
                 ]);
             }
             y = inline_buttons(c, x, y, width, &actions);
@@ -274,30 +270,6 @@ impl Gallery {
             rect(panel.right() - 12, panel.y, 13, panel.h),
             y - start,
         );
-    }
-    pub(super) fn publish_dialog(&mut self, folder: bool, path: Option<PathBuf>) {
-        let (group, row) = self.published_selection();
-        let key = if group { &row["id"] } else { &row["groupId"] };
-        self.present(
-            Dialog::new(
-                "publish",
-                if folder {
-                    "发布文件夹"
-                } else {
-                    "发布文件"
-                },
-                "发布",
-                json!({"path":path,"mode":"Reference","groupId":key}),
-            )
-            .path("path", if folder { "文件夹" } else { "文件" }, folder)
-            .choose("groupId", "发布到分组", self.work.group_options())
-            .choose(
-                "mode",
-                "发布方式",
-                list_options(&[("Reference", "引用原位置"), ("Copy", "保存副本")]),
-            )
-            .note("引用会跟随原文件变化；副本保存在本原型的资料目录。"),
-        )
     }
     pub(super) fn device_selection(&self) -> Option<V> {
         let p = &self.pages;
@@ -641,13 +613,13 @@ impl Gallery {
                 )
             }
             "syncPub" => self.submit("refresh_publications", json!({})),
-            "publishMenu" => self.present(
-                Dialog::new("pickPublish", "发布资源", "下一步", json!({"kind":"File"})).choose(
-                    "kind",
-                    "选择发布类型",
-                    list_options(&[("File", "发布文件…"), ("Folder", "发布文件夹…")]),
-                ),
-            ),
+            "publishMenu" => {
+                self.offsets[Area::Options as usize] = 0;
+                self.work.picker = Some((
+                    "publishFiles",
+                    list_options(&[("file", "发布文件…"), ("directory", "发布文件夹…")]),
+                ));
+            }
             "pubGroup" | "pubItem" => {
                 w.selection["publication"] = w.data[if k == "pubGroup" {
                     "groups"
@@ -655,6 +627,11 @@ impl Gallery {
                     "publications"
                 }][i]["id"]
                     .clone();
+                w.fields["pubNote"] = if k == "pubItem" {
+                    w.data["publications"][i]["note"].clone()
+                } else {
+                    V::Null
+                };
                 self.offsets[Area::Body as usize] = 0;
             }
             "pubFold" => {
@@ -663,33 +640,139 @@ impl Gallery {
                     w.folded.insert(key);
                 }
             }
-            "renameGroup" | "deleteGroup" | "movePub" | "notePub" | "replacePub" | "pubAccess"
+            "notePub" | "clearNote" => {
+                let (_, r) = self.published_selection();
+                self.submit("set_publication_note",json!({"resourceId":r["id"],"note":if k=="clearNote"{""}else{text(&self.work.fields["pubNote"])}}))
+            }
+            "renameGroup" | "deleteGroup" | "movePub" | "replacePub" | "pubAccess"
             | "pubServer" | "pubPath" | "revokePub" | "pubSend" => {
                 let (group, r) = self.published_selection();
                 let r = r.clone();
                 let key = r["id"].clone();
-                let d=match k{
-                    "renameGroup"=>Dialog::new("rename_group","重命名分组","保存",json!({"groupId":key,"name":r["name"]})).text("name","分组名称"),
-                    "deleteGroup"=>Dialog::confirm("delete_group","删除分组","此分组及其子分组将被移除。未勾选撤销时，原有发布移回默认组。",json!({"groupId":key})).check("revokePublications","同时撤销组内全部发布"),
-                    "movePub"=>{
-                        let mut options=self.work.group_options();
-                        if group{
-                            options.retain(|(id,_)|id!=&key);options.insert(0,("".into(),"顶层分组".into()));
-                            Dialog::new("move_group","移动分组","确定",json!({"groupId":key,"parentId":r["parentId"]})).choose("parentId","移入",options)
-                        }else{Dialog::new("move_publication","移动资源","确定",json!({"resourceId":key,"groupId":r["groupId"]})).choose("groupId","移入",options)}
+                let d = match k {
+                    "renameGroup" => Dialog::new(
+                        "rename_group",
+                        "重命名分组",
+                        "保存",
+                        json!({"groupId":key,"name":r["name"]}),
+                    )
+                    .text("name", "分组名称"),
+                    "deleteGroup" => Dialog::confirm(
+                        "delete_group",
+                        "删除分组",
+                        "此分组及其子分组将被移除。未勾选撤销时，原有发布移回默认组。",
+                        json!({"groupId":key}),
+                    )
+                    .check("revokePublications", "同时撤销组内全部发布"),
+                    "movePub" => {
+                        let mut options = self.work.group_options();
+                        if group {
+                            options.retain(|(id, _)| id != &key);
+                            options.insert(0, ("".into(), "顶层分组".into()));
+                            Dialog::new(
+                                "move_group",
+                                "移动分组",
+                                "确定",
+                                json!({"groupId":key,"parentId":r["parentId"]}),
+                            )
+                            .choose("parentId", "移入", options)
+                        } else {
+                            Dialog::new(
+                                "move_publication",
+                                "移动资源",
+                                "确定",
+                                json!({"resourceId":key,"groupId":r["groupId"]}),
+                            )
+                            .choose("groupId", "移入", options)
+                        }
                     }
-                    "notePub"=>Dialog::new("set_publication_note","资源备注","保存",json!({"resourceId":key,"note":r["note"]})).multi("note","备注"),
-                    "replacePub"=>Dialog::new("replace_publication_reference","更换引用","更换",json!({"resourceId":key,"sourcePath":r["sourcePath"]})).path("sourcePath","引用位置",r["kind"]=="Folder"),
-                    "pubAccess"=>{
-                        let id=if group{key}else{r["groupId"].clone()};
-                        let current=self.work.rows("groups").iter().find(|v|v["id"]==id).unwrap_or(&V::Null);
-                        let mut access=list_options(&[("Inherit","继承上级（顶层默认为公开）")]);access.extend(access_options());
+                    "replacePub" => Dialog::new(
+                        "replace_publication_reference",
+                        "更换引用",
+                        "更换",
+                        json!({"resourceId":key,"sourcePath":r["sourcePath"]}),
+                    )
+                    .note(if r["mode"] == "Copy" {
+                        "切换成功后将清理本程序管理的旧副本。"
+                    } else {
+                        "保留原位置的文件。"
+                    })
+                    .path("sourcePath", "引用位置", r["kind"] == "Folder"),
+                    "pubAccess" => {
+                        let id = if group { key } else { r["groupId"].clone() };
+                        let current = self
+                            .work
+                            .rows("groups")
+                            .iter()
+                            .find(|v| v["id"] == id)
+                            .unwrap_or(&V::Null);
+                        let mut access = list_options(&[("Inherit", "继承上级（顶层默认为公开）")]);
+                        access.extend(access_options());
                         Dialog::new("set_group_permission","权限设置","保存",json!({"groupId":id,"access":current["access"],"allowedDeviceIds":current["allowedDeviceIds"]})).note(format!("对“{}”分组生效，下级默认继承。",text(&current["name"]))).choose("access","访问范围",access).set("allowedDeviceIds","允许访问的设备",self.work.names())
                     }
-                    "pubServer"=>Dialog::new("set_server_publication","发布到服务器","保存",json!({"serverId":self.work.server(),"id":key,"kind":if group{"group"}else{"resource"},"enabled":true})).choose("serverId","工作区",self.work.servers()).check("enabled","发布到所选服务器（取消勾选撤销发布）"),
-                    "pubPath"=>{self.work.ext=Some(External::Open(PathBuf::from(text(&r["sourcePath"])).parent().unwrap_or(&self.work.root()).to_owned()));return true}
-                    "pubSend"=>Dialog::new("send_resource_card","发送资源","发送",json!({"resourceId":key})).choose("deviceId","发送给",self.work.people()).note(text(&r["name"])),
-                    _=>Dialog::confirm("revoke_publication","撤销发布","其他设备将无法继续访问。不会删除原文件。",json!({"resourceId":key}))
+                    "pubServer" => {
+                        self.rpc(
+                            "publicationServers",
+                            "get_publication_permissions",
+                            json!({"id":key,"kind":if group{"group"}else{"resource"}}),
+                        );
+                        return true;
+                    }
+                    "pubPath" => {
+                        self.work.ext = Some(External::Open(
+                            PathBuf::from(text(&r["sourcePath"]))
+                                .parent()
+                                .unwrap_or(&self.work.root())
+                                .to_owned(),
+                        ));
+                        return true;
+                    }
+                    "pubSend" => {
+                        let peers = self
+                            .work
+                            .rows("devices")
+                            .iter()
+                            .filter_map(|p| {
+                                let caps = rows(p, "capabilities");
+                                let label = if caps.iter().any(|v| v == "chat-v1") {
+                                    "持久资源卡片"
+                                } else if p["status"] == "在线"
+                                    && caps.iter().any(|v| v == "reminder-v1")
+                                {
+                                    "一次性提醒"
+                                } else {
+                                    return None;
+                                };
+                                Some((
+                                    text(&p["deviceId"]).to_owned(),
+                                    format!(
+                                        "{}    ·    {}    ·    {}",
+                                        peer_name(p),
+                                        text(&p["status"]),
+                                        label
+                                    ),
+                                ))
+                            })
+                            .collect();
+                        Dialog::new(
+                            "ui_send_cards",
+                            "发送给",
+                            "发送",
+                            json!({"resourceId":key,"deviceIds":[]}),
+                        )
+                        .set("deviceIds", "收件设备", peers)
+                        .note(text(&r["name"]))
+                    }
+                    _ => Dialog::confirm(
+                        "revoke_publication",
+                        "撤销发布",
+                        if r["mode"] == "Copy" {
+                            "撤销后将删除软件管理的副本。"
+                        } else {
+                            "撤销后，原位置的文件不会删除。"
+                        },
+                        json!({"resourceId":key}),
+                    ),
                 };
                 self.present(d)
             }

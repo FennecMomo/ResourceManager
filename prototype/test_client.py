@@ -926,6 +926,59 @@ def queue(t):
         finally:
             release.set();slow.shutdown();slow.server_close()
 
+def batches(t):
+    with workspace(t) as (address,_),Client(t/'send') as a,Client(t/'recv') as b,Client(t/'second') as c:
+        sid=a.rpc('add_server',name='本机暂存',address=address)['id']
+        a.rpc('connect_peer',address=b.addr)
+        paths=[t/'engine.txt',t/'维护',t/'缺失文件',t/'engine.txt']
+        paths[0].write_bytes(b'original')
+        paths[1].mkdir()
+        (paths[1]/'装配.md').write_text('Test')
+        def batch(kind,paths,**args):
+            return a.rpc('ui_start_files',kind=kind,paths=[str(p) for p in paths],**args)['operationId']
+        def finish(key):
+            def poll():
+                v=a.rpc("ui_files",operationId=key)
+                return v if v["state"]!='Running' else None
+            return a.wait(poll)
+        msg=finish(batch('publish',paths,mode="Copy",groupId='default'))
+        assert msg['sent']==2 and msg['count']==3 and '缺失文件' in msg['error'],msg
+        pubs=a.rpc("list_publications")["publications"]
+        assert len(pubs)==2,pubs
+        file=next(v for v in pubs if v['kind']=='File')
+        directory=next(v for v in pubs if v['kind']=='Folder')
+        copy=Path(file['sourcePath'])
+        assert copy.read_bytes()==b'original'
+        link=t/'engine-new.txt';link.write_bytes(b'new')
+        a.rpc("replace_publication_reference",resourceId=file['id'],sourcePath=str(link))
+        assert link.is_file() and not copy.exists() and paths[0].read_bytes()==b'original'
+        a.rpc("revoke_publication",resourceId=directory['id'])
+        assert not Path(directory['sourcePath']).exists() and (paths[1]/'装配.md').read_text()=='Test'
+        a.rpc('connect_peer',address=c.addr)
+        status=a.rpc("ui_send_cards",resourceId=file['id'],deviceIds=[b.device,c.device])
+        assert status["count"]==2 and not status['failures'],status
+        c.wait(lambda:c.rpc('list_messages',deviceId=a.device)['messages'])
+        b.wait(lambda:b.rpc('list_messages',deviceId=a.device)['messages'])
+        a.rpc('revoke_publication',resourceId=file['id'])
+        assert link.read_bytes()==b'new'
+        print('PASS duplicate removal, partial failures, multi-selection, reference, copied file/folder cleanup and message cards')
+        start=finish(batch('upload',paths[:2],access='Private',serverId=sid))
+        assert start['sent']==2,start
+        uploads=a.rpc('list_uploads')['uploads']
+        assert len(uploads)==2
+        for row in uploads:done(a,row['id'],True)
+        private=finish(batch('private',paths[:2],mode="Reference",deviceId=b.device))
+        assert private["sent"]==2,private
+        b.wait(lambda:len(b.rpc('list_messages',deviceId=a.device)['messages'])>=3)
+        tree=t/'大目录';tree.mkdir()
+        for i in range(150):(tree/(str(i)+'.dat')).write_bytes(b'x'*100)
+        key=batch('private',[tree],mode="Copy",deviceId=b.device)
+        a.rpc('ui_cancel_files',operationId=key)
+        status=finish(key)
+        assert status['state']=='Canceled' and (tree/'149.dat').exists(),status
+        assert not list((a.folder/'private').iterdir())
+        print('PASS multi upload, multi private messages, cancelled preparation and original files unchanged')
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
         with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop') else ROOT.parent/'dist')) as d:

@@ -1,6 +1,6 @@
 [package]
 name = "rm-gallery"
-version = "0.12.1"
+version = "0.13.0"
 edition = "2024"
 publish = false
 
@@ -8,6 +8,7 @@ publish = false
 embedded-git = []
 
 [dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation","Win32_System_Com","Win32_UI_Shell","Win32_UI_Shell_Common"] }
 getrandom = "0.3"
 tiny_http = "0.12"
 sha2 = "0.10"

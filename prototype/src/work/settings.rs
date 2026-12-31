@@ -253,12 +253,15 @@ impl Gallery {
         }
     }
     pub(super) fn attachment(&mut self, path: PathBuf) {
+        self.attachments(vec![path]);
+    }
+    pub(super) fn attachments(&mut self, paths: Vec<PathBuf>) {
         if self.work.wait("autosave") {
             self.notice = "正在保存草稿，请稍候再添加".into();
             return;
         }
         let mut args = self.draft();
-        args["addAttachmentPaths"] = json!([path]);
+        args["addAttachmentPaths"] = json!(paths);
         self.submit("save_feedback_draft", args)
     }
 

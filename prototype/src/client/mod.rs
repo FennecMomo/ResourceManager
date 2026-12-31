@@ -2,6 +2,7 @@
 pub mod ai;
 pub mod api;
 pub mod art;
+pub mod batch;
 pub mod chat;
 pub mod dashboard;
 pub mod downloads;

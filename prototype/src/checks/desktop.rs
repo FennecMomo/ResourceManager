@@ -232,6 +232,19 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     cancel(g);
     nav(g, 4);
     frame(g, "published");
+    press(g, "publishMenu");
+    assert!(g.work.picker.is_some());
+    click(g, Cmd("option", 1));
+    assert!(matches!(
+        g.work.ext.take(),
+        Some(crate::work::External::Choose("publishFiles", true))
+    ));
+    g.external_files(
+        "publishFiles",
+        vec![t.join("本地仓库"), t.join("试验资源.txt")],
+    );
+    assert_eq!(g.work.value("paths").as_array().unwrap().len(), 2);
+    cancel(g);
     press(g, "newGroup");
     edit(g, "name", "分组一");
     submit(g);
@@ -239,16 +252,39 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     press(g, "pubAccess");
     frame(g, "permissions");
     cancel(g);
-    g.dropped(t.join("试验资源.txt"));
+    g.dropped_files(vec![t.join("试验资源.txt")]);
     frame(g, "publication");
+    check(g, Cmd("shareMode", 1), true);
+    click(g, Cmd("shareMode", 1));
+    assert_eq!(g.work.value("mode"), "Copy");
+    click(g, Cmd("shareMode", 0));
+    assert_eq!(g.work.value("mode"), "Reference");
     submit(g);
     until(g, "publication", |g| {
         g.work.operation.is_none() && !g.work.rows("publications").is_empty()
     });
     press(g, "pubItem");
     frame(g, "file");
+    check(g, Cmd("notePub", 0), false);
+    edit(g, "pubNote", "设备备注");
     press(g, "notePub");
-    edit(g, "note", "设备备注");
+    until(g, "publication note", |g| {
+        g.work.rows("publications")[0]["note"] == "设备备注"
+    });
+    frame(g, "file");
+    press(g, "pubSend");
+    check(g, Cmd("applyForm", 0), false);
+    click(g, MultiPick("deviceIds", 0));
+    check(g, Cmd("applyForm", 0), true);
+    cancel(g);
+    press(g, "pubServer");
+    until(g, "publication servers", |g| g.work.dialog.is_some());
+    click(g, MultiPick("serverIds", 0));
+    submit(g);
+    press(g, "pubServer");
+    until(g, "publication servers", |g| g.work.dialog.is_some());
+    assert_eq!(g.work.value("serverIds").as_array().unwrap().len(), 1);
+    click(g, MultiPick("serverIds", 0));
     submit(g);
     println!("PASS server diagnostics, websites, groups, permissions, publication, resource note");
 }

@@ -216,7 +216,7 @@ unsafe fn external(hwnd: HWND) {
         );
         let result = crate::work::platform::perform(hwnd, op);
         with(|g| match result {
-            Ok(Some((key, path))) => g.external_file(key, path),
+            Ok(Some((key, paths))) => g.external_files(key, paths),
             Ok(None) if copy => g.notice = "已复制到剪贴板".into(),
             Err(e) => {
                 g.work.error = e.to_string();
@@ -262,10 +262,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         }
         WM_DROPFILES => {
-            if let Some(path) = crate::work::platform::drop_path(w as _) {
-                with(|g| g.dropped(path));
-                InvalidateRect(hwnd, null(), 0);
-            }
+            let files = crate::work::platform::drop_paths(w as _);
+            with(|g| g.dropped_files(files));
+            InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         crate::tray::REOPEN => {

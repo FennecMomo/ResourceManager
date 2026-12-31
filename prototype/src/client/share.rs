@@ -29,16 +29,32 @@ pub fn open(path: &Path) -> Result<fs::File> {
     Ok(f)
 }
 pub fn copy_path(src: &Path, dest: &Path) -> Result<()> {
+    copy_reporting(src, dest, &mut |_| Ok(()))
+}
+fn copy_reporting(
+    src: &Path,
+    dest: &Path,
+    progress: &mut dyn FnMut(u64) -> Result<()>,
+) -> Result<()> {
+    progress(0)?;
     if plain(src)?.is_file() {
         let mut reader = open(src)?;
         let mut writer = fs::File::create_new(dest)?;
-        io::copy(&mut reader, &mut writer)?;
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            std::io::Write::write_all(&mut writer, &buf[..n])?;
+            progress(n as u64)?;
+        }
         writer.sync_all()?;
     } else {
         fs::create_dir(dest)?;
         for entry in fs::read_dir(src)? {
             let entry = entry?;
-            copy_path(&entry.path(), &dest.join(entry.file_name()))?;
+            copy_reporting(&entry.path(), &dest.join(entry.file_name()), progress)?;
         }
     }
     Ok(())
@@ -68,7 +84,20 @@ pub fn publication(
     group: &str,
     recipient: Option<&str>,
 ) -> Result<V> {
+    publication_with(h, path, mode, group, recipient, &mut |_| Ok(()))
+}
+pub fn publication_with(
+    h: &Hub,
+    path: &str,
+    mode: &str,
+    group: &str,
+    recipient: Option<&str>,
+    progress: &mut dyn FnMut(u64) -> Result<()>,
+) -> Result<V> {
     let path = source(h, path)?;
+    if recipient.is_none() && !h.store.list("groups").iter().any(|v| v["id"] == group) {
+        return Err("分组已不存在".into());
+    }
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -93,7 +122,7 @@ pub fn publication(
             .join(&rid);
         fs::create_dir(&folder)?;
         let out = folder.join(name);
-        if let Err(err) = copy_path(&path, &out) {
+        if let Err(err) = copy_reporting(&path, &out, progress).and_then(|_| progress(0)) {
             if folder.starts_with(&h.root) && folder.file_name().unwrap() == rid.as_str() {
                 let _ = fs::remove_dir_all(&folder);
             }
@@ -108,9 +137,10 @@ pub fn publication(
     let row = json!({"id":rid,"name":name,"kind":kind,"mode":if dest==path{"Reference"}else{"Copy"},"sourcePath":dest,
         "publishedUtc":now(),"note":"","groupId":group,"available":true,"recipient":recipient});
     if recipient.is_none() && !h.store.list("groups").iter().any(|v| v["id"] == group) {
+        retire_copy(h, &row)?;
         return Err("分组已不存在".into());
     }
-    h.store.upsert(
+    if let Err(e) = h.store.upsert(
         if recipient.is_some() {
             "private"
         } else {
@@ -118,8 +148,48 @@ pub fn publication(
         },
         "id",
         row.clone(),
-    )?;
+    ) {
+        retire_copy(h, &row)?;
+        return Err(e);
+    }
     Ok(row)
+}
+// Only remove the specific, generated per-resource copy in this profile. Never follow
+// a user path, a junction or a replaced copy directory onto another volume.
+pub fn retire_copy(h: &Hub, row: &V) -> Result<()> {
+    if row["mode"] != "Copy" {
+        return Ok(());
+    }
+    let id = arg(row, "id")?;
+    require_id(id.strip_prefix("private-").unwrap_or(id))?;
+    let base = h.root.join(if id.starts_with("private-") {
+        "private"
+    } else {
+        "copies"
+    });
+    let dir = base.join(id);
+    let path = Path::new(arg(row, "sourcePath")?);
+    if path.parent() != Some(dir.as_path()) || !dir.try_exists()? {
+        return Ok(());
+    }
+    if !plain(&base)?.is_dir()
+        || !plain(&dir)?.is_dir()
+        || dir.canonicalize()?.parent() != Some(base.canonicalize()?.as_path())
+    {
+        return Err("托管目录已变化，保留副本".into());
+    }
+    if path.try_exists()? {
+        if plain(path)?.is_file() {
+            fs::remove_file(path)?;
+        } else {
+            tree(path)?;
+            fs::remove_dir_all(path)?;
+        }
+    }
+    if fs::read_dir(&dir)?.next().is_none() {
+        fs::remove_dir(&dir)?;
+    }
+    Ok(())
 }
 pub fn items(h: &Hub) -> Vec<V> {
     let mut rows = h.store.list("resources");
@@ -558,10 +628,12 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             }
             if op == "delete_group" {
                 let ids = descendants(&groups, &key);
+                let mut revoked = vec![];
                 h.store.rows("resources", |v| {
                     v.retain_mut(|r| {
                         if ids.contains(text(&r["groupId"])) {
                             if flag(a, "revokePublications") {
+                                revoked.push(r.clone());
                                 return false;
                             }
                             r["groupId"] = json!(DEFAULT);
@@ -574,6 +646,9 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                     v.retain(|g| !ids.contains(text(&g["id"])));
                     Ok(())
                 })?;
+                for r in revoked {
+                    retire_copy(h, &r)?;
+                }
             } else {
                 h.store.upsert("groups", "id", row.clone())?;
             }
@@ -590,13 +665,21 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 .into_iter()
                 .find(|v| v["id"] == rid)
                 .ok_or("资源不存在或属于原型共享目录")?;
+            let old = row.clone();
             match op {
-                "set_publication_note" => row["note"] = a["note"].clone(),
+                "set_publication_note" => {
+                    let note = text(&a["note"]);
+                    if note.encode_utf16().count() > 200 {
+                        return Err("备注最多 200 字".into());
+                    }
+                    row["note"] = json!(note.trim())
+                }
                 "replace_publication_reference" => {
                     let p = source(h, arg(a, "sourcePath")?)?;
-                    if row["mode"] != "Reference" || p.is_file() != (row["kind"] == "File") {
-                        return Err("仅可替换同类型的引用".into());
+                    if p.is_file() != (row["kind"] == "File") {
+                        return Err("请选择相同类型的文件或文件夹".into());
                     }
+                    row["mode"] = json!("Reference");
                     row["sourcePath"] = json!(p);
                     row["name"] = json!(p.file_name().unwrap().to_string_lossy());
                 }
@@ -612,6 +695,9 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             }
             if op != "revoke_publication" {
                 h.store.upsert("resources", "id", row.clone())?;
+            }
+            if matches!(op, "revoke_publication" | "replace_publication_reference") {
+                retire_copy(h, &old)?;
             }
             row
         }

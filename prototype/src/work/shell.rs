@@ -104,6 +104,9 @@ impl Gallery {
                     self.reload_tab()
                 }
             }
+            "publishFiles" | "uploadFiles" => {
+                self.work.ext = Some(External::Choose(key, value == "directory"))
+            }
             "repo" => self.repo(value),
             "appPolicy" => self.update_policy(value),
             "peerSource" => {
@@ -178,6 +181,13 @@ impl Gallery {
                 self.select_help(0, 0);
             }
             Cmd("downloadFloat", _) => self.open_active_download(),
+            Cmd("cancelBatch", _) => {
+                self.rpc(
+                    "cancelBatch",
+                    "ui_cancel_files",
+                    json!({"operationId":self.work.topic("batch")["operationId"]}),
+                );
+            }
             Cmd("closePanel", _) => self.close_panel(),
             Cmd("aiSetup", _) => self.rpc("aiSetup", "ui_ai_config", json!({})),
             Cmd(key, i) => self.do_command(key, i),
@@ -223,18 +233,6 @@ impl Gallery {
         }
         true
     }
-    pub fn dropped(&mut self, p: PathBuf) {
-        if self.work.dialog.is_some() {
-            return;
-        }
-        match self.pages.tab {
-            0 if self.work.mode == 0 => self.edit_item(Some(p), true),
-            4 => self.publish_dialog(p.is_dir(), Some(p)),
-            6 => self.private_file(p),
-            8 => self.attachment(p),
-            _ => self.notice = "请拖到我的发布、资源库、聊天或反馈页".into(),
-        }
-    }
     fn do_command(&mut self, key: &'static str, i: usize) {
         if self.page_command(key, i)
             || self.server_command(key, i)
@@ -251,6 +249,10 @@ impl Gallery {
     }
     pub fn form_submit(&mut self, op: &'static str, mut a: V) {
         match op {
+            "batchErrors" => {
+                self.work.dialog = None;
+                return;
+            }
             "leaveForSoftware" => {
                 self.work.dialog = None;
                 self.reset_settings();
@@ -326,11 +328,6 @@ impl Gallery {
                 }
             }
             "select_feedback_target" | "update_website" => {}
-            "pickPublish" => {
-                self.work.dialog = None;
-                self.publish_dialog(a["kind"] == "Folder", None);
-                return;
-            }
             "manageSite" => {
                 let site = self.work.selection["site"].clone();
                 let params = json!({"serverId":self.work.server(),"websiteId":site["id"],"revision":site["revision"]});

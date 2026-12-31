@@ -220,6 +220,15 @@ fn queue(h: &Hub, dev: &str, kind: &str, body: Option<&str>, resource: Option<&V
     Ok(v)
 }
 pub fn send_private(h: &Hub, dev: &str, path: &str, mode: &str) -> Result<V> {
+    send_reporting(h, dev, path, mode, &mut |_| Ok(()))
+}
+pub(super) fn send_reporting(
+    h: &Hub,
+    dev: &str,
+    path: &str,
+    mode: &str,
+    progress: &mut dyn FnMut(u64) -> Result<()>,
+) -> Result<V> {
     let p = h.peer(dev)?;
     if !library::rows(&p, "capabilities")
         .iter()
@@ -227,7 +236,12 @@ pub fn send_private(h: &Hub, dev: &str, path: &str, mode: &str) -> Result<V> {
     {
         return Err("此设备不支持私发".into());
     }
-    let row = share::publication(h, path, mode, "default", Some(dev))?;
+    let row = share::publication_with(h, path, mode, "default", Some(dev), progress)?;
+    if let Err(e) = progress(0) {
+        h.store.remove("private", "id", arg(&row, "id")?)?;
+        share::retire_copy(h, &row)?;
+        return Err(e);
+    }
     queue(h, dev, "PrivateResource", None, Some(&row))
 }
 fn pump_async(h: &Hub, dev: &str) {
@@ -513,17 +527,24 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             h.set_active(&key, v.clone());
             thread::spawn(move || {
                 let mut state = worker.active(&key);
-                let result = (|| -> Result<V> {
-                    let prepared =
-                        share::publication(&worker, &path, &mode, "default", Some(&dev))?;
-                    if worker.active(&format!("cancel:{handle}")) == true {
-                        worker
-                            .store
-                            .remove("private", "id", arg(&prepared, "id")?)?;
+                let mut at = std::time::Instant::now();
+                let mut copied = 0u64;
+                let result = send_reporting(&worker, &dev, &path, &mode, &mut |n| {
+                    if worker.active(&format!("cancel:{handle}")) == true
+                        || worker.quitting.load(Ordering::Relaxed)
+                    {
                         return Err("已取消".into());
                     }
-                    queue(&worker, &dev, "PrivateResource", None, Some(&prepared))
-                })();
+                    copied += n;
+                    if at.elapsed() > Duration::from_millis(150) {
+                        at = std::time::Instant::now();
+                        state["copiedBytes"] = json!(copied);
+                        worker.set_active(&key, state.clone());
+                    }
+                    Ok(())
+                });
+                worker.remove_active(&format!("cancel:{handle}"));
+                state["copiedBytes"] = json!(copied);
                 match result {
                     Ok(r) => {
                         state["messageId"] = r["messageId"].clone();

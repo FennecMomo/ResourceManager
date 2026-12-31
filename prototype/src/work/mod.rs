@@ -1,5 +1,6 @@
 //! Shared desktop state and asynchronous, explicitly scoped operations.
 mod chat;
+mod files;
 mod forms;
 mod library;
 mod pages;
@@ -420,6 +421,12 @@ impl Gallery {
         let change = data["conversations"] != previous["conversations"];
         self.work.data = data;
         self.work.connected = true;
+        if first && self.work.data["fileBatch"]["state"] == "Running" {
+            self.work.operation = Some((
+                "ui_files",
+                text(&self.work.data["fileBatch"]["operationId"]).to_owned(),
+            ));
+        }
         if self.work.data["settings"] != previous["settings"]
             && !self.work.dirty.contains("settings")
         {
@@ -508,6 +515,25 @@ impl Gallery {
         self.dismiss();
         self.work.last_tick = Instant::now() - Duration::from_secs(5);
         match cmd {
+            "set_publication_note" => self.work.fields["pubNote"] = data["note"].clone(),
+            "ui_send_cards" | "ui_publication_servers" => {
+                self.notice = format!("已完成 {} 项", data["count"]);
+                if !rows(data, "failures").is_empty() {
+                    self.present(
+                        Dialog::new("batchErrors", "部分项目处理失败", "知道了", json!({})).note(
+                            rows(data, "failures")
+                                .iter()
+                                .map(text)
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        ),
+                    );
+                }
+            }
+            "ui_start_files" => {
+                self.work.operation = Some(("ui_files", text(&data["operationId"]).to_owned()));
+                self.batch_result(data);
+            }
             "publish" | "send_private_resource" => {
                 let name = if cmd == "publish" {
                     "get_publication_operation"
@@ -818,6 +844,19 @@ impl Gallery {
                         self.work.ext = Some(External::Open(dir.to_owned()));
                     }
                 }
+                "publicationServers" => {
+                    let selection = rows(&data, "servers")
+                        .iter()
+                        .filter(|v| flag(v, "enabled"))
+                        .map(|v| &v["serverId"])
+                        .collect::<Vec<_>>();
+                    let options = rows(&data, "servers")
+                        .iter()
+                        .map(|v| (text(&v["serverId"]).into(), text(&v["name"]).into()))
+                        .collect();
+                    self.present(Dialog::new("ui_publication_servers","发布到服务器","保存",json!({"id":args["id"],"kind":args["kind"],"serverIds":selection,"initial":selection}))
+                        .note("选择要发布到的服务器，取消勾选后撤销对应发布。").set("serverIds","服务器",options));
+                }
                 "storedAccess" => {
                     self.present(
                         Dialog::new(
@@ -833,6 +872,11 @@ impl Gallery {
                             self.work.names(),
                         ),
                     );
+                }
+                "operation" if command == "ui_files" => {
+                    self.batch_result(&data);
+                    changed = true;
+                    continue;
                 }
                 "operation" => {
                     if data["state"] == "Running" {
