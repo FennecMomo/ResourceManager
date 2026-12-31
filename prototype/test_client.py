@@ -837,8 +837,13 @@ def desktop(t):
         b.rpc('send_message',deviceId=a.device,text='收到工程了吗？')
         picture=ROOT.parent/'ResourceManager.App'/'Assets'/'ResourceManager.png'
         b.rpc('send_private_resource',path=str(picture),deviceId=a.device,mode='Copy')
-        rid=publish(b,src)
+        group=b.rpc('create_group',name="技术资料",parentId='default')['id']
+        group=b.rpc('create_group',name="培训工程",parentId=group)['id']
+        rid=publish(b,src,groupId=group)
+        b.rpc('set_publication_note',resourceId=rid,note="设备资源备注")
         b.rpc('send_resource_reminder',resourceId=rid,deviceId=a.device)
+        uploading=a.rpc('upload_to_server',serverId=sid,path=str(src),access='Public')
+        done(a,uploading['id'],True)
         a.wait(lambda:len(a.rpc('list_messages',deviceId=b.device)['messages'])==2)
         a.rpc('select_feedback_target',target='LanServer')
         check=dict(device=a.device,server=sid,peer=b.device,resource=rid,root=str(t))
@@ -1057,6 +1062,37 @@ def git_cancel(t):
                 finally:release.set()
         finally:release.set();slow.shutdown();slow.server_close()
     print('PASS cancel only the trial Git clone, no temporary checkout or damage to server project')
+
+def removal(t):
+    with Client(t/'a') as a,Client(t/'b') as b,Client(t/'c') as c:
+        for peer in [b,c]:a.rpc('connect_peer',address=peer.addr)
+        group=a.rpc("create_group",name="机床")["id"]
+        a.rpc("set_group_permission",groupId=group,access="AllowList",allowedDeviceIds=[b.device,c.device])
+        src=t/'试验.txt';src.write_bytes(b'removal')
+        scope=t/'授权目录';scope.mkdir()
+        a.rpc("save_ai_scope",deviceId=b.device,directory=str(scope),autoApprove=False)
+        a.rpc('set_device_note',deviceId=b.device,note='即将移除')
+        pub=publish(b,src)
+        a.rpc("add_favorite",deviceId=b.device,resourceId=pub,source='device')
+        a.rpc("send_private_resource",deviceId=b.device,path=str(src),mode='Copy')
+        a.wait(lambda:len(b.rpc("list_messages",deviceId=a.device)["messages"])>0)
+        b.rpc("send_resource_reminder",deviceId=a.device,resourceId=pub)
+        a.rpc("remove_device",deviceId=b.device,deleteChatHistory=False)
+        assert not a.rpc('get_ai_settings')['scopes']
+        assert not a.rpc("list_favorites")["favorites"]
+        assert not a.rpc("list_resource_reminders")["reminders"]
+        assert a.rpc("get_publication_permissions",kind="group",id=group)["allowedDeviceIds"]==[c.device]
+        assert a.rpc('list_conversations')['conversations'][0]['removed']
+        assert len(a.rpc('list_messages',deviceId=b.device)['messages'])>0
+        assert list((a.folder/'private').iterdir()) and src.is_file()
+        a.rpc('connect_peer',address=b.addr)
+        assert not next(row for row in a.rpc('list_devices')['devices'] if row['deviceId']==b.device).get('note')
+        a.rpc("remove_device",deviceId=b.device,deleteChatHistory=True)
+        assert not a.rpc("list_conversations")['conversations']
+        assert not a.rpc('list_messages',deviceId=b.device)['messages']
+        assert not list((a.folder/'private').iterdir()) and src.read_bytes()==b'removal'
+        assert a.rpc("list_devices")["devices"][0]['deviceId']==c.device
+        print("PASS removal resets scope, favorites, allow-list and reminders, retains or removes private history on request, unrelated peer unchanged")
 
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:

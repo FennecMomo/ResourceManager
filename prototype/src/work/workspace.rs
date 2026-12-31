@@ -288,32 +288,28 @@ impl Gallery {
         let owner = self.selected_owner();
         f.text(right.x + 21, 202, right.w - 44, &person(owner), 2, INK);
         let assets = rows(&owner["catalog"], "resources");
-        let area = rect(right.x + 15, 244, right.w - 30, right.h - 150);
-        clip_list(self, c, Area::Body, area, assets.len(), 48, |c, i, r| {
-            let v = &assets[i];
-            c.highlight(r, Cmd("asset", i), w.selection["asset"] == i, true);
-            f.text(r.x + 10, r.y + 9, r.w - 210, text(&v["name"]), 0, INK);
+        let area = rect(right.x + 15, 244, right.w - 30, right.h - 190);
+        self.resource_tree(c, Source::Stored, area);
+        let entry = &owner["catalog"]["resources"][w.index("asset")];
+        if w.selection["asset"].is_number() {
             f.text(
-                r.right() - 197,
-                r.y + 9,
-                85,
-                if v["serverStored"] == true {
-                    "服务器存储"
-                } else {
-                    "设备发布"
-                },
-                6,
+                area.x,
+                area.bottom() + 9,
+                area.w,
+                &format!(
+                    "{}    ·    {}     {}",
+                    if entry["serverStored"] == true {
+                        "服务器存储"
+                    } else {
+                        "设备发布"
+                    },
+                    size(number(entry, "size", 0)),
+                    text(&entry["note"])
+                ),
+                0,
                 MUTED,
             );
-            f.text(
-                r.right() - 103,
-                r.y + 9,
-                90,
-                &size(number(v, "size", 0)),
-                6,
-                MUTED,
-            );
-        });
+        }
         let y = right.bottom() - 58;
         let x = area.x;
         let has = self.device_selection().is_some();
@@ -544,7 +540,7 @@ impl Gallery {
                         Dialog::confirm(
                             "remove_device",
                             "移除所选设备",
-                            "本机将取消与该设备的关联及授权。",
+                            "移除后将清理本机备注、收藏、白名单和 AI 目录授权，取消未送达消息。默认保留聊天记录。",
                             json!({"deviceId":item["deviceId"]}),
                         )
                         .check("deleteChatHistory", "同时清除聊天记录"),
@@ -602,6 +598,7 @@ impl Gallery {
             }
             "owner" => {
                 self.work.selection["owner"] = json!(i);
+                self.offsets[Area::ResourceX as usize] = 0;
                 self.work.selection["asset"] = V::Null;
                 self.offsets[Area::Body as usize] = 0;
             }

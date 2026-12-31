@@ -20,30 +20,6 @@ fn inline_buttons(
     }
     top + 46
 }
-fn order(w: &Work, parent: &str, depth: i32, out: &mut Vec<(bool, usize, i32)>) {
-    if depth > 24 {
-        return;
-    }
-    let groups = w.rows("groups");
-    let mut ids = groups
-        .iter()
-        .enumerate()
-        .filter(|(_, g)| text(&g["parentId"]) == parent)
-        .collect::<Vec<_>>();
-    ids.sort_by_key(|(_, g)| number(g, "sortOrder", 0));
-    for (i, g) in ids {
-        out.push((true, i, depth));
-        let key = text(&g["id"]);
-        if !w.folded.contains(&format!("pub:{key}")) {
-            order(w, key, depth + 1, out);
-        }
-    }
-    for (i, item) in w.rows("publications").iter().enumerate() {
-        if item["groupId"] == parent {
-            out.push((false, i, depth));
-        }
-    }
-}
 impl Gallery {
     pub(super) fn published_selection(&self) -> (bool, &V) {
         let groups = self.work.rows("groups");
@@ -92,56 +68,8 @@ impl Gallery {
             online,
         );
         let (group, item) = self.published_selection();
-        let mut entries = Vec::new();
-        order(w, "", 0, &mut entries);
         let pane = rect(left.x + 12, 198, left.w - 24, left.h - 88);
-        clip_list(self, c, Area::Side, pane, entries.len(), 38, |c, i, row| {
-            let (folder, k, indent) = entries[i];
-            let data = if folder {
-                &w.data["groups"][k]
-            } else {
-                &w.data["publications"][k]
-            };
-            let on = item["id"] == data["id"];
-            c.highlight(
-                row,
-                Cmd(if folder { "pubGroup" } else { "pubItem" }, k),
-                on,
-                true,
-            );
-            let x = row.x + (indent * 14).min(row.w - 126);
-            let glyph = if folder {
-                "\u{e8b7}"
-            } else if data["kind"] == "Folder" {
-                "\u{e838}"
-            } else {
-                "\u{e8a5}"
-            };
-            if folder {
-                let fold = Cmd("pubFold", k);
-                let exp = rect(x, row.y, 22, row.h);
-                c.add(exp, fold, true);
-                c.center(
-                    exp,
-                    if w.folded.contains(&format!("pub:{}", text(&data["id"]))) {
-                        "\u{e76c}"
-                    } else {
-                        "\u{e70d}"
-                    },
-                    5,
-                    MUTED,
-                );
-            }
-            f.text(x + 23, row.y + 3, 22, glyph, 4, BLUE);
-            f.text(
-                x + 49,
-                row.y + 3,
-                row.right() - x - 55,
-                text(&data["name"]),
-                0,
-                if on { BLUE } else { INK },
-            );
-        });
+        self.resource_tree(c, Source::Local, pane);
         let x = right.x + 21;
         let width = right.w - 42;
         f.text(x, 154, width - 122, "发布详情", 8, INK);
@@ -162,6 +90,34 @@ impl Gallery {
         let start = y;
         c.region(panel, |c| {
             let width = width - 14;
+            if !group && w.selection["leaf"].is_object() {
+                let child = &w.selection["leaf"];
+                y += f.lines(x, y, width, text(&child["name"]), 11, INK) + 12;
+                y += f.lines(
+                    x,
+                    y,
+                    width,
+                    &format!(
+                        "{}    ·    {}\n所属分组    {}\n所属发布项    {}",
+                        if child["kind"] == "Folder" {
+                            "文件夹"
+                        } else {
+                            "文件"
+                        },
+                        if child["kind"] == "Folder" {
+                            String::new()
+                        } else {
+                            size(number(child, "size", 0))
+                        },
+                        group_path(w.rows("groups"), text(&item["groupId"])),
+                        text(&item["name"])
+                    ),
+                    0,
+                    INK,
+                ) + 15;
+                y += f.lines(x, y, width, text(&child["path"]), 0, MUTED) + 10;
+                return;
+            }
             y += f.lines(x, y, width, text(&item["name"]), 11, INK) + 12;
             if group {
                 let key = text(&item["id"]);
@@ -621,6 +577,7 @@ impl Gallery {
                 ));
             }
             "pubGroup" | "pubItem" => {
+                w.selection["leaf"] = V::Null;
                 w.selection["publication"] = w.data[if k == "pubGroup" {
                     "groups"
                 } else {

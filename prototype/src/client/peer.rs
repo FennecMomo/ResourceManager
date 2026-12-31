@@ -241,6 +241,130 @@ pub fn refresh(h: &Hub) -> Result<V> {
     }
     Ok(json!({"started":true,"alreadyRunning":false,"found":seen.len()}))
 }
+fn remove(h: &Hub, dev: &str, history: bool) -> Result<V> {
+    h.peer(dev)?;
+    let chat = format!("chat:{dev}");
+    let group = h.serial("ai");
+    let guard = group.lock().unwrap();
+    let mut copies = Vec::new();
+    let mut ids = Vec::new();
+    h.store.change_records(
+        &[
+            "groups",
+            "favorites",
+            "peers",
+            "scopes",
+            "ai",
+            "outgoing-ai",
+            "resource-reminders",
+            "muted",
+            "conversations",
+            "private",
+            &chat,
+        ],
+        |records| {
+            for (k, v) in records {
+                if k == "muted" {
+                    if let Some(map) = v.as_object_mut() {
+                        map.remove(dev);
+                    }
+                    continue;
+                }
+                let Some(entries) = v.as_array_mut() else {
+                    continue;
+                };
+                match k.as_str() {
+                    "groups" => {
+                        for g in entries {
+                            if let Some(a) = g["allowedDeviceIds"].as_array_mut() {
+                                a.retain(|item| item != dev);
+                            }
+                        }
+                    }
+                    "peers" | "favorites" | "scopes" | "resource-reminders" | "outgoing-ai" => {
+                        entries.retain(|s| s["deviceId"] != dev)
+                    }
+                    "ai" => {
+                        for r in entries.iter_mut().filter(|r| r["deviceId"] == dev) {
+                            r["files"] = json!([]);
+                            r["state"] = json!("Canceled");
+                        }
+                    }
+                    "conversations" => entries.retain_mut(|r| {
+                        if r["peerId"] != dev {
+                            return true;
+                        }
+                        r["removed"] = json!(true);
+                        r["unread"] = json!(0);
+                        !history
+                    }),
+                    "private" if history => entries.retain(|r| {
+                        if r["recipient"] != dev {
+                            return true;
+                        }
+                        copies.push(r.clone());
+                        false
+                    }),
+                    key if key == chat => {
+                        if history {
+                            ids.extend(
+                                entries
+                                    .iter()
+                                    .filter(|m| m["isImage"] == true)
+                                    .map(|m| text(&m["messageId"]).to_owned()),
+                            );
+                            entries.clear();
+                        } else {
+                            for m in entries.iter_mut().filter(|r| {
+                                r["outgoing"] == true
+                                    && matches!(text(&r["state"]), "Queued" | "Sending")
+                            }) {
+                                m["state"] = json!("Canceled");
+                                m["error"] = json!("设备已移除");
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        },
+    )?;
+    drop(guard);
+    h.remove_active(&format!("catalog:{dev}"));
+    h.remove_active(&format!("peer:{dev}"));
+    let mut warnings = Vec::new();
+    for r in copies {
+        if let Err(e) = share::retire_copy(h, &r) {
+            warnings.push(e.to_string());
+        }
+    }
+    for id in ids {
+        for (dir, file) in [
+            ("images", wire::digest(format!("{dev}:{id}"))),
+            ("preview", format!("{}.png", wire::digest(&id))),
+        ] {
+            let base = h.root.join("cache").join(dir);
+            let path = base.join(file);
+            if plain(&base).is_ok()
+                && plain(&path).is_ok_and(|m| m.is_file())
+                && let Err(e) = fs::remove_file(path)
+            {
+                warnings.push(e.to_string());
+            }
+        }
+    }
+    for b in h.store.list("servers") {
+        if h.store
+            .get(&format!("published:{}", text(&b["id"])))
+            .is_object()
+            && let Err(e) = share::sync(h, &b)
+        {
+            warnings.push(e.to_string());
+        }
+    }
+    Ok(json!({"removed":true,"deviceId":dev,"warnings":warnings}))
+}
 pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "connect_peer" => connect(h, arg(a, "address")?, a["deviceId"].as_str()),
@@ -255,16 +379,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             h.store.upsert("peers", "deviceId", row.clone())?;
             Ok(exposed(h, &row))
         }
-        "remove_device" => {
-            let dev = arg(a, "deviceId")?;
-            h.store.remove("peers", "deviceId", dev)?;
-            h.remove_active(&format!("catalog:{dev}"));
-            h.remove_active(&format!("peer:{dev}"));
-            if flag(a, "deleteChatHistory") {
-                h.store.put(&format!("chat:{dev}"), json!([]))?;
-            }
-            Ok(json!({"removed":true,"deviceId":dev}))
-        }
+        "remove_device" => remove(h, arg(a, "deviceId")?, flag(a, "deleteChatHistory")),
         "list_device_resources" => {
             let dev = arg(a, "deviceId")?;
             let catalog = catalog(h, dev)?;

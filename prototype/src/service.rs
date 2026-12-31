@@ -105,6 +105,7 @@ fn execute(h: &crate::client::Hub, state: &Shared, request: &Value, root: &Path)
         s["selected"] = me["name"].clone();
         s["selectedId"] = me["deviceId"].clone();
         s["files"] = json!([]);
+        s["groups"] = json!([]);
     }
     let action = op.to_owned();
     if !matches!(op, "browse" | "discover" | "inspect") {
@@ -117,28 +118,25 @@ fn execute(h: &crate::client::Hub, state: &Shared, request: &Value, root: &Path)
         let cfg = config(&hub.control);
         let result: Result<(&str, Value)> = match action.as_str() {
             "browse"
-                if me["deviceId"] != hub.device() && hub.peer(text(&me["deviceId"])).is_ok() =>
+                if desktop
+                    || me["deviceId"] != hub.device()
+                        && hub.peer(text(&me["deviceId"])).is_ok() =>
             {
-                crate::client::peer::catalog(&hub, text(&me["deviceId"])).map(|catalog| {
-                    let mut files = catalog["resources"].clone();
-                    for item in files.as_array_mut().into_iter().flatten() {
+                let catalog = if me["deviceId"] == hub.device() {
+                    Ok(crate::client::share::visible(&hub, hub.device()))
+                } else {
+                    crate::client::peer::catalog(&hub, text(&me["deviceId"]))
+                };
+                catalog.map(|mut value| {
+                    for item in value["resources"].as_array_mut().into_iter().flatten() {
                         item["deviceId"] = me["deviceId"].clone();
-                        item["address"] = me["endpoint"].clone();
+                        item["address"] = me.get("endpoint").unwrap_or(&me["address"]).clone();
                     }
-                    ("files", files)
+                    ("catalog", value)
                 })
             }
             "discover" if desktop => {
                 crate::client::peer::refresh(&hub).map(|_| ("peers", json!([])))
-            }
-            "browse" if desktop && me["deviceId"] == hub.device() => {
-                let mut files =
-                    crate::client::share::visible(&hub, hub.device())["resources"].take();
-                for item in files.as_array_mut().into_iter().flatten() {
-                    item["deviceId"] = me["deviceId"].clone();
-                    item["address"] = me["address"].clone();
-                }
-                Ok(("files", files))
             }
             "browse" => network::browse(&me).map(|v| ("files", json!(v))),
             "discover" => network::discover(&cfg, &me).map(|v| ("peers", json!(v))),
@@ -154,7 +152,12 @@ fn execute(h: &crate::client::Hub, state: &Shared, request: &Value, root: &Path)
                         "peers" if data == json!([]) => "未发现在线设备",
                         _ => "查询完成",
                     });
-                    s[field] = data;
+                    if field == "catalog" {
+                        s["groups"] = data["groups"].clone();
+                        s["files"] = data["resources"].clone();
+                    } else {
+                        s[field] = data;
+                    }
                 }
                 Err(e) => {
                     if action == "inspect" {

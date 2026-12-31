@@ -80,6 +80,38 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_directory" => {
+            let id = arg(a, "resourceId")?;
+            let item = h
+                .store
+                .list("resources")
+                .into_iter()
+                .find(|v| v["id"] == id && v["kind"] == "Folder")
+                .ok_or("未找到该发布目录")?;
+            let root = Path::new(arg(&item, "sourcePath")?);
+            let mut dir = root.to_owned();
+            plain(root)?;
+            let rel = text(&a["relativePath"]);
+            if !rel.is_empty() {
+                for part in relative(rel)?.components() {
+                    dir.push(part);
+                    plain(&dir)?;
+                }
+            }
+            if !dir.canonicalize()?.starts_with(root.canonicalize()?) {
+                return Err("目录超出发布范围".into());
+            }
+            let mut items = Vec::new();
+            for file in fs::read_dir(&dir)? {
+                let p = file?.path();
+                let Ok(m) = plain(&p) else { continue };
+                let name = p.file_name().unwrap_or_default().to_string_lossy();
+                items.push(json!({"name":name,"kind":if m.is_dir(){"Folder"}else{"File"},"size":m.len(),"path":p,
+                    "relativePath":p.strip_prefix(root)?.to_string_lossy().replace('\\',"/")}));
+            }
+            items.sort_by_cached_key(|v| (v["kind"] != "Folder", text(&v["name"]).to_lowercase()));
+            Ok(json!({"items":items}))
+        }
         "ui_create_project" => projects::execute(h, op, a),
         "ui_cancel_git" => {
             let key = require_id(arg(a, "taskId")?)?;

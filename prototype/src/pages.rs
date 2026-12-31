@@ -224,9 +224,6 @@ impl Gallery {
                 !p.busy(),
             );
         }
-        if !published {
-            btn_device(c, rect(543, 129, 106, 38), "addPeer", "手动连接", p.alive());
-        }
         let peers = p.rows("peers");
         let pane = rect(left.x + 14, 248, left.w - 28, left.h - 143);
         let len = if local { 1 } else { peers.len() };
@@ -285,7 +282,16 @@ impl Gallery {
                     format!("{note} ({name})")
                 };
                 f.text(row.x + 51, y + 5, row.w - 60, &label, 7, INK);
-                f.text(row.x + 51, y + 26, row.w - 60, address, 6, MUTED);
+                let line = if !local && peers[i]["status"].is_string() {
+                    format!(
+                        "{}    ·    {}",
+                        text(&peers[i]["source"]),
+                        text(&peers[i]["status"])
+                    )
+                } else {
+                    address.to_owned()
+                };
+                f.text(row.x + 51, y + 26, row.w - 60, &line, 6, MUTED);
             }
         });
         c.bar(
@@ -329,53 +335,21 @@ impl Gallery {
         f.text(right.x + 21, 203, right.w - 42, name, 2, INK);
         let body = rect(right.x + 21, 248, right.w - 42, right.h - 148);
         let has_selection = p.peer.is_some() && (!published || p.peer == Some(LOCAL));
-        if !has_selection || files.is_empty() {
+        if !has_selection || files.is_empty() && p.rows("groups").is_empty() {
             let msg = text(&p.state["message"]);
             let empty = if !has_selection {
                 "从左侧选择一台设备，查看对方的资源。"
             } else if p.busy() {
                 "正在读取共享目录…"
-            } else if msg.starts_with("查询失败") && p.state["operation"] == "browse" {
+            } else if msg.starts_with("查询失败") {
                 msg
-            } else if local {
-                "共享文件夹中还没有文件。"
             } else {
-                "没有可读取的共享文件。"
+                "没有可读取的共享资源。"
             };
             c.center(body, empty, 6, MUTED);
         } else {
-            c.region(body, |c| {
-                for (i, file) in files.iter().enumerate() {
-                    let y = body.y + i as i32 * 42 - self.off(Area::Files);
-                    if y + 40 <= body.y || y >= body.bottom() {
-                        continue;
-                    }
-                    let row = rect(body.x, y, body.w - 13, 40);
-                    c.highlight(row, File(i), p.file == Some(i), true);
-                    f.text(
-                        row.x + 9,
-                        y + 5,
-                        26,
-                        if file["kind"] == "Folder" {
-                            "\u{e8b7}"
-                        } else {
-                            "\u{e8a5}"
-                        },
-                        4,
-                        BLUE,
-                    );
-                    f.text(row.x + 40, y + 5, row.w - 152, text(&file["name"]), 0, INK);
-                    let bytes = size(file["size"].as_u64().unwrap_or_default());
-                    f.text(row.right() - 100, y + 5, 96, &bytes, 6, MUTED);
-                }
-            });
+            self.resource_tree(c, crate::work::Source::Direct, body);
         }
-        c.bar(
-            Area::Files,
-            body,
-            rect(body.right() - 13, body.y, 13, body.h),
-            files.len() as i32 * 42,
-        );
         let y = right.bottom() - 59;
         f.gradient(body.x, y - 17, body.w, 1, LINE, LINE);
         c.button(
@@ -648,8 +622,4 @@ impl Gallery {
             false,
         );
     }
-}
-
-fn btn_device(c: &mut Canvas, r: Rect, k: &'static str, label: &str, enabled: bool) {
-    c.button(r, Cmd(k, 0), label, Secondary, enabled);
 }

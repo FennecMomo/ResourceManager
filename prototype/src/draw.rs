@@ -661,3 +661,87 @@ impl Frame {
         }
     }
 }
+
+impl Frame {
+    /// Coordinates and icon colors from ResourceTreeNode.cs.
+    pub fn resource_icon(&self, x: i32, y: i32, kind: &str) {
+        let shape: &[(i32, i32)] = if kind == "file" {
+            &[(4, 1), (11, 1), (15, 5), (15, 17), (4, 17)]
+        } else {
+            &[(1, 4), (6, 4), (8, 6), (17, 6), (17, 16), (1, 16)]
+        };
+        let points = shape
+            .iter()
+            .map(|&(a, b)| Point {
+                X: self.px(x + a),
+                Y: self.px(y + b),
+            })
+            .collect::<Vec<_>>();
+        let fg = if kind == "folder" {
+            0xffae7918
+        } else {
+            0xff3972b9
+        };
+        let (a, b) = match kind {
+            "group" => (0xffedf4ff, 0xffd1e2ff),
+            "folder" => (0xfffff2cc, 0xffffde87),
+            _ => (0xfff8fbff, 0xffe5edf8),
+        };
+        unsafe {
+            let mut g = null_mut();
+            if GdipCreateFromHDC(self.dc, &mut g) != 0 {
+                return;
+            }
+            GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+            let mut brush = null_mut();
+            if GdipCreateLineBrushI(
+                &Point {
+                    X: self.px(x),
+                    Y: self.px(y),
+                },
+                &Point {
+                    X: self.px(x),
+                    Y: self.px(y + 18),
+                },
+                a,
+                b,
+                WrapModeClamp,
+                &mut brush,
+            ) == 0
+            {
+                GdipFillPolygonI(
+                    g,
+                    brush.cast(),
+                    points.as_ptr(),
+                    points.len() as i32,
+                    FillModeWinding,
+                );
+                GdipDeleteBrush(brush.cast());
+            }
+            let mut pen = null_mut();
+            if GdipCreatePen1(fg, self.dpi as f32 / 96., UnitPixel, &mut pen) == 0 {
+                GdipDrawPolygonI(g, pen, points.as_ptr(), points.len() as i32);
+                if kind == "file" {
+                    GdipDrawLineI(
+                        g,
+                        pen,
+                        self.px(x + 11),
+                        self.px(y + 1),
+                        self.px(x + 11),
+                        self.px(y + 5),
+                    );
+                    GdipDrawLineI(
+                        g,
+                        pen,
+                        self.px(x + 11),
+                        self.px(y + 5),
+                        self.px(x + 15),
+                        self.px(y + 5),
+                    );
+                }
+                GdipDeletePen(pen);
+            }
+            GdipDeleteGraphics(g);
+        }
+    }
+}

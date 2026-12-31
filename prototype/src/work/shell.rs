@@ -126,6 +126,9 @@ impl Gallery {
             "repo" => self.repo(value),
             "appPolicy" => self.update_policy(value),
             "peerSource" => {
+                self.offsets[Area::ResourceX as usize] = 0;
+                self.offsets[Area::Body as usize] = 0;
+                self.offsets[Area::Side as usize] = 0;
                 self.work.selection["deviceSource"] = V::Null;
                 self.work.responses["serverFiles"] = V::Null;
                 self.offsets[Area::Peers as usize] = 0;
@@ -236,6 +239,10 @@ impl Gallery {
                 self.work.picker = Some(("peerSource", choices));
                 self.offsets[Area::Options as usize] = 0;
             }
+            Peer(_) => {
+                self.offsets[Area::ResourceX as usize] = 0;
+                return false;
+            }
             Get if self.work.connected => self.download_selected(false),
             Stop if self.work.dirty.contains("settings") => {
                 self.present(Dialog::confirm(
@@ -259,7 +266,8 @@ impl Gallery {
         true
     }
     fn do_command(&mut self, key: &'static str, i: usize) {
-        if self.page_command(key, i)
+        if self.tree_command(key, i)
+            || self.page_command(key, i)
             || self.server_command(key, i)
             || self.editor_command(key, i)
             || self.review_command(key, i)

@@ -375,7 +375,46 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     assert_eq!(g.work.value("serverIds").as_array().unwrap().len(), 1);
     click(g, MultiPick("serverIds", 0));
     submit(g);
-    println!("PASS server diagnostics, websites, groups, permissions, publication, resource note");
+    let folder = t.join("文件夹");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join(format!("课程-{}.txt", "机械臂".repeat(12))),
+        "可读内容",
+    )
+    .unwrap();
+    g.dropped_files(vec![folder]);
+    submit(g);
+    until(g, "publish folder", |g| {
+        g.work.rows("publications").len() == 2 && g.work.operation.is_none()
+    });
+    let fold = g
+        .layout
+        .spots
+        .iter()
+        .find(|p| matches!(p.id, Cmd("directoryFold", _)))
+        .unwrap()
+        .id;
+    click(g, fold);
+    until(g, "expand folder", |g| !g.work.wait("branch"));
+    g.paint();
+    let leaf = g
+        .layout
+        .spots
+        .iter()
+        .find(|p| matches!(p.id, Cmd("pubChild", _)))
+        .unwrap()
+        .id;
+    click(g, leaf);
+    frame(g, "expanded");
+    assert!(g.work.selection["leaf"]["path"].is_string());
+    assert!(g.layout.scroll(Area::ResourceX).is_some_and(|r| r.max > 0));
+    drag(g, Area::ResourceX, true);
+    drag(g, Area::ResourceX, false);
+    click(g, fold);
+    assert!(g.layout.target(leaf).is_none());
+    println!(
+        "PASS server diagnostics, websites, group permissions, published subtree, horizontal scroll, resource note"
+    );
 }
 fn devices(g: &mut Gallery) {
     nav(g, 1);
@@ -387,6 +426,19 @@ fn devices(g: &mut Gallery) {
         !g.pages.busy() && !g.pages.rows("files").is_empty()
     });
     frame(g, "devices");
+    assert!(g.pages.rows("groups").len() >= 3);
+    click(g, File(0));
+    let group = g
+        .layout
+        .spots
+        .iter()
+        .find(|p| matches!(p.id, Cmd("peerFold", _)))
+        .unwrap()
+        .id;
+    click(g, group);
+    assert!(g.pages.file.is_none());
+    assert!(g.layout.target(File(0)).is_none());
+    click(g, group);
     click(g, File(0));
     check(g, Get, true);
     press(g, "favorite");
@@ -411,7 +463,24 @@ fn devices(g: &mut Gallery) {
     press(g, "checkStars");
     until(g, "check status", |g| !g.work.wait("stars"));
     frame(g, "checked");
-    println!("PASS signed peer browse, favorite, file download, persistent queue and status");
+    nav(g, 1);
+    click(g, Menu(Choice::Source));
+    click(g, Cmd("option", 2));
+    until(g, "stored files", |g| !g.work.wait("serverFiles"));
+    let n = rows(g.work.topic("serverFiles"), "owners")
+        .iter()
+        .position(|v| v["owner"] == g.work.data["settings"]["deviceId"])
+        .unwrap();
+    click(g, Cmd("owner", n));
+    click(g, Cmd("asset", 0));
+    frame(g, "stored");
+    check(g, Cmd("storedAccess", 0), true);
+    press(g, "storedAccess");
+    until(g, "stored permission", |g| g.work.dialog.is_some());
+    cancel(g);
+    println!(
+        "PASS direct and stored resource trees, selection reset, favorite, file download, persistent queue and status"
+    );
 }
 
 fn chat(g: &mut Gallery) {

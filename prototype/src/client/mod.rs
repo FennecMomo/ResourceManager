@@ -93,7 +93,42 @@ impl Store {
         Ok(result)
     }
     pub fn list(&self, k: &str) -> Vec<V> {
-        self.get(k).as_array().cloned().unwrap_or_default()
+        self.cache
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(k)
+            .and_then(V::as_array)
+            .cloned()
+            .unwrap_or_default()
+    }
+    /// Change related records under one redb transaction. Publish only committed
+    /// snapshots to readers and avoid rewriting unrelated keys.
+    pub fn change_records<T>(
+        &self,
+        keys: &[&str],
+        f: impl FnOnce(&mut BTreeMap<String, V>) -> Result<T>,
+    ) -> Result<T> {
+        let mut current = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        let mut batch = keys
+            .iter()
+            .map(|&k| (k.to_owned(), current.get(k).cloned().unwrap_or_default()))
+            .collect::<BTreeMap<_, _>>();
+        let result = f(&mut batch)?;
+        batch.retain(|k, v| current.get(k) != Some(v) && (!v.is_null() || current.contains_key(k)));
+        if !batch.is_empty() {
+            let tx = self.db.begin_write()?;
+            {
+                let mut records = tx.open_table(RECORDS)?;
+                for (k, v) in &batch {
+                    let data = serde_json::to_vec(v)?;
+                    records.insert(k.as_str(), data.as_slice())?;
+                }
+            }
+            tx.commit()?;
+            current.extend(batch);
+            self.bump();
+        }
+        Ok(result)
     }
     pub fn rows<T>(&self, k: &str, op: impl FnOnce(&mut Vec<V>) -> Result<T>) -> Result<T> {
         self.modify(k, |v| {

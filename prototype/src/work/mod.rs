@@ -14,6 +14,7 @@ mod review;
 mod settings;
 mod shell;
 mod software;
+mod tree;
 mod workspace;
 use crate::{
     BLUE, Gallery, INK, LINE, MUTED,
@@ -31,6 +32,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+pub use tree::Source;
 
 pub struct Answer {
     pub topic: &'static str,
@@ -479,6 +481,7 @@ impl Gallery {
         self.work.error.clear();
         self.offsets[Area::Body as usize] = 0;
         self.offsets[Area::Side as usize] = 0;
+        self.offsets[Area::ResourceX as usize] = 0;
         if tab != 0 {
             if self.library.choosing.take().is_some() {
                 self.filter(self.catalog.scope);
@@ -563,9 +566,38 @@ impl Gallery {
                 self.work.selection["loaded"] = V::Null;
                 self.notice = "服务器已连接".into();
             }
+            "replace_publication_reference" | "revoke_publication" | "refresh_publications" => {
+                self.work.responses["branches"] = json!({});
+                self.work.selection["leaf"] = V::Null;
+                self.work.folded.retain(|s| !s.starts_with("open:"));
+            }
+            "delete_stored_resource" | "set_stored_permission" => {
+                if self.work.selection["deviceSource"] == args["serverId"] {
+                    self.rpc(
+                        "serverFiles",
+                        "ui_server_catalog",
+                        json!({"serverId":args["serverId"]}),
+                    );
+                }
+            }
             "connect_peer" | "set_device_note" | "remove_device" => {
                 self.pages.send(json!({"op":"status"}));
                 if cmd == "remove_device" {
+                    if !rows(data, "warnings").is_empty() {
+                        self.notice = rows(data, "warnings")
+                            .iter()
+                            .map(text)
+                            .collect::<Vec<_>>()
+                            .join("  ");
+                    }
+                    self.work.thumbs.remove(text(&args["deviceId"]));
+                    self.work
+                        .marks
+                        .remove(&format!("avatar:{}", text(&args["deviceId"])));
+                    if args["deleteChatHistory"] == true && args["deviceId"] == self.work.device() {
+                        self.work.responses["messages"] = V::Null;
+                        self.work.selection["chat"] = V::Null;
+                    }
                     self.pages.peer = None;
                     self.pages.file = None;
                 }
@@ -907,6 +939,12 @@ impl Gallery {
                     self.present(Dialog::new("ui_publication_servers","发布到服务器","保存",json!({"id":args["id"],"kind":args["kind"],"serverIds":selection,"initial":selection}))
                         .note("选择要发布到的服务器，取消勾选后撤销对应发布。").set("serverIds","服务器",options));
                 }
+                "branch" => {
+                    let key = text(&args["key"]);
+                    self.work.responses["branches"][key] = data;
+                    changed = true;
+                    continue;
+                }
                 "storedAccess" => {
                     self.present(
                         Dialog::new(
@@ -1023,8 +1061,23 @@ impl Gallery {
                     continue;
                 }
                 "serverFiles" if self.work.responses["serverFiles"] != data => {
-                    self.work.selection["asset"] = V::Null;
-                    self.work.selection["owner"] = json!(0);
+                    let current =
+                        &self.work.responses["serverFiles"]["owners"][self.work.index("owner")];
+                    let previous = self.work.selection["asset"]
+                        .as_u64()
+                        .map(|i| &current["catalog"]["resources"][i as usize]["id"]);
+                    let owner = rows(&data, "owners")
+                        .iter()
+                        .position(|v| v["owner"] == current["owner"]);
+                    let resource = owner.and_then(|n| {
+                        previous.and_then(|id| {
+                            rows(&data["owners"][n]["catalog"], "resources")
+                                .iter()
+                                .position(|s| s["id"] == *id)
+                        })
+                    });
+                    self.work.selection["asset"] = json!(resource);
+                    self.work.selection["owner"] = json!(owner.unwrap_or(0));
                 }
                 "siteCheck" => {
                     self.notice = format!(

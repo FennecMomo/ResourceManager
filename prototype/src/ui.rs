@@ -51,8 +51,14 @@ pub enum Area {
     PanelSide,
     Dialog,
     Bottom,
+    ResourceX,
 }
-pub const PANES: usize = 15;
+impl Area {
+    pub fn horizontal(self) -> bool {
+        matches!(self, Area::TreeX | Area::ResourceX)
+    }
+}
+pub const PANES: usize = 16;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
     Category,
@@ -118,7 +124,7 @@ pub struct Scroll {
 }
 impl Scroll {
     pub fn along(self, x: i32, y: i32) -> i32 {
-        if self.area == Area::TreeX {
+        if self.area.horizontal() {
             x - self.track.x
         } else {
             y - self.track.y
@@ -128,14 +134,14 @@ impl Scroll {
         self.along(self.thumb.x, self.thumb.y)
     }
     pub fn thumb_size(self) -> i32 {
-        if self.area == Area::TreeX {
+        if self.area.horizontal() {
             self.thumb.w
         } else {
             self.thumb.h
         }
     }
     pub fn position(self, delta: i32) -> i32 {
-        let span = (if self.area == Area::TreeX {
+        let span = (if self.area.horizontal() {
             self.track.w
         } else {
             self.track.h
@@ -374,7 +380,7 @@ impl<'a> Canvas<'a> {
         }
     }
     pub fn bar(&mut self, area: Area, pane: Rect, track: Rect, total: i32) {
-        let horizontal = area == Area::TreeX;
+        let horizontal = area.horizontal();
         let viewport = if horizontal { pane.w } else { pane.h };
         let max = (total - viewport).max(0);
         let span = if horizontal { track.w } else { track.h };

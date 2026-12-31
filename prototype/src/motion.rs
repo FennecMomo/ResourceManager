@@ -106,12 +106,12 @@ impl Gallery {
                 } else if self.work.dialog.is_some() {
                     sc.area == Area::Dialog
                 } else if self.work.overlay.is_some() {
-                    matches!(sc.area, Area::Panel | Area::PanelSide)
+                    matches!(sc.area, Area::Panel | Area::PanelSide | Area::Bottom)
                 } else {
                     true
                 }) && sc.max > 0
                     && (sc.track.inside(x, y)
-                        || sc.pane.inside(x, y) && horizontal == (sc.area == Area::TreeX))
+                        || sc.pane.inside(x, y) && horizontal == sc.area.horizontal())
             })
             .copied()
         else {
@@ -128,7 +128,7 @@ impl Gallery {
         target = (target - delta as f64 * 0.68).clamp(0., sc.max as f64);
         self.hot = None;
         self.motion.stop();
-        if !self.motion.enabled || sc.area == Area::TreeX {
+        if !self.motion.enabled || sc.area.horizontal() {
             self.set_off(sc.area, target.round() as i32);
         } else {
             self.motion.wheel = Some((sc.area, here, target));
