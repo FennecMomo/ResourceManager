@@ -1,5 +1,5 @@
 //! Native window surface. Hidden checks use the same routing and never post input to the desktop.
-use crate::draw::{logical, scale};
+use crate::draw::{hit_point, logical, scale};
 use crate::{
     Gallery,
     draw::{Frame, wide},
@@ -128,13 +128,110 @@ impl Gallery {
         self.keep_anchor(&old);
     }
 }
+// The WPF layout has a 1010 x 670 minimum. On a high-DPI display whose work
+// area is smaller, fit that layout instead of retaining an old, larger surface.
+const MIN_W: i32 = 1010;
+const MIN_H: i32 = 670;
+pub(crate) fn surface_dpi(w: i32, h: i32, system: u32) -> u32 {
+    let fit = |px: i32, min: i32| {
+        if logical(px, system) >= min {
+            system
+        } else {
+            ((px as i64 * 96) / min as i64).max(1) as u32
+        }
+    };
+    system.min(fit(w, MIN_W)).min(fit(h, MIN_H)).max(1)
+}
+fn minimum(area: RECT, dpi: u32) -> POINT {
+    POINT {
+        x: scale(MIN_W, dpi).min(area.right - area.left),
+        y: scale(MIN_H, dpi).min(area.bottom - area.top),
+    }
+}
+pub(crate) fn fitted_bounds(area: RECT, proposed: Option<RECT>, dpi: u32) -> RECT {
+    let (available_w, available_h) = (area.right - area.left, area.bottom - area.top);
+    let min = minimum(area, dpi);
+    let w = proposed
+        .map_or_else(|| scale(1260, dpi), |r| r.right - r.left)
+        .clamp(min.x, available_w);
+    let h = proposed
+        .map_or_else(|| scale(820, dpi), |r| r.bottom - r.top)
+        .clamp(min.y, available_h);
+    let left = proposed.map_or(area.left + (available_w - w) / 2, |r| {
+        r.left.clamp(area.left, area.right - w)
+    });
+    let top = proposed.map_or(area.top + (available_h - h) / 2, |r| {
+        r.top.clamp(area.top, area.bottom - h)
+    });
+    RECT {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
+}
+unsafe fn work_area(monitor: HMONITOR) -> RECT {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(monitor, &mut info) != 0 {
+        return info.rcWork;
+    }
+    RECT {
+        left: 0,
+        top: 0,
+        right: GetSystemMetrics(SM_CXSCREEN),
+        bottom: GetSystemMetrics(SM_CYSCREEN),
+    }
+}
+pub(crate) unsafe fn resize_surface(
+    hwnd: HWND,
+    g: &mut Gallery,
+    width: i32,
+    height: i32,
+    native: u32,
+) {
+    if width < MIN_W / 2 || height < MIN_H / 2 {
+        return;
+    }
+    let dpi = surface_dpi(width, height, native);
+    let zoomed = IsZoomed(hwnd) != 0;
+    if g.frame.pw == width && g.frame.ph == height && g.frame.dpi == dpi && g.maximized == zoomed {
+        return;
+    }
+    g.maximized = zoomed;
+    g.hot = None;
+    g.pressed = None;
+    g.resize_px(width, height, dpi);
+    for id in [1, 2] {
+        let edit = GetDlgItem(hwnd, id);
+        if !edit.is_null() {
+            SendMessageW(edit, WM_SETFONT, g.frame.fonts[0] as usize, 1);
+        }
+    }
+    if g.input_visible {
+        g.paint();
+        sync_editor(hwnd, g);
+    }
+    InvalidateRect(hwnd, null(), 0);
+}
+unsafe fn sync_size(hwnd: HWND, dpi: u32) {
+    if IsIconic(hwnd) != 0 {
+        return;
+    }
+    let mut bounds = RECT::default();
+    if GetClientRect(hwnd, &mut bounds) != 0 {
+        with(|g| resize_surface(hwnd, g, bounds.right, bounds.bottom, dpi));
+    }
+}
 unsafe fn borders(hwnd: HWND, x: i32, y: i32) -> LRESULT {
     let mut pt = POINT { x, y };
     ScreenToClient(hwnd, &mut pt);
     let mut bounds = RECT::default();
     GetClientRect(hwnd, &mut bounds);
-    let dpi = GetDpiForWindow(hwnd).max(96);
-    let (x, y) = (logical(pt.x, dpi), logical(pt.y, dpi));
+    let dpi = surface_dpi(bounds.right, bounds.bottom, GetDpiForWindow(hwnd).max(96));
+    let (x, y) = (hit_point(pt.x, dpi), hit_point(pt.y, dpi));
     bounds.right = logical(bounds.right, dpi);
     bounds.bottom = logical(bounds.bottom, dpi);
     if IsZoomed(hwnd) == 0 {
@@ -283,7 +380,6 @@ unsafe fn command(hwnd: HWND, action: A) {
     }
 }
 unsafe fn message_menu(hwnd: HWND, mut x: i32, mut y: i32) -> bool {
-    let dpi = GetDpiForWindow(hwnd).max(96);
     let mut pt = POINT { x, y };
     ScreenToClient(hwnd, &mut pt);
     let kind = with(|g| {
@@ -297,15 +393,15 @@ unsafe fn message_menu(hwnd: HWND, mut x: i32, mut y: i32) -> bool {
         if x == -1 && y == -1 {
             let r = g.selected_message_rect()?;
             pt = POINT {
-                x: scale(r.x + 12, dpi),
-                y: scale(r.y + 12, dpi),
+                x: g.frame.px(r.x + 12),
+                y: g.frame.px(r.y + 12),
             };
             ClientToScreen(hwnd, &mut pt);
             x = pt.x;
             y = pt.y;
             return Some(true);
         }
-        let (lx, ly) = (logical(pt.x, dpi), logical(pt.y, dpi));
+        let (lx, ly) = g.frame.hit(pt.x, pt.y);
         match g.layout.at(lx, ly)?.id {
             A::Cmd("messageText", i) => {
                 g.dismiss();
@@ -375,15 +471,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         WM_DROPFILES => {
             let mut pt = POINT::default();
             let inside = windows_sys::Win32::UI::Shell::DragQueryPoint(w as _, &mut pt) != 0;
-            let dpi = GetDpiForWindow(hwnd).max(96);
             let files = crate::work::platform::drop_paths(w as _);
             with(|g| {
+                let (x, y) = g.frame.hit(pt.x, pt.y);
                 if g.pages.tab == 6
                     && (!inside
-                        || !g
-                            .layout
-                            .chat_drop
-                            .is_some_and(|r| r.inside(logical(pt.x, dpi), logical(pt.y, dpi)))
+                        || !g.layout.chat_drop.is_some_and(|r| r.inside(x, y))
                         || g.work.overlay.is_some()
                         || g.work.dialog.is_some())
                 {
@@ -445,10 +538,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         WM_ERASEBKGND => return 1,
         WM_GETMINMAXINFO => {
             let dpi = GetDpiForWindow(hwnd).max(96);
-            (*(l as *mut MINMAXINFO)).ptMinTrackSize = POINT {
-                x: scale(1010, dpi),
-                y: scale(670, dpi),
-            };
+            let area = work_area(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+            (*(l as *mut MINMAXINFO)).ptMinTrackSize = minimum(area, dpi);
             return 0;
         }
         WM_SETCURSOR if l as u16 == HTCLIENT as u16 => {
@@ -461,8 +552,21 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             SetCursor(LoadCursorW(null_mut(), icon));
             return 1;
         }
+        WM_SIZE => {
+            if w != SIZE_MINIMIZED as usize {
+                sync_size(hwnd, GetDpiForWindow(hwnd).max(96));
+            }
+            return 0;
+        }
         WM_DPICHANGED => {
-            let bounds = *(l as *const RECT);
+            let suggested = *(l as *const RECT);
+            let dpi = (w as u16 as u32).max(96);
+            let area = work_area(MonitorFromRect(&suggested, MONITOR_DEFAULTTONEAREST));
+            let bounds = if IsZoomed(hwnd) != 0 {
+                area
+            } else {
+                fitted_bounds(area, Some(suggested), dpi)
+            };
             SetWindowPos(
                 hwnd,
                 null_mut(),
@@ -472,6 +576,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 bounds.bottom - bounds.top,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
+            // A DPI change need not send WM_SIZE if the pixel size did not change.
+            sync_size(hwnd, dpi);
             return 0;
         }
         WM_PAINT => {
@@ -492,18 +598,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return 0;
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_MOUSELEAVE
-        | WM_TIMER | WM_SIZE | WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_COMMAND => {}
+        | WM_TIMER | WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_COMMAND => {}
         _ => return DefWindowProcW(hwnd, msg, w, l),
     }
-    let dpi = GetDpiForWindow(hwnd).max(96);
-    let (physical_w, physical_h) = (x, y);
-    let (x, y) = if msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL {
-        (x, y)
-    } else {
-        (logical(x, dpi), logical(y, dpi))
-    };
     let mut action = None;
     let redraw = with(|g| {
+        let (x, y) = if msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL {
+            (x, y)
+        } else {
+            g.frame.hit(x, y)
+        };
         match msg {
             WM_TIMER if w == crate::motion::FRAME as usize => {
                 g.advance(std::time::Instant::now());
@@ -545,41 +649,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return dirty;
             }
-            WM_SIZE if x >= 1010 && y >= 670 => {
-                g.maximized = IsZoomed(hwnd) != 0;
-                g.resize_px(physical_w, physical_h, dpi);
-                let edit = GetDlgItem(
-                    hwnd,
-                    if g.work.field.is_some_and(|v| v.1) {
-                        2
-                    } else {
-                        1
-                    },
-                );
-                if !edit.is_null() {
-                    SendMessageW(
-                        GetDlgItem(
-                            hwnd,
-                            if g.work.field.is_some_and(|v| v.1) {
-                                1
-                            } else {
-                                2
-                            },
-                        ),
-                        WM_SETFONT,
-                        g.frame.fonts[0] as usize,
-                        0,
-                    );
-                    SendMessageW(edit, WM_SETFONT, g.frame.fonts[0] as usize, 0);
-                    if g.input_visible {
-                        g.paint();
-                        if let Some(r) = g.layout.edit {
-                            let r = g.frame.scaled(r);
-                            MoveWindow(edit, r.x, r.y, r.w, r.h, 1);
-                        }
-                    }
-                }
-            }
             WM_LBUTTONDOWN => {
                 g.pointer_down(x, y);
                 if g.pressed.is_some() {
@@ -620,7 +689,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 ScreenToClient(hwnd, &mut pt);
                 let horizontal = msg == WM_MOUSEHWHEEL || GetKeyState(VK_SHIFT as i32) < 0;
                 let delta = (w >> 16) as i16 as i32 * if msg == WM_MOUSEHWHEEL { -1 } else { 1 };
-                g.wheel(logical(pt.x, dpi), logical(pt.y, dpi), delta, horizontal);
+                let (lx, ly) = g.frame.hit(pt.x, pt.y);
+                g.wheel(lx, ly, delta, horizontal);
             }
             WM_COMMAND
                 if w >> 16 == EN_CHANGE as usize && matches!(w & 65535, 1 | 2) && g.editing =>
@@ -856,15 +926,32 @@ pub unsafe fn show(mut g: Gallery) {
     };
     RegisterClassW(&wc);
     let title = format!("资源管理器   ·   Rust {}", crate::APP_VERSION);
+    let bounds = if hidden {
+        RECT {
+            left: 0,
+            top: 0,
+            right: 1260,
+            bottom: 820,
+        }
+    } else {
+        fitted_bounds(
+            work_area(MonitorFromPoint(
+                POINT { x: 0, y: 0 },
+                MONITOR_DEFAULTTOPRIMARY,
+            )),
+            None,
+            dpi,
+        )
+    };
     let hwnd = CreateWindowExW(
         0,
         class.as_ptr(),
         wide(&title).as_ptr(),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        scale(1260, dpi),
-        scale(820, dpi),
+        bounds.left,
+        bounds.top,
+        bounds.right - bounds.left,
+        bounds.bottom - bounds.top,
         null_mut(),
         null_mut(),
         instance,

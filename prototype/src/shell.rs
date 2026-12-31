@@ -261,7 +261,6 @@ impl Gallery {
             _ => ("资源库", ""),
         };
         f.text(249, 47, 262, title, 3, INK);
-        f.text(249, 75, (w - 795).max(150), sub, 6, MUTED);
         let port = self.pages.state["me"]["port"].as_u64();
         let address = port
             .map(|p| format!("127.0.0.1 : {p}"))
@@ -278,7 +277,11 @@ impl Gallery {
             (address.as_str(), 69, 6, MUTED),
         ] {
             let width = f.measure(line, font).min((w - 855).max(96));
-            f.text(w - 347 - width, y, width + 1, line, font, color);
+            let left = w - 347 - width;
+            f.text(left, y, width + 1, line, font, color);
+            if y == 69 {
+                f.text(249, 75, left - 249 - 16, sub, 6, MUTED);
+            }
         }
         c.button(
             rect(w - 331, 56, 158, 34),

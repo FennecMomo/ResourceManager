@@ -290,7 +290,8 @@ impl Gallery {
         let left = x + 21;
         let end = right - 21;
         let inner = width - 42;
-        let area = rect(226, 109, f.w - 226, f.h - 151);
+        // Leave the outer resize zone free even on a long feedback form.
+        let area = rect(226, 109, f.w - 232, f.h - 151);
         let start = area.y + 20 - self.off(Area::Body);
         let mut y = start;
         c.region(area,|c|{

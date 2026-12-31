@@ -2,7 +2,7 @@
 //! installs, including service handoffs, never construct a visible window.
 use crate::{
     BLUE, INK, MUTED,
-    draw::{Frame, logical, scale, wide},
+    draw::{Frame, scale, wide},
     ui::{Action, Action::Cmd, Canvas, Layout, PANES, Style::*, rect},
 };
 use std::{
@@ -344,9 +344,7 @@ unsafe extern "system" fn procedure(win: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             WM_KEYDOWN if w == VK_RETURN as usize => host.choose(Choice::Retry),
             WM_KEYDOWN if w == VK_ESCAPE as usize => host.choose(Choice::Close),
             WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED => {
-                let dpi = panel.frame.dpi;
-                let x = logical(l as i16 as i32, dpi);
-                let y = logical((l >> 16) as i16 as i32, dpi);
+                let (x, y) = panel.frame.hit(l as i16 as i32, (l >> 16) as i16 as i32);
                 let prev = (panel.hot, panel.down);
                 let click = panel.pointer(msg, x, y);
                 if msg == WM_MOUSEMOVE {

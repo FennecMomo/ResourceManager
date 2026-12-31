@@ -146,6 +146,12 @@ pub struct Frame {
 pub fn scale(n: i32, dpi: u32) -> i32 {
     (n as f64 * dpi as f64 / 96.).round() as i32
 }
+// A coordinate is inside [scale(left),scale(right)). Rounding a mouse
+// coordinate as a length moves the last pixel into the next control.
+pub fn hit_point(pixel: i32, dpi: u32) -> i32 {
+    let bias = if pixel < 0 { 48 } else { 47 };
+    ((pixel as i64 * 96 + bias).div_euclid(i64::from(dpi.max(1)))) as i32
+}
 pub fn logical(n: i32, dpi: u32) -> i32 {
     (n as f64 * 96. / dpi.max(1) as f64).round() as i32
 }
@@ -156,9 +162,28 @@ impl Frame {
     pub fn px(&self, v: i32) -> i32 {
         scale(v, self.dpi)
     }
+    // Snap the last pixel and the first pixel outside the window to the same
+    // edges as scaled(), including a client area that spans fractional DIPs.
+    pub fn hit(&self, x: i32, y: i32) -> (i32, i32) {
+        let axis = |p: i32, limit: i32, extent: i32| {
+            let point = hit_point(p, self.dpi);
+            if p < 0 {
+                point.min(-1)
+            } else if p >= limit {
+                point.max(extent)
+            } else {
+                point.clamp(0, extent - 1)
+            }
+        };
+        (axis(x, self.pw, self.w), axis(y, self.ph, self.h))
+    }
     pub fn scaled(&self, r: crate::ui::Rect) -> crate::ui::Rect {
-        let (x, y) = (self.px(r.x), self.px(r.y));
-        crate::ui::rect(x, y, self.px(r.right()) - x, self.px(r.bottom()) - y)
+        // Rounding a physical extent to whole DIPs and back can lose the
+        // last pixel. Anchor the outer edges to the real framebuffer.
+        let sx = |x| if x == self.w { self.pw } else { self.px(x) };
+        let sy = |y| if y == self.h { self.ph } else { self.px(y) };
+        let (x, y) = (sx(r.x), sy(r.y));
+        crate::ui::rect(x, y, sx(r.right()) - x, sy(r.bottom()) - y)
     }
     pub fn physical(pw: i32, ph: i32, dpi: u32) -> Self {
         let (w, h) = (logical(pw, dpi), logical(ph, dpi));
@@ -307,15 +332,12 @@ impl Frame {
         if w <= 0 || h <= 0 {
             return;
         }
-        if w < 2 || h < 2 {
-            return self.gradient(x, y, w, h, a, b);
+        let bounds = self.scaled(crate::ui::rect(x, y, w, h));
+        let d = self.px(r * 2).min(bounds.w).min(bounds.h);
+        if w < 2 || h < 2 || d < 2 {
+            return self.gradient_pixels(bounds, a, b);
         }
-        let crate::ui::Rect { x, y, w, h } = self.scaled(crate::ui::rect(x, y, w, h));
-        let d = self.px(r * 2).min(w).min(h);
-        if d < 2 {
-            self.gradient(x, y, w, h, a, b);
-            return;
-        }
+        let crate::ui::Rect { x, y, w, h } = bounds;
         unsafe {
             let mut gfx = null_mut();
             if GdipCreateFromHDC(self.dc, &mut gfx) != 0 {
@@ -479,6 +501,13 @@ impl Frame {
         }
     }
     pub fn gradient(&self, x: i32, y: i32, w: i32, h: i32, a: u32, b: u32) {
+        self.gradient_pixels(self.scaled(crate::ui::rect(x, y, w, h)), a, b);
+    }
+    // This is the only GradientFill entry point; coordinates are already pixels.
+    fn gradient_pixels(&self, bounds: crate::ui::Rect, a: u32, b: u32) {
+        if bounds.w <= 0 || bounds.h <= 0 {
+            return;
+        }
         unsafe {
             let v = |x, y, c: u32| TRIVERTEX {
                 x,
@@ -489,8 +518,8 @@ impl Frame {
                 Alpha: 0xffff,
             };
             let vertices = [
-                v(self.px(x), self.px(y), a),
-                v(self.px(x + w), self.px(y + h), b),
+                v(bounds.x, bounds.y, a),
+                v(bounds.right(), bounds.bottom(), b),
             ];
             let rect = GRADIENT_RECT {
                 UpperLeft: 0,

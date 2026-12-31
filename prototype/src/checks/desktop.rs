@@ -72,6 +72,7 @@ fn frame(g: &mut Gallery, tag: &str) {
     g.pressed = None;
     g.paint();
     capture(g, &format!("live-{tag}"));
+    super::display::scene(g, tag);
     audit(g, tag);
 }
 // Check each new control kind where it is actually rendered. This deliberately
@@ -701,6 +702,7 @@ fn chat_native(g: &mut Gallery, hwnd: HWND) {
                 _ => unreachable!(),
             }
         }
+        super::display::native_editor(g, hwnd);
         assert_eq!(IsWindowVisible(hwnd), 0);
     }
     check(g, Cmd("send", 0), true);
@@ -1154,6 +1156,7 @@ pub fn run(g: &mut Gallery, hwnd: HWND) {
     personal(g, &t);
     for n in 0..12 {
         nav(g, n);
+        super::display::scene(g, &format!("page-{n}"));
         g.resize(1010, 670);
         g.paint();
         capture(g, &format!("narrow-{n}"));

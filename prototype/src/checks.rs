@@ -1,4 +1,5 @@
 pub mod desktop;
+mod display;
 use crate::{
     Gallery,
     draw::Image,
@@ -368,7 +369,8 @@ pub fn window(g: &mut Gallery) {
 }
 
 fn verify_display(g: &mut Gallery) {
-    use crate::draw::{logical, scale};
+    display::primitives();
+    use crate::draw::{hit_point, scale};
     for dpi in [120, 144, 192, 96] {
         g.resize_px(scale(1260, dpi), scale(820, dpi), dpi);
         g.settle();
@@ -388,8 +390,8 @@ fn verify_display(g: &mut Gallery) {
             let hit = g
                 .layout
                 .at(
-                    logical(pos.x + pos.w / 2, dpi),
-                    logical(pos.y + pos.h / 2, dpi),
+                    hit_point(pos.x + pos.w / 2, dpi),
+                    hit_point(pos.y + pos.h / 2, dpi),
                 )
                 .unwrap();
             assert_eq!(hit.id, id);

@@ -3,7 +3,7 @@
 use crate::{
     INK, LINE, MUTED,
     client::{Hub, api, flag, library::rows, number, personal, wire},
-    draw::{Frame, logical, scale, wide},
+    draw::{Frame, hit_point, scale, wide},
     network::{Result, text},
     ui::{Action::*, Style::*, *},
 };
@@ -167,6 +167,33 @@ impl Popup {
         };
         view.paint();
         view
+    }
+    unsafe fn place(&mut self, win: HWND, x: i32, y: i32, dpi: u32) {
+        if dpi != self.frame.dpi {
+            self.hot = None;
+            self.pressed = None;
+            self.frame = Frame::physical(scale(self.frame.w, dpi), scale(self.frame.h, dpi), dpi);
+            self.paint();
+        }
+        let area = work_area(POINT { x, y });
+        let (w, h) = (self.frame.pw, self.frame.ph);
+        let left = x.clamp(area.left, (area.right - w).max(area.left));
+        let top = y.clamp(area.top, (area.bottom - h).max(area.top));
+        SetWindowPos(
+            win,
+            null_mut(),
+            left,
+            top,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_NOZORDER,
+        );
+        let radius = scale(if self.memo() { 22 } else { 30 }, dpi);
+        let clip = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
+        if !clip.is_null() && SetWindowRgn(win, clip, 0) == 0 {
+            DeleteObject(clip);
+        }
+        InvalidateRect(win, null(), 0);
     }
     fn memo(&self) -> bool {
         self.data["_type"] == "memo"
@@ -793,7 +820,7 @@ impl Desktop {
     }
     unsafe fn create(&mut self, key: String, data: V, idx: i32) {
         let dpi = GetDpiForSystem().max(96);
-        let p = Popup::new(data, dpi);
+        let mut p = Popup::new(data, dpi);
         let (w, h) = (p.frame.pw, p.frame.ph);
         let mut area = work_area(POINT { x: 0, y: 0 });
         let default_x = (area.right - w - 16).max(area.left);
@@ -835,11 +862,7 @@ impl Desktop {
         if win.is_null() {
             return;
         }
-        let r = scale(if p.memo() { 22 } else { 30 }, dpi);
-        let clip = CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r);
-        if SetWindowRgn(win, clip, 0) == 0 {
-            DeleteObject(clip);
-        }
+        p.place(win, x, y, GetDpiForWindow(win).max(96));
         SetLayeredWindowAttributes(win, 0, p.alpha(), LWA_ALPHA);
         self.windows.insert(win as isize, (key, p));
         if self.visible {
@@ -968,8 +991,18 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
     }
     let handled = using(|d| -> Option<isize> {
         let p = &mut d.windows.get_mut(&(win as isize))?.1;
-        let (x, y) = (logical(x, p.frame.dpi), logical(y, p.frame.dpi));
+        let (x, y) = p.frame.hit(x, y);
         match msg {
+            WM_DPICHANGED => {
+                let suggested = *(l as *const RECT);
+                p.place(
+                    win,
+                    suggested.left,
+                    suggested.top,
+                    (w as u16 as u32).max(96),
+                );
+                return Some(0);
+            }
             WM_NCHITTEST if p.memo() => {
                 let mut pt = POINT {
                     x: l as i16 as i32,
@@ -978,7 +1011,7 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 ScreenToClient(win, &mut pt);
                 let moveable = !flag(&p.data, "locked")
                     && !p.waiting
-                    && logical(pt.x, p.frame.dpi) < p.frame.w - 98;
+                    && hit_point(pt.x, p.frame.dpi) < p.frame.w - 98;
                 return Some(if moveable { HTCAPTION } else { HTCLIENT } as isize);
             }
             WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
@@ -1268,6 +1301,23 @@ pub fn verify(base: &Path) {
                 assert_eq!(p.alpha(), 153);
                 p.over = true;
                 assert_eq!(p.alpha(), 255);
+            }
+            let previous_dpi = p.frame.dpi;
+            for dpi in [120, 144, 168, 192, previous_dpi] {
+                p.place(win as HWND, 50, 40, dpi);
+                assert_eq!(IsWindowVisible(win as HWND), 0);
+                let mut actual = RECT::default();
+                GetClientRect(win as HWND, &mut actual);
+                assert_eq!((actual.right, actual.bottom), (p.frame.pw, p.frame.ph));
+                for k in buttons {
+                    let r = p.frame.scaled(p.layout.target(Cmd(k, 0)).unwrap());
+                    let (x, y) = p.frame.hit(r.right() - 1, r.bottom() - 1);
+                    assert!(p.at(x, y).is_some());
+                    p.down(x, y);
+                    assert_eq!(p.up(0, 0), None);
+                    p.hover(1, 1);
+                }
+                p.paint();
             }
             for k in buttons {
                 let a = Cmd(k, 0);
