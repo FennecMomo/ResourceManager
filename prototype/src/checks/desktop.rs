@@ -376,7 +376,14 @@ fn workspace(g: &mut Gallery, t: &std::path::Path) {
     frame(g, "servers");
     check(g, Cmd("serverDiag", 0), true);
     press(g, "serverDiag");
-    until(g, "diagnostics", |g| g.work.overlay == Some("diagnose"));
+    until(g, "diagnostics", |g| {
+        g.work.overlay == Some("diagnose") && !g.work.wait("diagnose")
+    });
+    assert_eq!(
+        g.work.responses["diagnose"]["checks"][5]["result"],
+        "Passed"
+    );
+    check(g, Cmd("copyDiag", 0), true);
     frame(g, "diagnose");
     press(g, "closePanel");
     press(g, "addServer");

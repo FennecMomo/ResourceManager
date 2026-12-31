@@ -4,6 +4,21 @@ using ResourceManager.Core;
 
 internal static partial class Program
 {
+    // Private protocol fixture. Each invocation creates a temporary key and exchanges
+    // one request on stdio. No network listener or installed configuration is used.
+    private static int RustObserver(string member)
+    {
+        if (!Guid.TryParseExact(member, "N", out _)) return 2;
+        var key = WorkspaceProtocol.CreateKey();
+        var challenge = LanChallenge.Create(Guid.NewGuid().ToString("N"), member, key, DateTimeOffset.UtcNow);
+        Console.WriteLine(JsonSerializer.Serialize(new { challenge, publicKey = WorkspaceProtocol.PublicKey(key) }, WorkspaceProtocol.Json));
+        var response = JsonSerializer.Deserialize<JsonElement>(Console.ReadLine() ?? "{}");
+        var answer = response.GetProperty("answer").Deserialize<LanAnswer>(WorkspaceProtocol.Json)!;
+        var verified = answer.Verified(challenge, response.GetProperty("publicKey").GetString()!);
+        Console.WriteLine(verified);
+        return verified == LanAnswer.Ready ? 0 : 1;
+    }
+
     // Private fixture only. No desktop integration, UDP listener or production binding.
     private static async Task<int> RustPeer(string root, int port, int remotePort, string expected)
     {

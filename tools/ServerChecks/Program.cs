@@ -38,6 +38,8 @@ internal static partial class Program
                 WorkspaceProtocol.Json));
             return 0;
         }
+        if (args is ["--rust-observer", var observerId])
+            return RustObserver(observerId);
         if (args is ["--rust-peer", var trialDirectory, var trialPort, var rustPort, var rustId])
             return RustPeer(trialDirectory, int.Parse(trialPort), int.Parse(rustPort), rustId).GetAwaiter().GetResult();
         if (args is ["--update-signal-fixture", var handoff])

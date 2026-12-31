@@ -479,6 +479,26 @@ pub fn serve(h: &Hub, mut req: Request) -> Result<()> {
     if path == "/api/v1/health" && method == "GET" {
         return reply(req, 200, hello(h));
     }
+    if path == observer::ROUTE {
+        if method != "POST" {
+            return reply(req, 405, V::Null);
+        }
+        let mut bytes = Vec::new();
+        req.as_reader().take(4097).read_to_end(&mut bytes)?;
+        if bytes.len() > 4096 {
+            return reply(req, 413, V::Null);
+        }
+        let Some(remote) = req.remote_addr().copied() else {
+            return reply(req, 403, V::Null);
+        };
+        let Ok(challenge) = serde_json::from_slice(&bytes) else {
+            return reply(req, 400, V::Null);
+        };
+        return match observer::receive(h, remote, &challenge) {
+            Ok(result) => reply(req, 200, result),
+            Err(_) => reply(req, 403, V::Null),
+        };
+    }
     let first = path == "/api/v1/auth/hello" && method == "POST";
     let mut data = Vec::new();
     req.as_reader()

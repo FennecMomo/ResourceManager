@@ -1184,7 +1184,16 @@ impl Gallery {
                     )
                 }
                 "aiSetup" => self.work.ext = Some(External::Copy(text(&data["prompt"]).into())),
-                "diagnose" => self.panel("diagnose"),
+                "diagnose"
+                    if self.work.overlay != Some("diagnose")
+                        || args["address"] != self.work.fields["diagnosisAddress"] =>
+                {
+                    continue;
+                }
+                "diagnose" => {
+                    self.work.error.clear();
+                    changed = true;
+                }
                 _ => {}
             }
             if self.work.responses[topic] != data {

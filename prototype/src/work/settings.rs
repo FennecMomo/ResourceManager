@@ -356,23 +356,84 @@ impl Gallery {
         let can = !w.wait("write");
         match name {
             "diagnose" => {
-                let state = w.topic("diagnose");
-                f.text(x, y, r.w - 141, text(&state["address"]), 2, INK);
+                let result = w.topic("diagnose");
+                let busy = w.wait("diagnose");
+                self.textbox(
+                    c,
+                    rect(x, y, r.w - 123, 38),
+                    "diagnosisAddress",
+                    "输入服务器地址，含协议和端口",
+                    false,
+                );
                 btn(
                     c,
-                    rect(end - 120, y, 119, 36),
-                    "copyDiag",
-                    "复制结果",
-                    Secondary,
-                    true,
+                    rect(end - 113, y, 113, 38),
+                    "testEndpoint",
+                    if busy { "检查中…" } else { "开始检测" },
+                    Primary,
+                    !busy && !text(&w.fields["diagnosisAddress"]).is_empty(),
                 );
-                f.lines(
+                let list = rect(x, y + 54, r.w, r.h - 145);
+                let checks = rows(result, "checks");
+                let stages = [
+                    "本机网络",
+                    "局域网发现",
+                    "端口连接",
+                    "服务响应",
+                    "服务器身份",
+                    "设备登记",
+                ];
+                clip_list(self, c, Area::Panel, list, 6, 57, |c, i, line| {
+                    let row = checks.get(i).unwrap_or(&V::Null);
+                    let (symbol, color) = match text(&row["result"]) {
+                        "Passed" => ("\u{e73e}", 0x08795e),
+                        "Warning" => ("\u{e7ba}", 0x94621a),
+                        "Failed" => ("\u{e711}", 0xb43337),
+                        _ => ("\u{e738}", 0x60748f),
+                    };
+                    f.text(line.x + 6, line.y + 12, 26, symbol, 4, color);
+                    f.text(line.x + 39, line.y + 12, 125, stages[i], 1, INK);
+                    f.text(
+                        line.x + 171,
+                        line.y + 12,
+                        line.w - 284,
+                        text(&row["detail"]),
+                        0,
+                        MUTED,
+                    );
+                    f.text(
+                        line.right() - 90,
+                        line.y + 12,
+                        87,
+                        row["label"].as_str().unwrap_or("等待"),
+                        1,
+                        color,
+                    );
+                    c.f.gradient(line.x, line.bottom(), line.w, 1, LINE, LINE);
+                });
+                f.text(
                     x,
-                    y + 58,
+                    r.bottom() - 84,
                     r.w,
-                    text(&state["summary"]),
+                    if !w.error.is_empty() {
+                        &w.error
+                    } else {
+                        text(&result["summary"])
+                    },
                     0,
-                    if flag(state, "failed") { 0xa1434e } else { INK },
+                    if flag(result, "failed") || !w.error.is_empty() {
+                        0xb43337
+                    } else {
+                        MUTED
+                    },
+                );
+                btn(
+                    c,
+                    rect(x, r.bottom() - 40, 139, 37),
+                    "copyDiag",
+                    "复制诊断信息",
+                    Subtle,
+                    !busy && result["copyText"].is_string(),
                 );
             }
             "feedbackHistory" => {

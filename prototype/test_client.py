@@ -1176,7 +1176,16 @@ def lab(t):
 def preferences(t):
     with workspace(t) as (address,_):
         with Client(t/'profile',offlineUpdates=True) as a:
+            original=a.rpc("diagnose_server",address=address)
+            assert not original["failed"] and original["checks"][-1]["result"]=='Skipped',original
+            assert not a.rpc("list_servers")["servers"]
+            unreachable=a.rpc('diagnose_server',address='http://127.0.0.1:'+str(port()))
+            assert unreachable['failed'] and unreachable['checks'][2]['result']=='Failed'
             sid=a.rpc("add_server",name="本机试验",address=address)['id']
+            active=a.rpc("diagnose_server",address=address)
+            assert not active["failed"] and active['checks'][4]['result']=='Passed' and active['checks'][5]['result']=='Passed'
+            assert 'Bearer' not in active['copyText'] and len(active['checks'])==6
+            print('PASS single endpoint diagnosis, offline check does not join, closed port, verified server identity and existing session')
             a.rpc("update_settings",autoConnectServer=False,closeToTray=False,nickname="测试连接")
         with Client(t/'profile',offlineUpdates=True) as a:
             assert a.rpc("status")["connectedServers"]==0

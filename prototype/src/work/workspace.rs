@@ -44,7 +44,7 @@ impl Gallery {
             "serverDiag",
             "连接诊断",
             Secondary,
-            available && !b.is_null(),
+            available,
         );
         btn(
             c,
@@ -411,10 +411,22 @@ impl Gallery {
             }
             "findServer" => self.submit("discover_servers", json!({})),
             "connectServer" => self.submit("connect_server", json!({"serverId":b["id"]})),
-            "serverDiag" => self.rpc(
+            "serverDiag" => {
+                self.work.fields["diagnosisAddress"] = b["address"].clone();
+                self.work.responses["diagnose"] = V::Null;
+                self.panel("diagnose");
+                if b["address"].is_string() {
+                    self.rpc(
+                        "diagnose",
+                        "diagnose_server",
+                        json!({"address":b["address"]}),
+                    );
+                }
+            }
+            "testEndpoint" => self.rpc(
                 "diagnose",
                 "diagnose_server",
-                json!({"address":b["address"]}),
+                json!({"address":self.work.fields["diagnosisAddress"]}),
             ),
             "serverRow" => {
                 self.work.selection["serverRow"] = self.work.data["servers"][i]["id"].clone();

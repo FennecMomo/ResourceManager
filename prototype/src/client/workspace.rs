@@ -190,7 +190,11 @@ fn public(b: &V) -> V {
 pub fn refresh(h: &Hub, b: &V) -> Result<V> {
     let key = arg(b, "id")?;
     let cache = format!("snapshot:{key}");
-    let snapshot = get(h, b, "members")?;
+    let snapshot = if let Some(hdr) = observer::advertise(h, b) {
+        wire::json_response(raw(h, b, "GET", "members", &[hdr], &[])?)?
+    } else {
+        get(h, b, "members")?
+    };
     let mut row = b.clone();
     row["members"]=V::Array(snapshot["members"].as_array().ok_or("服务器未返回成员")?.iter().map(|m|json!({
         "deviceId":m["profile"]["deviceId"],"nickname":m["profile"]["nickname"],"version":m["profile"]["version"],
@@ -366,30 +370,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 &json!({"name":b["name"],"address":b["address"]}),
             )
         }
-        "diagnose_server" => {
-            let address = wire::normalize(arg(a, "address")?)?;
-            let result = if let Some(b) = h
-                .store
-                .list("servers")
-                .iter()
-                .find(|b| b["address"] == address)
-            {
-                checked(b)
-            } else {
-                inspect(&address)
-            };
-            let msg = match &result {
-                Ok(c) => format!(
-                    "{} v{} · 工作区接口正常",
-                    text(&c["name"]),
-                    text(&c["version"])
-                ),
-                Err(e) => e.to_string(),
-            };
-            Ok(
-                json!({"address":address,"failed":result.is_err(),"summary":msg,"copyText":format!("{address}\n{msg}")}),
-            )
-        }
+        "diagnose_server" => diagnostics::run(h, arg(a, "address")?),
         "remove_server" => {
             let b = bound(h, a)?;
             let key = arg(&b, "id")?;

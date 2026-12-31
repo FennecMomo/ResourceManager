@@ -578,6 +578,9 @@ impl Gallery {
             self.work.dirty.insert("feedback");
             self.work.last_edit = Instant::now();
         }
+        if key == "diagnosisAddress" {
+            self.work.responses["diagnose"] = V::Null;
+        }
         if key.ends_with("Query") {
             self.offsets[Area::Body as usize] = 0;
             self.offsets[Area::Side as usize] = 0;
