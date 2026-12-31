@@ -30,6 +30,19 @@ fn execute(h: &crate::client::Hub, state: &Shared, request: &Value, root: &Path)
     let mut s = state.lock().unwrap();
     let op = text(&request["op"]);
     let desktop = request["ui"] == true;
+    if op == "attachDesktop" && desktop {
+        if !h
+            .control
+            .with_file_name("sample")
+            .join("library.json")
+            .is_file()
+        {
+            return Err("试用资料不完整".into());
+        }
+        h.store.put("desktopEnabled", json!(true))?;
+        crate::tray::start(h);
+        return Ok(());
+    }
     if op == "status" {
         return Ok(());
     }
@@ -229,6 +242,13 @@ pub fn run(root: &Path) -> Result<()> {
     if args.get(1).is_some_and(|x| x == "--update-start") {
         crate::client::updates::signal(args[2].to_str().ok_or("invalid ticket")?)?;
     }
+    if hub.store.get("desktopEnabled") == true
+        && args
+            .get(1)
+            .is_some_and(|x| x == "--background" || x == "--update-start")
+    {
+        crate::tray::start(&hub);
+    }
     for conn in listener.incoming() {
         let Ok(mut stream) = conn else { continue };
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -292,6 +312,7 @@ pub fn run(root: &Path) -> Result<()> {
     fs::write(root.join("stopping"), std::process::id().to_string())?;
     hub.quitting
         .store(true, std::sync::atomic::Ordering::Release);
+    crate::tray::stop(&hub);
     for _ in 0..200 {
         if crate::client::transfer::active(&hub) == 0 {
             break;

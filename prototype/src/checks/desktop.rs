@@ -347,6 +347,10 @@ fn personal(g: &mut Gallery, t: &std::path::Path) {
     edit(g, "nickname", "测试甲已更名");
     click(g, Toggle("closeToTray"));
     click(g, Toggle("closeToTray"));
+    assert!(!g.request_exit(false));
+    assert_eq!(g.work.dialog.as_ref().unwrap().op, "discardClose");
+    cancel(g);
+    assert_eq!(g.work.fields["nickname"], "测试甲已更名");
     frame(g, "settings");
     press(g, "settingsSave");
     until(g, "save settings", |g| {
@@ -440,6 +444,7 @@ pub fn run(g: &mut Gallery) {
             .iter()
             .all(|s| s["id"] == spec["peer"] && s["ip"] == "127.0.0.1")
     );
+    crate::tray::verify(&t);
     library(g, &t);
     projects(g, &t);
     workspace(g, &t);
@@ -454,6 +459,13 @@ pub fn run(g: &mut Gallery) {
         g.resize(1260, 820);
         g.paint();
     }
+    nav(g, 8);
+    edit(g, "title", "关闭时保留的草稿");
+    assert!(!g.request_exit(false));
+    until(g, "save on close", |g| !g.work.wait("autosave"));
+    assert!(g.exit_ready());
+    assert_eq!(g.work.data["draft"]["title"], "关闭时保留的草稿");
+    assert!(g.work.data["tray"].is_null());
     assert!(g.work.ext.is_none(), "unexpected desktop operation");
     println!("PASS all 12 pages rendered at 1010x670 and 1260x820 with an invisible HWND");
 }

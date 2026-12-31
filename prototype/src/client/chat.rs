@@ -2,6 +2,13 @@ use super::*;
 use chrono::{DateTime, Utc};
 use std::thread;
 
+pub fn muted(h: &Hub, dev: &str) -> bool {
+    let value = &h.store.get("muted")[dev];
+    value == true
+        || value
+            .as_i64()
+            .is_some_and(|end| end > Utc::now().timestamp())
+}
 fn table(device: &str) -> String {
     format!("chat:{device}")
 }
@@ -97,9 +104,7 @@ pub fn receive(h: &Hub, dev: &str, route: &str, a: &V) -> Result<V> {
     let lock = h.serial(&format!("accept:{dev}"));
     let _g = lock.lock().unwrap();
     if route == "reminders" {
-        if a["protocol"] != "reminder-v1"
-            || text(&a["note"]).chars().count() > 200
-            || h.store.get("muted")[dev] == true
+        if a["protocol"] != "reminder-v1" || text(&a["note"]).chars().count() > 200 || muted(h, dev)
         {
             return Err("提醒无效或已静音".into());
         }
@@ -618,7 +623,14 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
         "dismiss_resource_reminder" | "mute_resource_reminders" => {
             if op == "mute_resource_reminders" {
                 h.store.modify("muted", |m| {
-                    m[dev] = json!(flag(a, "muted"));
+                    m[dev] = if flag(a, "muted") && number(a, "minutes", 0) > 0 {
+                        json!(
+                            Utc::now().timestamp()
+                                + (number(a, "minutes", 0).min(10080) as i64) * 60
+                        )
+                    } else {
+                        json!(flag(a, "muted"))
+                    };
                     Ok(())
                 })?;
             }

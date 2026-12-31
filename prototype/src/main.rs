@@ -20,6 +20,7 @@ mod checks;
 mod interaction;
 mod motion;
 mod shell;
+mod tray;
 mod ui;
 mod window;
 mod work;

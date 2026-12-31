@@ -571,7 +571,7 @@ impl Gallery {
                 c.button(
                     rect(x + 9, y + 54, 193, 34),
                     Cmd("muteReminder", i),
-                    "不再接收此设备的提醒",
+                    "静音此设备 1 小时",
                     Quiet,
                     true,
                 );
@@ -946,6 +946,7 @@ impl Gallery {
                 let mut a = json!({"deviceId":item["deviceId"],"messageId":item["messageId"],"resourceId":item["resource"]["id"]});
                 if k == "muteReminder" {
                     a["muted"] = json!(true);
+                    a["minutes"] = json!(60);
                     self.submit("mute_resource_reminders", a)
                 } else if k == "getReminder" {
                     a["targetDirectory"] = json!(w.root().join("downloads"));

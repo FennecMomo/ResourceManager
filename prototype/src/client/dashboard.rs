@@ -13,7 +13,7 @@ fn tasks(h: &Hub, k: &str) -> Vec<V> {
     jobs.truncate(500);
     jobs
 }
-fn notifications(h: &Hub) -> V {
+pub fn notifications(h: &Hub) -> V {
     let mut list = Vec::new();
     for b in h.store.list("servers") {
         if b["status"] != "在线" {
@@ -40,7 +40,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
     peers.sort_by_key(|p| (p["status"] != "在线", text(&p["name"]).to_string()));
     let servers = workspace::execute(h, "list_server_directory", &V::Null)?;
     let messages = chat::execute(h, "list_conversations", &V::Null)?;
-    let mut result = json!({"revision":h.store.revision(),"settings":settings::current(h),"root":h.root,
+    let mut result = json!({"revision":h.store.revision(),"settings":settings::current(h),"root":h.root,"tray":h.active("trayRunning"),"trayError":h.active("trayError"),"reviewServer":h.active("reviewServer"),
         "devices":peers,"servers":servers["servers"],"conversations":messages["conversations"],
         "pending":personal::due(h),"notices":notifications(h),"reminders":h.store.list("resource-reminders"),
         "incoming":h.store.list("ai").into_iter().filter(|v|matches!(text(&v["state"]),"AwaitingApproval"|"Running"|"Ready"|"Sending")).count(),

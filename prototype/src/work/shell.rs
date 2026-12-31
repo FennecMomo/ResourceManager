@@ -206,6 +206,9 @@ impl Gallery {
                     json!({}),
                 ));
             }
+            Stop if self.work.connected => {
+                self.request_exit(true);
+            }
             OpenDownloads if self.work.connected => {
                 self.work.ext = Some(External::Open(self.work.root().join("downloads")))
             }
@@ -249,9 +252,10 @@ impl Gallery {
                 self.switch_to(number(&a, "tab", 0) as usize);
                 return;
             }
-            "discardStop" => {
+            "discardStop" | "discardClose" => {
                 self.work.dialog = None;
-                self.pages.request(Stop);
+                self.reset_settings();
+                self.request_exit(op == "discardStop");
                 return;
             }
             "connect_peer" => {
@@ -356,5 +360,106 @@ impl Work {
             .as_str()
             .map(PathBuf::from)
             .unwrap_or_else(|| self.original.with_file_name("runtime"))
+    }
+}
+
+impl Gallery {
+    pub fn desktop_action(&mut self, action: usize) {
+        use crate::tray::*;
+        if self.work.dialog.is_some() || self.work.wait("write") {
+            self.notice = "请先完成当前操作".into();
+            return;
+        }
+        match action {
+            EXIT => {
+                self.work_action(Stop);
+            }
+            UPDATE => {
+                self.settings_command("clientUpdate", 0);
+            }
+            AI => {
+                self.chat_command("ai", 0);
+            }
+            SOFTWARE => self.panel("software"),
+            NOTICES => self.panel("notifications"),
+            LIB_UPDATES => {
+                let sid = self.work.data["reviewServer"].clone();
+                if sid.is_string() && self.work.rows("servers").iter().any(|v| v["id"] == sid) {
+                    self.work.selection["server"] = sid;
+                }
+                if !self.work.server().is_empty() {
+                    self.library_command("resourceUpdates", 0);
+                }
+            }
+            6 => {
+                let unread = self
+                    .work
+                    .rows("conversations")
+                    .iter()
+                    .find(|v| number(v, "unread", 0) > 0)
+                    .map(|v| text(&v["peerId"]).to_owned());
+                if self.work.dirty.contains("settings") {
+                    self.work_action(Nav(6));
+                } else if let Some(dev) = unread {
+                    self.open_chat(&dev);
+                } else {
+                    self.switch_to(6);
+                }
+            }
+            n if n < 12 => {
+                self.work_action(Nav(n));
+            }
+            _ => {}
+        }
+    }
+    pub fn request_exit(&mut self, stop: bool) -> bool {
+        if self.pages.state["stopping"] == true {
+            return true;
+        }
+        if self.work.wait("write") {
+            self.notice = "请等待当前操作完成后再关闭".into();
+            return false;
+        }
+        if self.work.dirty.contains("settings") {
+            self.present(Dialog::confirm(
+                if stop { "discardStop" } else { "discardClose" },
+                "离开设置",
+                "确认放弃未保存的设置并关闭窗口？",
+                json!({}),
+            ));
+            return false;
+        }
+        if self.work.dirty.contains("feedback") || self.work.wait("autosave") {
+            self.work.closing = Some(stop);
+            if !self.work.wait("autosave") {
+                self.save_feedback(false);
+            }
+            self.notice = "正在保存反馈草稿…".into();
+            return false;
+        }
+        if stop {
+            self.pages.request(Stop);
+            self.notice = "正在停止共享…".into();
+            return false;
+        }
+        if self.work.data["trayError"].is_string() {
+            self.notice = "托盘不可用，再次打开试用程序可恢复窗口。".into();
+        }
+        true
+    }
+    pub fn exit_ready(&mut self) -> bool {
+        if let Some(stop) = self.work.closing
+            && !self.work.wait("autosave")
+            && !self.work.wait("write")
+            && !self.work.dirty.contains("feedback")
+        {
+            self.work.closing = None;
+            if stop {
+                self.pages.request(Stop);
+            } else {
+                return true;
+            }
+        }
+        false
     }
 }

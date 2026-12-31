@@ -268,6 +268,30 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             }
             return 0;
         }
+        crate::tray::REOPEN => {
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            with(|g| g.work.open_request = Some(w));
+            InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        WM_CLOSE => {
+            let close = with(|g| {
+                if g.pages.state["stopping"] == true || !g.pages.alive() {
+                    return true;
+                }
+                let stop = g.work.data["settings"]["closeToTray"] == false;
+                g.request_exit(stop)
+            })
+            .unwrap_or(false);
+            if close {
+                DestroyWindow(hwnd);
+            } else {
+                InvalidateRect(hwnd, null(), 0);
+            }
+            return 0;
+        }
         WM_DESTROY => {
             PostQuitMessage(0);
             return 0;
@@ -361,11 +385,30 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             WM_TIMER if w == 2 => {
-                if !g.poll_work() {
-                    return false;
+                let updated = g.poll_work();
+                if g.pages.tab == 6
+                    && g.work.overlay.is_none()
+                    && g.work.dialog.is_none()
+                    && IsIconic(hwnd) == 0
+                    && GetForegroundWindow() == hwnd
+                    && g.work.index("messageOffset") == 0
+                    && !g.work.wait("readChat")
+                    && g.work.rows("conversations").iter().any(|r| {
+                        r["peerId"] == g.work.device() && r["unread"].as_u64().unwrap_or(0) > 0
+                    })
+                    && g.work.responses["messages"]["deviceId"] == g.work.device()
+                {
+                    g.rpc(
+                        "readChat",
+                        "mark_conversation_read",
+                        serde_json::json!({"deviceId":g.work.device()}),
+                    );
                 }
-                if g.pages.state["stopping"] == true {
+                if g.pages.state["stopping"] == true || g.exit_ready() {
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+                if !updated {
+                    return false;
                 }
             }
             WM_TIMER => {
@@ -574,6 +617,13 @@ pub unsafe fn show(mut g: Gallery) {
     let check_work = arg.as_deref().is_some_and(|x| x == "--check-work");
     let hidden = check_work || check_core || arg.as_deref().is_some_and(|x| x == "--check-window");
     if !hidden {
+        let action = std::env::var("RM_WINDOW_TAB")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok());
+        if crate::tray::notify_existing(&g.pages.root, action.unwrap_or(20)) {
+            return;
+        }
+        g.work.open_request = action;
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let dpi = if hidden {
@@ -592,8 +642,15 @@ pub unsafe fn show(mut g: Gallery) {
     if !hidden || check_core || check_work {
         g.pages.bridge = Some(Bridge::connect(g.pages.root.clone()));
     }
+    if !hidden {
+        g.pages.send(serde_json::json!({"op":"attachDesktop"}));
+    }
+    let class = if hidden {
+        wide("ResourceManager.Rust.HiddenCheck")
+    } else {
+        crate::tray::window_class(&g.pages.root)
+    };
     UI.with(|s| s.replace(Some(g)));
-    let class = wide("ResourceManager.Rust.IsolatedShell");
     let instance = GetModuleHandleW(null());
     let wc = WNDCLASSW {
         lpfnWndProc: Some(proc),

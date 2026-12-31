@@ -204,7 +204,7 @@ pub fn exposed(h: &Hub, row: &V) -> V {
         .unwrap_or("离线")
         .into();
     v["catalogLoaded"] = json!(!h.active(&format!("catalog:{dev}")).is_null());
-    v["resourceRemindersMuted"] = json!(h.store.get("muted")[dev] == true);
+    v["resourceRemindersMuted"] = json!(chat::muted(h, dev));
     v
 }
 pub fn catalog(h: &Hub, dev: &str) -> Result<V> {

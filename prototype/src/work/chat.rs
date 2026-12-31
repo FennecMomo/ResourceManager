@@ -161,7 +161,7 @@ impl Gallery {
             self.work.thumbs.insert(key.into(), img);
         }
     }
-    fn open_chat(&mut self, key: &str) {
+    pub(super) fn open_chat(&mut self, key: &str) {
         if key != self.work.device() {
             let old = self.work.device().to_owned();
             self.work.selection["drafts"][old] = self.work.fields["compose"].take();

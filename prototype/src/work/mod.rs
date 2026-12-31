@@ -62,6 +62,8 @@ pub struct Work {
     pub ext: Option<External>,
     pub error: String,
     pub connected: bool,
+    pub closing: Option<bool>,
+    pub open_request: Option<usize>,
     pub thumbs: HashMap<String, Image>,
     pub image: Option<Image>,
     pub mode: usize,
@@ -95,6 +97,8 @@ impl Work {
             ext: None,
             error: String::new(),
             connected: false,
+            closing: None,
+            open_request: None,
             thumbs: HashMap::new(),
             image: None,
             mode: 0,
@@ -648,6 +652,12 @@ impl Gallery {
             return true;
         }
         let now = Instant::now();
+        if self.work.connected
+            && let Some(action) = self.work.open_request.take()
+        {
+            self.desktop_action(action);
+            changed = true;
+        }
         if self.pages.alive()
             && (!self.work.connected
                 || now.duration_since(self.work.last_tick)
@@ -722,6 +732,9 @@ impl Gallery {
                     if topic == "operation" {
                         self.work.operation = None;
                     }
+                    if topic == "autosave" || topic == "write" {
+                        self.work.closing = None;
+                    }
                     if topic != "dashboard" {
                         self.work.error = e.to_string();
                         self.notice = self.work.error.clone();
@@ -747,6 +760,9 @@ impl Gallery {
                 continue;
             }
             match topic {
+                "readChat" => {
+                    self.refresh_data();
+                }
                 "autosave" => {
                     self.draft_saved(&args, &data);
                     changed = true;
