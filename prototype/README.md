@@ -92,3 +92,10 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 原版和 Rust 试用端双向校验文字和私发图片。私发按签名接收者隔离；文件预览、消息读回、重试、撤销、已读和下载进度在独立资料中记录。AI 查找以每个请求设备的具体文件夹为范围，CLI 只接收 JSON 元数据及有限的文本摘录。测试用临时模拟分类器，不调用真实账号。反馈测试仅连接临时工作区。默认不开启 LAN 接入、路由器映射或系统自启。仅在明确保存试用设置后更改独立资料。真实 GitHub 设备登录、WAN、UPnP 映射和 Codex 额度不在自动测试中。网关刷新限已配置入口、已有端点和设备快照中返回的映射。
 
 运行 python prototype/test_client.py text_and_chat ai_scope feedback router。ai_scope 需要 rustc，仅在临时目录下编译 fixture_classifier.rs，随测试目录清理。
+
+## 0.9.1 · 托管软件和试用客户端更新
+
+- --core 与 --background 使用本机当前用户的 Software.v1、Control.v1、Ai.v1 管道。软件登记只接受由 Windows 核实的调用方 EXE，按应用和目录区分，安装只调用登记程序的 --rm-update，等待结果后再从磁盘读取版本。支持自动、下载、通知、暂停，应用已打开时等待其自行保存和退出。
+- 工具定义从原版导出；--mcp [独立 runtime 目录] 默认仅连接程序旁的 runtime。自动同步限定在独立资料目录下的 skills，保留自定义内容。没有改写正式 MCP 或 Skill。
+- GNU 构建需 as.exe。PE 的产品名、版本和原图标由 windows_resources.rs 生成。--apply-update / --update-start 仅允许替换带独立资料和快照的 RM-Gallery.exe；程序版本、校验值、来源和父进程会在切换前核对。不会接管正式 ResourceManager.exe。首次 C# 生产迁移仍需正式发布授权和数据兼容验证。
+- tools/TrialUpdateFixture 测试替身仅可在临时目录执行。用 dotnet build tools/TrialUpdateFixture -c Release -p:Version=0.6.1 -p:FileVersion=0.6.1.0 -o dist/port/trial1，再用 0.6.2 / 0.6.2.0 生成 dist/port/trial2，执行 python prototype/test_client.py software。另存已验证的 0.9.0 隔离包到 dist/port/trial-old.exe 后执行 python prototype/test_client.py compatibility upgrade。覆盖 173 工具清单、真实 stdio、两个独立安装目录、软件关闭升级、等待退出、取消并复用已下载包、可信来源、安装交接和启动失败回退。真实生产应用未被启动或更新。

@@ -186,13 +186,20 @@ pub fn run(root: &Path) -> Result<()> {
             thread::sleep(Duration::from_secs(6));
         }
     });
+    crate::client::local::listen(&hub)?;
+    crate::client::software::start(&hub);
     let ep = root.join("control.json");
     let temp = root.join("control.new");
     fs::write(
         &temp,
         json!({"port":listener.local_addr()?.port(),"token":token}).to_string(),
     )?;
+    let _ = fs::remove_file(root.join("stopping"));
     fs::rename(temp, &ep)?;
+    let args = std::env::args_os().collect::<Vec<_>>();
+    if args.get(1).is_some_and(|x| x == "--update-start") {
+        crate::client::updates::signal(args[2].to_str().ok_or("invalid ticket")?)?;
+    }
     for conn in listener.incoming() {
         let Ok(mut stream) = conn else { continue };
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -239,6 +246,7 @@ pub fn run(root: &Path) -> Result<()> {
             break;
         }
     }
+    fs::write(root.join("stopping"), std::process::id().to_string())?;
     hub.quitting
         .store(true, std::sync::atomic::Ordering::Release);
     for _ in 0..200 {
@@ -298,6 +306,10 @@ impl Bridge {
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => status.clone(),
                     Err(_) => break,
                 };
+                if root.join("stopping").exists() && last["pid"].is_number() {
+                    let _ = output.send(json!({"stopping":true}));
+                    break;
+                }
                 let reply = call(&root, cmd)
                     .unwrap_or_else(|_| json!({"message":"无法连接后台核心，请重新启动原型"}));
                 if reply != last {

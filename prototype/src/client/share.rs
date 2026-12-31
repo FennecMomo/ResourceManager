@@ -317,6 +317,13 @@ pub fn visible(h: &Hub, dev: &str) -> V {
     json!({"groups":groups.iter().filter(|g|shown.contains(text(&g["id"]))||allowed(h,text(&g["id"]),dev)).map(public_info).collect::<Vec<_>>(),"resources":rows})
 }
 pub fn serve(h: &Hub, req: Request, dev: &str, path: &str, rel: &str) -> Result<()> {
+    if path == "/api/v1/updates/latest" {
+        return if let Some(update) = updates::latest(h, dev) {
+            peer::reply(req, 200, update)
+        } else {
+            peer::reply(req, 404, V::Null)
+        };
+    }
     if path == "/api/v1/resource-catalog" || path == "/api/v1/resources" {
         let mut v = visible(h, dev);
         if path.ends_with("resources") {
@@ -405,7 +412,7 @@ pub fn sync(h: &Hub, b: &V) -> Result<V> {
         .filter(|r| selected(h, key, r))
         .map(|v| {
             let (_, access, devices) = permission(&groups, text(&v["groupId"]));
-            json!({"resource":describe(v),"access":access,"allowed":devices,"update":null})
+            json!({"resource":describe(v),"access":access,"allowed":devices,"update":updates::offer(v)})
         })
         .collect::<Vec<_>>();
     let mut used = BTreeSet::new();

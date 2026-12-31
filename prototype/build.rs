@@ -1,5 +1,19 @@
 use std::{env, fs, path::PathBuf};
+mod windows_resources;
 fn main() {
+    println!("cargo:rerun-if-changed=windows_resources.rs");
+    println!("cargo:rerun-if-changed=../ResourceManager.App/Assets/ResourceManager.ico");
+    if env::var("TARGET").unwrap() == "x86_64-pc-windows-gnu" {
+        windows_resources::build(
+            &PathBuf::from(env::var_os("OUT_DIR").unwrap()),
+            [
+                env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
+                env!("CARGO_PKG_VERSION_MINOR").parse().unwrap(),
+                env!("CARGO_PKG_VERSION_PATCH").parse().unwrap(),
+                0,
+            ],
+        );
+    }
     println!("cargo:rerun-if-env-changed=RM_RUST_GIT_ARCHIVES");
     if env::var_os("CARGO_FEATURE_EMBEDDED_GIT").is_some() {
         let dir = env::var_os("RM_RUST_GIT_ARCHIVES")

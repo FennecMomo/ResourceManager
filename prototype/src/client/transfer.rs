@@ -274,7 +274,7 @@ fn commit(stage: &Path, target: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn download_job(h: &Hub, a: &V) -> Result<V> {
+pub fn download_job(h: &Hub, a: &V) -> Result<V> {
     let item = fetch(h, a, "describe", "")?;
     if item["available"] == false {
         return Err("发布者当前不可用".into());
@@ -569,6 +569,12 @@ fn upload(h: &Hub, row: &mut V) -> Result<()> {
     row["sent"] = json!(0);
     row["status"] = json!("上传中");
     status(h, "uploads", row)?;
+    if !folder && text(&row["spec"]["name"]).eq_ignore_ascii_case("ResourceManager.exe") {
+        let offer = updates::offer(
+            &json!({"id":key,"name":row["spec"]["name"],"kind":"File","sourcePath":src}),
+        );
+        row["spec"]["update"] = json!(offer);
+    }
     let existing = workspace::request(h, &b, "PUT", &prefix, row["spec"].clone())?;
     if existing["complete"] != true {
         let mut done = 0;

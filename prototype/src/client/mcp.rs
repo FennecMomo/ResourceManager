@@ -64,6 +64,17 @@ fn response(root: &Path, req: &V) -> Result<V> {
     }
 }
 pub fn run(root: &Path) -> Result<()> {
+    if root.join("control.json").is_file() {
+        let watch = root.join("stopping");
+        std::thread::spawn(move || {
+            loop {
+                if watch.exists() {
+                    std::process::exit(0)
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let line = line?;

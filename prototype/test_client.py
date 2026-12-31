@@ -37,9 +37,9 @@ class Client:
         with socket.create_connection(('127.0.0.1',ep['port']),timeout=45) as s:
             s.sendall(json.dumps(dict(token=ep['token'],op=op,**params)).encode()+b'\n')
             return json.loads(s.makefile('rb').readline())
-    def rpc(self,command,**params):
-        v=self.ui('rpc',command=command,arguments=params)
-        if not v['success']:raise ValueError(command,v.get('error'))
+    def rpc(self,op_name,**params):
+        v=self.ui('rpc',command=op_name,arguments=params)
+        if not v['success']:raise ValueError(op_name,v.get('error'))
         return v['data']
     def denied(self,command,**params):
         try:self.rpc(command,**params)
@@ -648,6 +648,157 @@ def router(t):
                 assert not a.rpc('list_gateways')['gateways']
                 print("PASS loopback IGD discovery data and saved gateway guards")
         finally:igd.shutdown()
+
+
+def software(t):
+    import shutil,zipfile
+    app='TrialUpdateFixture'
+    fixture=ROOT.parent/'dist/port'
+    original=fixture/'trial1'
+    latest=fixture/'trial2'/(app+'.exe')
+    digest=hashlib.sha256(latest.read_bytes()).hexdigest().upper()
+    for name in ['one','two']:
+        shutil.copytree(original,t/name)
+        (t/name/'trial-expected.sha256').write_text(digest)
+    exe=t/'one'/(app+'.exe')
+    other=t/'two'/(app+'.exe')
+    with workspace(t) as (address,admin),Client(t/'rm') as a:
+        server=a.rpc("add_server",name="独立托管",address=address)
+        package=t/'TrialUpdateFixture-0.6.2.0-win-x64.zip'
+        with zipfile.ZipFile(package,'w') as z:z.write(latest,latest.name)
+        rid=a.rpc('library_publish',path=str(package),name="测试客户端",category="软件",note="新版本",serverId=server['id'])['item']['id']
+        def action(p,command,**kw):
+            return dict(protocol=1,command=command,appId=app,exePath=str(p),**kw)
+        def ask(p,cmd,ok=True):
+            res=subprocess.run([p,"pipe",str(a.p.pid)],input=json.dumps(cmd).encode()+b'\n',capture_output=True,timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
+            assert res.returncode==0,res.stderr
+            result=json.loads(res.stdout)
+            assert result['success']==ok,result
+            return result.get('data',result)
+        def registration(p,mode):
+            return action(p,'register',displayName="测试客户端",resourceName="测试客户端",serverIdentity=server['serverIdentity'],itemId=rid,policy=mode)
+        def row(p):
+            return next(v for v in a.rpc("software_list")["applications"] if v['exePath']==str(p))
+        def until(p,state):
+            def f():
+                r=row(p)
+                assert r['state'] not in ('failed','offline'),r
+                return r if r['state']==state else None
+            return a.wait(f,30)
+        assert ask(exe,registration(other,'automatic'),False)['error']=='caller_mismatch'
+        x=ask(other,registration(other,'paused'))
+        y=ask(exe,registration(exe,'automatic'))
+        assert x['instanceId']!=y['instanceId']
+        updated=until(exe,"installed")
+        assert updated['installedVersion']=='0.6.2.0' and updated['releaseNotes']=='新版本'
+        assert hashlib.sha256(exe.read_bytes()).hexdigest().upper()==digest
+        assert (t/'one/runs.txt').read_text().splitlines()==["0.6.2.0"]
+        assert row(other)['installedVersion']=='0.6.1.0'
+        print('PASS verified registration PID, unattended upgrade, version and bytes, second directory unchanged')
+        assert ask(other,registration(other,'automatic'))['policy']=='paused'
+        ask(other,action(other,'prepare'))
+        ready=until(other,'ready')
+        assert ready['downloadedBytes']==package.stat().st_size
+        with subprocess.Popen([other,'pipe-hold',str(a.p.pid)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW) as running:
+            running.stdin.write(json.dumps(action(other,'install',restartAfterInstall=False)).encode()+b'\n')
+            running.stdin.flush()
+            assert json.loads(running.stdout.readline())['success']
+            until(other,'waitingForExit')
+            a.rpc('software_action',protocol=1,command='cancelInstall',instanceId=x['instanceId'])
+            until(other,'ready')
+            assert not (t/'two/runs.txt').exists()
+            a.rpc('software_action',protocol=1,command='install',instanceId=x['instanceId'])
+            until(other,'waitingForExit')
+            running.stdin.write(b'quit\n');running.stdin.flush()
+            running.wait(4)
+        updated=until(other,'installed')
+        assert updated['jobId']==ready['jobId']
+        assert ask(other,action(other,'unregister'))['managed']==False
+        assert ask(other,action(other,'status'),False)['error']=='not_registered'
+        print('PASS prepare, byte progress, defer while running, cancel and reuse staged package, install after exit')
+
+
+def upgrade(t):
+    import shutil
+    global EXE
+    newer=EXE
+    original=ROOT.parent/'dist/port/trial-old.exe'
+    provider=t/'publisher'
+    provider.mkdir()
+    package=provider/'RM-Gallery.exe'
+    shutil.copyfile(newer,package)
+    with Client(t/'source',offlineUpdates=True) as a:
+        rid=publish(a,package)
+        for rollback in [False,True]:
+            folder=t/('success' if not rollback else 'rollback')
+            (folder/'sample').mkdir(parents=True)
+            (folder/'sample/library.json').write_text('{"items":[],"folders":[],"references":[]}')
+            target=folder/'RM-Gallery.exe'
+            shutil.copyfile(original,target)
+            root=folder/'runtime'
+            EXE=target
+            c=Client(root,offlineUpdates=True)
+            EXE=newer
+            device=c.device
+            old=c.rpc("status")['version']
+            try:
+                c.rpc("connect_peer",address=a.addr)
+                offered=next(r for r in c.rpc('check_updates')['sources'] if r['resourceId']==rid)
+                version=offered['version']
+                assert version!=old
+                selection=dict(version=version,sha256=offered['sha256'],trustedDeviceId=a.device)
+                c.denied("prepare_update",**{**selection,'sha256':'0'*64})
+                c.denied("prepare_update",**{**selection,'trustedDeviceId':'wrong'})
+                c.rpc("prepare_update",**selection)
+                assert c.rpc("get_update_status")['staged']['version']==version
+                if rollback:
+                    # Use a dedicated test-only invalid bootstrap pointer once the old process is live.
+                    (root/'profile.json').write_text(json.dumps(dict(directory=str(t/'unavailable'))))
+                c.rpc('install_update',restart=True,**selection)
+                c.p.wait(20)
+                deadline=time.monotonic()+25
+                if rollback:
+                    while time.monotonic()<deadline:
+                        if (root/'last-update.json').is_file() and json.loads((root/'last-update.json').read_bytes())['state']=='rolledBack':break
+                        time.sleep(.25)
+                    assert json.loads((root/'last-update.json').read_bytes())['state']=='rolledBack'
+                    assert target.read_bytes()==original.read_bytes()
+                    time.sleep(.4)
+                    (root/'profile.json').unlink()
+                    EXE=target
+                    with Client(root,offlineUpdates=True) as old_app:
+                        assert old_app.device==device and old_app.rpc("status")["version"]==old
+                    EXE=newer
+                    print('PASS failed restart restored exact old executable')
+                else:
+                    while time.monotonic()<deadline:
+                        if (root/'control.json').exists() and not list(folder.glob('.previous-*.exe')):break
+                        time.sleep(.25)
+                    assert target.read_bytes()==package.read_bytes()
+                    status=c.rpc('status')
+                    assert status['deviceId']==device and status['version']==version
+                    print('PASS trusted source, hash rejection, self-update, startup handshake and identity',old,version)
+            finally:
+                if (root/'control.json').exists():
+                    try:c.ui('stop')
+                    except Exception:pass
+                    time.sleep(1)
+                c.close()
+        time.sleep(1)
+
+
+def compatibility(t):
+    import shutil
+    global EXE
+    old=EXE
+    EXE=t/'RM-Gallery.exe'
+    shutil.copyfile(old,EXE)
+    try:
+        with Client(t/'runtime',offlineUpdates=True) as c:
+            v=c.rpc('status')
+            subprocess.run(['python',ROOT.parent/'tools/mcp-smoke.py',EXE,v['version'],str(v['processId'])],timeout=18,check=True)
+            assert c.rpc('check_updates')['sources']==[]
+    finally: EXE=old
 
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:

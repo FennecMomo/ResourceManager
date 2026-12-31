@@ -124,6 +124,24 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
 }
 fn main() {
     let cli: Vec<_> = std::env::args_os().collect();
+    if cli.get(1).is_some_and(|x| x == "--apply-update") {
+        if let Err(error) = client::updates::apply(&cli[2..]) {
+            eprintln!("{error}");
+            std::process::exit(4)
+        }
+        return;
+    }
+    if cli.get(1).is_some_and(|x| x == "--update-start") {
+        if cli.len() < 3 {
+            std::process::exit(2)
+        }
+        let root = std::env::current_exe().unwrap().with_file_name("runtime");
+        if let Err(e) = service::run(&root) {
+            eprintln!("{e}");
+            std::process::exit(6)
+        }
+        return;
+    }
     if cli
         .get(1)
         .is_some_and(|s| s == "--mcp" || s == "--rpc" || s == "--background")

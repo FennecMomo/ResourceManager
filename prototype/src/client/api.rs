@@ -204,6 +204,11 @@ pub fn dispatch(h: &Hub, op: &str, args: &V) -> Result<V> {
         | "remove_gateway"
         | "remove_router_mapping"
         | "get_router" => gateway::execute(h, op, args),
+        "software_list" => Ok(software::list(h)),
+        "software_action" => software::dispatch(h, args, None),
+        "get_update_status" | "check_updates" | "prepare_update" | "install_update" => {
+            updates::execute(h, op, args)
+        }
         "exit_client" => {
             h.quitting.store(true, Ordering::Release);
             Ok(json!({"exiting":true}))
