@@ -1,8 +1,9 @@
-use crate::{BLUE, Gallery, INK, LEFT, network::text, service::Bridge};
+use crate::{BLUE, Gallery, INK, LEFT, LINE, MUTED, network::text, service::Bridge};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 pub struct Pages {
     pub revision: u64,
+    pub list: bool,
     pub tab: usize,
     pub bridge: Option<Bridge>,
     pub state: Value,
@@ -13,6 +14,7 @@ pub struct Pages {
     files: bool,
 }
 const TABS: [&str; 4] = ["资源库", "设备", "服务器", "传输"];
+pub const FOLDER: usize = 100000;
 const STOP: usize = 4;
 const PRIMARY: usize = 5;
 const LOCAL: usize = 6;
@@ -23,6 +25,7 @@ impl Pages {
         Self {
             tab: 0,
             revision: 0,
+            list: false,
             bridge: None,
             state: Value::Null,
             root,
@@ -61,7 +64,7 @@ impl Pages {
         false
     }
     fn enabled(&self, id: usize) -> bool {
-        if id < 4 {
+        if id < 4 || id == 8 || id == 9 || id >= FOLDER {
             return true;
         }
         if id == LOCAL && self.tab == 3 {
@@ -73,17 +76,22 @@ impl Pages {
                 && (id == STOP || id >= LIST && self.files))
     }
     pub fn hit(&self, x: i32, y: i32, w: i32, h: i32) -> Option<usize> {
-        if (0..LEFT).contains(&x) && (10..58).contains(&y) {
-            return Some((x * 4 / LEFT) as usize);
+        if (12..LEFT - 12).contains(&x) {
+            if (76..244).contains(&y) && (y - 76) % 42 < 38 {
+                return Some(((y - 76) / 42) as usize);
+            }
+            if (h - 50..h - 10).contains(&y) {
+                return Some(STOP);
+            }
+            if self.tab != 0 && (306..346).contains(&y) {
+                return Some(OPEN);
+            }
         }
         if self.tab == 0 {
+            if (w - 103..w - 25).contains(&x) && (17..55).contains(&y) {
+                return Some(if x < w - 64 { 8 } else { 9 });
+            }
             return None;
-        }
-        if (16..LEFT - 16).contains(&x) && (325..365).contains(&y) {
-            return Some(OPEN);
-        }
-        if (16..LEFT - 16).contains(&x) && (h - 72..h - 28).contains(&y) {
-            return Some(STOP);
         }
         if (20..64).contains(&y) {
             if (w - 168..w - 20).contains(&x) && self.tab != 3 {
@@ -109,7 +117,12 @@ impl Pages {
         None
     }
     pub fn wheel(&mut self, delta: i32, h: i32) {
-        let visible = ((h - if self.tab == 3 { 322 } else { 202 }) / 72).max(1) as usize;
+        let visible = ((h - if self.tab == 3 && self.state["job"]["status"] == "接收中" {
+            322
+        } else {
+            202
+        }) / 72)
+            .max(1) as usize;
         self.offset = (self.offset as i32 - delta * 3)
             .clamp(0, self.rows().len().saturating_sub(visible) as i32)
             as usize;
@@ -166,55 +179,99 @@ impl Gallery {
         let f = &self.frame;
         let p = &self.pages;
         let s = &p.state;
-        let button = |i, x, y, w, label: &str| {
-            let (a, b) = if !p.enabled(i) {
-                (0x95a6b8, 0x79899e)
+        f.brand();
+        let button = |i: usize, x: i32, y: i32, w: i32, label: &str| {
+            let primary = i == PRIMARY || (i == LOCAL && p.tab == 3);
+            let (a, b, c) = if !p.enabled(i) {
+                (0xeff3f8, 0xe8edf4, 0x96a2b2)
             } else if p.down == Some(i) {
-                (0x164484, 0x215998)
+                (0x174cae, 0x1a52bb, 0xffffff)
             } else if p.hover == Some(i) {
-                (0x4398ec, 0x2d73c7)
-            } else if i == p.tab || i >= 4 {
-                (0x357dda, 0x1b58ad)
+                if primary {
+                    (0x3879ea, 0x2765db, 0xffffff)
+                } else {
+                    (0xe4efff, 0xd6e7ff, BLUE)
+                }
+            } else if primary {
+                (0x2969db, 0x235bcb, 0xffffff)
             } else {
-                (0x254764, 0x193651)
+                (0xf4f8fd, 0xeaf0f9, 0x31547e)
             };
-            f.gradient(x, y, w, 40, a, b);
+            f.round(x, y, w, 38, 9, a, b);
             f.text(
-                x + (w - (label.chars().count() as i32) * 14) / 2,
-                y + 5,
-                w - 4,
+                x + (w - (label.chars().count() as i32) * 15) / 2,
+                y + 4,
+                w - 6,
                 label,
-                0,
-                0xffffff,
+                1,
+                c,
             );
         };
-        for (i, label) in TABS.iter().enumerate() {
-            button(i, i as i32 * 61 + 2, 14, 58, label);
+        for (id, name) in TABS.iter().enumerate() {
+            let y = 76 + 42 * id as i32;
+            let on = p.tab == id;
+            let over = p.hover == Some(id);
+            if on || over || p.down == Some(id) {
+                let (a, b) = if p.down == Some(id) {
+                    (0xd4e6ff, 0xdfeeff)
+                } else if on {
+                    (0xe5efff, 0xf0f6ff)
+                } else {
+                    (0xf3f7fc, 0xe9eff8)
+                };
+                f.round(12, y, LEFT - 24, 38, 10, a, b);
+            }
+            if on {
+                f.round(12, y + 8, 4, 22, 2, 0x3380ee, BLUE);
+            }
+            let color = if on { BLUE } else { INK };
+            f.text(
+                28,
+                y + 4,
+                28,
+                ["\u{e8f1}", "\u{e753}", "\u{e968}", "\u{e896}"][id],
+                4,
+                color,
+            );
+            f.text(62, y + 4, 116, name, if on { 2 } else { 1 }, color);
         }
+        f.gradient(18, 258, LEFT - 36, 1, LINE, LINE);
+        f.gradient(18, f.h - 56, LEFT - 36, 1, LINE, LINE);
+        let off = p.down == Some(STOP);
+        if p.hover == Some(STOP) || off {
+            f.round(
+                12,
+                f.h - 50,
+                LEFT - 24,
+                38,
+                8,
+                0xf1f5fb,
+                if off { 0xd6e4fb } else { 0xe9eff8 },
+            );
+        }
+        let col = if p.enabled(STOP) { 0x536981 } else { 0xa3afbd };
+        f.text(26, f.h - 46, 23, "\u{e7e8}", 4, col);
+        f.text(59, f.h - 46, 152, "退出原型及后台", 0, col);
         if p.tab == 0 {
             return false;
         }
-        let x = LEFT + 20;
-        let width = f.w - x - 20;
-        f.text(18, 89, 211, "原型后台", 2, 0xffffff);
+        let x = LEFT + 24;
+        let width = f.w - x - 24;
+        f.text(22, 270, 170, "快捷访问", 0, MUTED);
+        button(OPEN, 16, 306, LEFT - 32, "打开共享文件夹");
+        f.round(23, 374, 9, 9, 5, 0x5bc89b, 0x239369);
         f.text(
-            18,
-            127,
-            210,
-            &if s["pid"].is_number() {
-                format!("运行中    PID {}", s["pid"])
+            43,
+            363,
+            170,
+            if s["pid"].is_number() {
+                "后台运行中"
             } else {
-                "正在连接".into()
+                "正在连接后台"
             },
-            1,
-            0xd4e6ff,
+            0,
+            MUTED,
         );
-        f.text(18, 169, 212, "共享文件夹", 2, 0xffffff);
-        f.text(18, 204, 210, "runtime / shared", 1, 0xd4e6ff);
-        f.text(18, 246, 211, "下载目录", 2, 0xffffff);
-        f.text(18, 281, 210, "runtime / downloads", 1, 0xd4e6ff);
-        button(OPEN, 16, 325, LEFT - 32, "打开共享文件夹");
-        button(STOP, 16, f.h - 70, LEFT - 32, "退出原型及后台");
         let title = match p.tab {
             1 if p.files => text(&s["selected"]),
             1 => "局域网设备",
@@ -247,7 +304,10 @@ impl Gallery {
                     | (1, false, "discover")
                     | (1, true, "browse")
                     | (2, _, "inspect")
-                    | (3, _, "download") => text(&s["message"]),
+                    | (3, _, "download") => match text(&s["message"]) {
+                        "连接正常" | "查询完成" => "",
+                        v => v,
+                    },
                     _ => "",
                 }
             ),
@@ -256,6 +316,7 @@ impl Gallery {
         );
         if p.tab == 2 {
             let server = &s["server"];
+            f.paper(x, 124, width, 290, LINE, 0xfafcff);
             let rows = [
                 ("地址", text(&server["address"])),
                 (
@@ -272,17 +333,31 @@ impl Gallery {
             ];
             for (i, (k, v)) in rows.iter().enumerate() {
                 let y = 130 + i as i32 * 56;
-                f.gradient(x, y, width, 54, 0xffffff, 0xeaf2fc);
-                f.text(x + 16, y + 12, 112, k, 1, INK);
-                f.text(x + 140, y + 12, width - 164, v, 1, BLUE);
+                if i > 0 {
+                    f.gradient(x + 16, y, width - 32, 1, LINE, LINE);
+                }
+                f.text(x + 16, y + 12, 112, k, 1, MUTED);
+                f.text(
+                    x + 140,
+                    y + 12,
+                    width - 164,
+                    v,
+                    1,
+                    if i == 1 && server["online"] == true {
+                        0x18845b
+                    } else {
+                        INK
+                    },
+                );
             }
             return true;
         }
-        if p.tab == 3 {
+        let receiving = p.tab == 3 && s["job"]["status"] == "接收中";
+        if receiving || (p.tab == 3 && p.rows().is_empty()) {
             let j = &s["job"];
             let bytes = j["bytes"].as_u64().unwrap_or_default();
             let size = j["size"].as_u64().unwrap_or_default();
-            f.gradient(x, 128, width, 102, 0xffffff, 0xe5f0ff);
+            f.paper(x, 128, width, 102, LINE, 0xf8fbff);
             f.text(
                 x + 18,
                 136,
@@ -325,30 +400,82 @@ impl Gallery {
                 );
             }
         }
-        let top = if p.tab == 3 { 250 } else { 130 };
+        if p.tab == 1
+            && p.rows().is_empty()
+            && s["busy"] != true
+            && !text(&s["message"]).starts_with("查询失败")
+        {
+            let mid = x + width / 2;
+            f.round(mid - 26, 205, 52, 52, 15, 0xe9f1ff, 0xdceaff);
+            f.text(mid - 9, 216, 26, "\u{e753}", 4, BLUE);
+            f.text(
+                mid - 56,
+                268,
+                200,
+                if p.files {
+                    "暂无共享文件"
+                } else {
+                    "暂无在线设备"
+                },
+                2,
+                INK,
+            );
+        }
+        let top = if receiving { 250 } else { 130 };
         for (i, row) in p.rows().iter().enumerate().skip(p.offset) {
             let y = top + (i - p.offset) as i32 * 72;
             if y >= f.h - 72 {
                 break;
             }
-            let active = p.tab == 1 && p.hover == Some(LIST + i);
-            f.gradient(
+            let active = p.tab == 1 && p.enabled(LIST + i) && p.hover == Some(LIST + i);
+            f.paper(
                 x,
                 y,
                 width,
                 64,
-                if active { 0xe6f2ff } else { 0xffffff },
-                if active { 0xd2e7ff } else { 0xeef4fc },
+                if active { 0xaacaef } else { LINE },
+                if active { 0xe5efff } else { 0xfafcfe },
             );
-            f.text(x + 16, y + 3, width - 164, text(&row["name"]), 2, INK);
+            f.round(x + 14, y + 11, 42, 42, 9, 0xeff6ff, 0xe0edff);
+            f.text(
+                x + 26,
+                y + 17,
+                24,
+                if p.tab == 3 {
+                    "\u{e896}"
+                } else if p.files {
+                    "\u{e8a5}"
+                } else {
+                    "\u{e7f8}"
+                },
+                4,
+                BLUE,
+            );
+            f.text(x + 72, y + 3, width - 224, text(&row["name"]), 2, INK);
             let detail = if p.tab == 3 {
-                format!("{}    {}", text(&row["status"]), text(&row["sha256"]))
+                let size = row["bytes"].as_u64().unwrap_or(0);
+                let unit = if size < 1024 {
+                    format!("{size} 字节")
+                } else if size < 1048576 {
+                    format!("{:.1} KiB", size as f64 / 1024.)
+                } else {
+                    format!("{:.2} MiB", size as f64 / 1048576.)
+                };
+                if row["status"] == "完成" {
+                    unit
+                } else {
+                    format!("{}    ·    {unit}", text(&row["status"]))
+                }
             } else if p.files {
                 format!("{} 字节", row["size"])
             } else {
                 text(&row["address"]).to_owned()
             };
-            f.text(x + 16, y + 30, width - 164, &detail, 0, 0x516e8f);
+            f.text(x + 72, y + 30, width - 224, &detail, 0, 0x516e8f);
+            if p.tab == 3 && row["status"] == "完成" {
+                f.round(f.w - 110, y + 17, 66, 30, 8, 0xe6f7f1, 0xdbf1e9);
+                f.text(f.w - 98, y + 17, 54, "已完成", 0, 0x187452);
+            }
             if p.tab == 1 {
                 button(
                     LIST + i,

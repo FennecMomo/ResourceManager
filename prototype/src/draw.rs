@@ -76,7 +76,8 @@ pub struct Frame {
     pixels: *mut u8,
     pub w: i32,
     pub h: i32,
-    pub fonts: [HFONT; 4],
+    pub fonts: [HFONT; 6],
+    logo: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
 }
 impl Frame {
     pub fn new(w: i32, h: i32) -> Self {
@@ -96,7 +97,17 @@ impl Frame {
             assert!(!bitmap.is_null());
             let old = SelectObject(dc, bitmap);
             SetBkMode(dc, TRANSPARENT as i32);
-            let fonts = [(14, 400), (16, 500), (17, 700), (25, 700)].map(|(size, weight)| {
+            let fonts = [
+                (14, 400),
+                (15, 400),
+                (16, 650),
+                (22, 700),
+                (18, 400),
+                (14, 400),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (size, weight))| {
                 CreateFontW(
                     -size,
                     0,
@@ -111,10 +122,36 @@ impl Frame {
                     0,
                     5,
                     0,
-                    wide("Microsoft YaHei UI").as_ptr(),
+                    wide(if index >= 4 {
+                        "Segoe MDL2 Assets"
+                    } else {
+                        "Microsoft YaHei UI"
+                    })
+                    .as_ptr(),
                 )
-            });
+            })
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+            let icon = include_bytes!("../../ResourceManager.App/Assets/ResourceManager.ico");
+            let entry = icon[6..]
+                .chunks_exact(16)
+                .take(icon[4] as usize)
+                .find(|e| e[0] == 48)
+                .unwrap();
+            let len = u32::from_le_bytes(entry[8..12].try_into().unwrap());
+            let start = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
+            let logo = windows_sys::Win32::UI::WindowsAndMessaging::CreateIconFromResourceEx(
+                icon[start..].as_ptr(),
+                len,
+                1,
+                0x30000,
+                34,
+                34,
+                0,
+            );
             Self {
+                logo,
                 dc,
                 old,
                 bitmap,
@@ -124,6 +161,42 @@ impl Frame {
                 fonts,
             }
         }
+    }
+    pub fn brand(&self) {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::DrawIconEx(
+                self.dc,
+                20,
+                18,
+                self.logo,
+                34,
+                34,
+                0,
+                null_mut(),
+                3,
+            );
+        }
+        self.text(65, 20, 145, "资源管理器", 2, crate::INK);
+    }
+    pub fn clipped(&self, x: i32, y: i32, w: i32, h: i32, r: i32, draw: impl FnOnce()) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        unsafe {
+            SaveDC(self.dc);
+            let region = CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, 2 * r, 2 * r);
+            ExtSelectClipRgn(self.dc, region, RGN_AND);
+            DeleteObject(region);
+            draw();
+            RestoreDC(self.dc, -1);
+        }
+    }
+    pub fn round(&self, x: i32, y: i32, w: i32, h: i32, r: i32, a: u32, b: u32) {
+        self.clipped(x, y, w, h, r, || self.gradient(x, y, w, h, a, b));
+    }
+    pub fn paper(&self, x: i32, y: i32, w: i32, h: i32, edge: u32, bottom: u32) {
+        self.round(x, y, w, h, 11, edge, edge);
+        self.round(x + 1, y + 1, w - 2, h - 2, 10, 0xffffff, bottom);
     }
     pub fn save(&self, p: &Path) {
         unsafe {
@@ -195,6 +268,7 @@ impl Frame {
 impl Drop for Frame {
     fn drop(&mut self) {
         unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon(self.logo);
             SelectObject(self.dc, self.old);
             DeleteObject(self.bitmap);
             DeleteDC(self.dc);

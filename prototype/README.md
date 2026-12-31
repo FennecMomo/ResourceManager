@@ -1,6 +1,6 @@
-# RM Gallery 0.3.0 · 独立 Windows 原型
+# RM Gallery 0.4.0 · 独立 Windows 原型
 
-基线 Windows 1.19.5（b6f2535）。Rust 原型与现有客户端各用自己的进程、端口、资料和启动入口，不读取正式客户端的凭据。程序文件放在 dist/rust-demo，目录内的 sample、runtime 和页面图不进 Git。启动 RM-Gallery.exe，无需安装，关闭窗口保留后台，在设备、服务器或传输页点击“退出原型及后台”完全退出。后台运行的是同一 EXE 的 --core 模式，不会注册系统服务、开机启动或抢占正式版管道。
+基线 Windows 1.19.5（b6f2535）。Rust 原型与现有客户端各用自己的进程、端口、资料和启动入口，不读取正式客户端的凭据。程序文件放在 dist/rust-ui，目录内的 sample、runtime 和页面图不进 Git。启动 RM-Gallery.exe，无需安装，关闭窗口保留后台，在设备、服务器或传输页点击“退出原型及后台”完全退出。后台运行的是同一 EXE 的 --core 模式，不会注册系统服务、开机启动或抢占正式版管道。
 
 - 资源库使用离线只读快照，支持目录、引用、标签和拼音搜索。可滚动、拖动滚动条和点击卡片查看详情。仅采样的封面有图片。
 - 设备页点“发现设备”按 ResourceManager.LanDiscovery.v1 查询局域网，点设备读取其可访问的单文件。未借用已安装设备的授权，正式版可能拒绝匿名请求。点“打开共享文件夹”放入一个普通文件，点“本机共享”再点击“下载”即可走完整 HTTP 接收路径。
@@ -18,10 +18,10 @@ runtime/settings.json 的 server 对象包含 address（IPv4:端口）、id 和 
 ```powershell
 cargo build --locked --release --manifest-path prototype/Cargo.toml
 dotnet build tools/ServerChecks -c Release
-python prototype/snapshot.py <在线服务器绑定ID> dist/rust-demo/sample --covers 48
-Copy-Item prototype/target/release/rm-gallery.exe dist/rust-demo/RM-Gallery.exe
-python prototype/compare.py dist/rust-demo/sample
-python prototype/check_core.py prototype/target/release/rm-gallery.exe dist/rust-demo/sample
+python prototype/snapshot.py <在线服务器绑定ID> dist/rust-ui/sample --covers 48
+Copy-Item prototype/target/release/rm-gallery.exe dist/rust-ui/RM-Gallery.exe
+python prototype/compare.py dist/rust-ui/sample
+python prototype/check_core.py prototype/target/release/rm-gallery.exe dist/rust-ui/sample
 ```
 
 原型的 --check-window <快照目录> 创建隐藏窗口并验证搜索框输入及清空。--bench <快照目录> [输出文件] 不显示窗口，使用同一绘制函数，输出文件为 1260×820 BGRA 原始像素。输出 JSON 含命中 ID，仅用作本机比对。WPF 使用 ServerChecks --gallery-snapshot <快照目录>，临时资料、离线绑定、实际 MainWindow 和 LibraryArtwork.Decode，不创建桌面集成。
@@ -55,3 +55,9 @@ WPF 创建完整窗口，RenderTargetBitmap 反复绘制整个界面。Rust 仅�
 ## 0.3.0 · 连接与后台验证
 
 check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTTP 传输。覆盖 16 MiB 逐字节与摘要核对、接收期间断开控制连接、冲突不覆盖、截断清理、服务器公钥不符、重复启动、关闭后台。提供快照参数时还会使用隐藏窗口走真实页面操作，启动独立核心、读取测试服务器、下载本机示例、关闭重开并核对核心 PID。实机另对办公室 0.14.3 做只读检查、对本机现用客户端做回环发现。未测试跨物理电脑传输、正式登录、托盘、真实高 DPI 交互或长时间稳定性。
+
+## 0.4.0 · 浅色工作区
+
+沿用正式客户端图标、224 像素侧栏、浅色渐变与蓝色选中标记。四个主入口纵向排列，资源目录放在导航下方，目录和内容均可拖动滚动。搜索右侧可以切换网格和列表，切换时保留目录、筛选和选择。传输中显示进度，任务结束后仅留一条结果，接收记录仍保留摘要。
+
+0.4 原型与仍在使用的 0.3 原型分目录，首次试用不要复制旧目录下的 control.json、core.lock 或设备 ID。四页预览来自隐藏窗口调用的实际绘制函数，原生搜索控件在离屏输出中使用相同位置的文本代替。

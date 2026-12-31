@@ -3,6 +3,7 @@
 mod catalog;
 mod covers;
 mod draw;
+mod library_view;
 mod network;
 mod pages;
 mod service;
@@ -21,62 +22,84 @@ use windows_sys::Win32::{
     UI::{Controls::EM_SETCUEBANNER, WindowsAndMessaging::*},
 };
 const WM_MOUSELEAVE: u32 = 0x02a3;
-const LEFT: i32 = 244;
+const LEFT: i32 = 224;
 const TOP: i32 = 96;
-const ROW: i32 = 230;
-const INK: u32 = 0x162e4c;
-const BLUE: u32 = 0x225ec0;
+const FOOT: i32 = 60;
+const TREE: i32 = 300;
+const LINE: u32 = 0xe4eaf2;
+const MUTED: u32 = 0x60738c;
+const INK: u32 = 0x1b2b43;
+const BLUE: u32 = 0x2867d9;
 struct Gallery {
+    input_visible: bool,
+    input_focus: bool,
+    input_hot: bool,
     pages: pages::Pages,
     catalog: Catalog,
     images: covers::Covers,
     frame: Frame,
     offset: i32,
     side: i32,
+    tree_drag: Option<i32>,
     selected: Option<usize>,
     hot: Option<usize>,
     drag: Option<i32>,
 }
 impl Gallery {
     fn cols(&self) -> i32 {
-        ((self.frame.w - LEFT - 16) / 235).max(1)
+        if self.pages.list {
+            1
+        } else {
+            ((self.frame.w - 30 - LEFT) / 232).max(1)
+        }
     }
     fn stride(&self) -> i32 {
-        (self.frame.w - LEFT - 22) / self.cols()
+        (self.frame.w - LEFT - 30) / self.cols()
     }
     fn thumb(&self) -> (i32, i32) {
-        let height = self.frame.h - TOP - 68;
+        let height = self.frame.h - TOP - FOOT;
         let max = self.max_scroll();
         let thumb = (height * height / (height + max)).max(24);
         (TOP + (height - thumb) * self.offset / max.max(1), thumb)
     }
+    fn scroll_tree(&mut self, y: i32) {
+        let n = self.catalog.folders.len() as i32;
+        let visible = (self.frame.h - 56 - TREE) / 34;
+        let span = visible * 34;
+        let track = span - span * visible / n;
+        if track > 0 {
+            self.side = ((y - TREE - self.tree_drag.unwrap_or(0)).clamp(0, track) * (n - visible)
+                + track / 2)
+                / track;
+        }
+    }
     fn drag_to(&mut self, y: i32) {
-        let range = (self.frame.h - TOP - 68 - self.thumb().1).max(1);
+        let range = (self.frame.h - TOP - FOOT - self.thumb().1).max(1);
         self.offset =
             (y - TOP - self.drag.unwrap_or_default()).clamp(0, range) * self.max_scroll() / range;
     }
     fn max_scroll(&self) -> i32 {
-        ((self.catalog.hits.len() as i32 + self.cols() - 1) / self.cols() * ROW
-            - (self.frame.h - TOP - 68))
+        ((self.catalog.hits.len() as i32 + self.cols() - 1) / self.cols() * self.row()
+            - (self.frame.h - TOP - FOOT))
             .max(0)
     }
     fn hit(&self, x: i32, y: i32) -> Option<usize> {
-        let x = x - LEFT - 12;
+        let x = x - LEFT - 22;
         if x < 0
             || x >= self.stride() * self.cols()
             || x % self.stride() >= self.stride() - 14
             || y < TOP
-            || y >= self.frame.h - 68
+            || y >= self.frame.h - FOOT
         {
             return None;
         }
         let y = y - TOP + self.offset;
-        if y % ROW >= ROW - 14 {
+        if y % self.row() >= self.row() - if self.pages.list { 5 } else { 14 } {
             return None;
         }
         self.catalog
             .hits
-            .get((y / ROW * self.cols() + x / self.stride()) as usize)
+            .get((y / self.row() * self.cols() + x / self.stride()) as usize)
             .copied()
     }
     fn filter(&mut self, q: &str, scope: usize) {
@@ -89,16 +112,40 @@ impl Gallery {
         if x < LEFT {
             self.side = (self.side - delta * 3).clamp(
                 0,
-                (self.catalog.folders.len() as i32 - (self.frame.h - 88) / 36).max(0),
+                (self.catalog.folders.len() as i32 - (self.frame.h - 56 - TREE) / 34).max(0),
             )
         } else {
-            self.offset = (self.offset - delta * 115).clamp(0, self.max_scroll());
+            self.offset = (self.offset - delta * (self.row() / 2)).clamp(0, self.max_scroll());
         }
         self.hot = None;
     }
+    fn action(&self, x: i32, y: i32) -> Option<usize> {
+        let (w, h) = (self.frame.w, self.frame.h);
+        if self.pages.tab == 0
+            && (12..LEFT - 12).contains(&x)
+            && y >= TREE
+            && y < TREE + (h - 56 - TREE) / 34 * 34
+        {
+            let i = (self.side + (y - TREE) / 34) as usize;
+            return (i < self.catalog.folders.len()).then_some(pages::FOLDER + i);
+        }
+        self.pages.hit(x, y, w, h)
+    }
+    fn perform(&mut self, id: usize) {
+        if id >= pages::FOLDER {
+            self.filter(&self.catalog.query.clone(), id - pages::FOLDER);
+        } else if id == 8 || id == 9 {
+            let first = self.offset / self.row() * self.cols();
+            self.pages.list = id == 9;
+            self.offset = (first / self.cols() * self.row()).min(self.max_scroll());
+            self.hot = None;
+        } else {
+            self.pages.activate(id)
+        }
+    }
     fn click(&mut self, x: i32, y: i32) {
-        if x < LEFT && y >= 80 {
-            let n = (self.side + (y - 80) / 36) as usize;
+        if x < LEFT && y >= TREE {
+            let n = (self.side + (y - TREE) / 34) as usize;
             if n < self.catalog.folders.len() {
                 self.filter(&self.catalog.query.clone(), n);
             }
@@ -108,8 +155,10 @@ impl Gallery {
     }
     fn pump(&mut self) -> bool {
         let cols = self.cols() as usize;
-        let start = (self.offset / ROW) as usize * cols;
-        let end = ((self.offset + self.frame.h - 68 - TOP + ROW - 1) / ROW) as usize * cols;
+        let start = (self.offset / self.row()) as usize * cols;
+        let end = ((self.offset + self.frame.h - FOOT - TOP + self.row() - 1) / self.row())
+            as usize
+            * cols;
         let len = self.catalog.hits.len();
         self.images
             .update(&self.catalog, start.min(len)..end.min(len))
@@ -121,148 +170,6 @@ impl Gallery {
             assert!(t.elapsed().as_secs() < 10);
             std::thread::sleep(std::time::Duration::from_millis(2));
             self.pump();
-        }
-    }
-    fn paint(&self) {
-        let f = &self.frame;
-        let c = &self.catalog;
-        f.gradient(0, 0, f.w, f.h, 0xf5f8fc, 0xe3ebf6);
-        f.gradient(0, 0, LEFT, f.h, 0x193957, 0x0e2038);
-        if self.navigation() {
-            return;
-        }
-        for (i, name) in c.folders.iter().enumerate().skip(self.side as usize) {
-            let y = 80 + (i as i32 - self.side) * 36;
-            if y >= f.h {
-                break;
-            }
-            if i == c.scope {
-                f.gradient(10, y, LEFT - 20, 34, 0x3882dd, 0x205bb6)
-            }
-            let x = 22 + 14 * name.matches('/').count().min(6) as i32;
-            f.text(
-                x,
-                y + 2,
-                LEFT - x - 14,
-                name.rsplit('/').next().unwrap(),
-                1,
-                if i == c.scope { 0xffffff } else { 0xd1e2f8 },
-            );
-        }
-        f.text(LEFT + 20, 14, f.w - LEFT - 402, &c.folders[c.scope], 3, INK);
-        f.text(
-            LEFT + 20,
-            48,
-            420,
-            &format!(
-                "{} 项资源    /    {} 个目录",
-                c.hits.len(),
-                c.folders.len() - 2
-            ),
-            0,
-            0x526883,
-        );
-        f.gradient(f.w - 355, 20, 327, 42, 0xd4e2f4, 0xffffff);
-        f.text(
-            f.w - 342,
-            26,
-            310,
-            if c.query.is_empty() {
-                "搜索名称、标签或文件"
-            } else {
-                &c.query
-            },
-            1,
-            0x536c8a,
-        );
-        let cols = self.cols();
-        let w = self.stride() - 14;
-        unsafe {
-            SaveDC(f.dc);
-            IntersectClipRect(f.dc, LEFT, TOP, f.w, f.h - 68);
-        }
-        for (i, &idx) in c
-            .hits
-            .iter()
-            .enumerate()
-            .skip((self.offset / ROW * cols) as usize)
-        {
-            let x = LEFT + 12 + i as i32 % cols * self.stride();
-            let y = TOP + i as i32 / cols * ROW - self.offset;
-            if y >= f.h - 68 {
-                break;
-            }
-            let item = &c.items[idx];
-            let selected = self.selected == Some(idx);
-            let hot = self.hot == Some(idx);
-            let edge = if selected {
-                BLUE
-            } else if hot {
-                0x68a9ec
-            } else {
-                0xc8d6e8
-            };
-            f.gradient(x, y, w, 216, edge, edge);
-            let pad = if selected { 3 } else { 1 };
-            f.gradient(
-                x + pad,
-                y + pad,
-                w - 2 * pad,
-                216 - 2 * pad,
-                0xffffff,
-                if hot || selected { 0xdcecff } else { 0xf8fbfe },
-            );
-            f.gradient(x + 5, y + 5, w - 10, 137, 0xe7eff9, 0xc5d6e9);
-            if let Some((img, _)) = self.images.entries.get(&idx) {
-                let iw = (w - 10).min(219);
-                f.image(
-                    img,
-                    x + (w - iw) / 2,
-                    y + 5 + (137 - iw * 5 / 8) / 2,
-                    iw,
-                    iw * 5 / 8,
-                );
-            } else {
-                f.text(x + 24, y + 58, w - 48, &item.category, 3, 0x58769b);
-            }
-            f.text(x + 13, y + 148, w - 26, &item.name, 2, INK);
-            f.text(x + 13, y + 177, w - 26, &item.info, 0, 0x476582);
-        }
-        unsafe {
-            RestoreDC(f.dc, -1);
-        }
-        if c.hits.is_empty() {
-            f.text(LEFT + 44, TOP + 50, 400, "没有匹配的资源", 2, INK);
-        }
-        let max = self.max_scroll();
-        if max > 0 {
-            let (pos, thumb) = self.thumb();
-            f.gradient(f.w - 12, pos, 6, thumb, 0x88a4c6, 0x567398);
-        }
-        f.gradient(LEFT, f.h - 68, f.w - LEFT, 68, 0xffffff, 0xeef4fc);
-        if let Some(id) = self.selected {
-            let item = &c.items[id];
-            f.text(
-                LEFT + 20,
-                f.h - 66,
-                f.w - LEFT - 40,
-                &format!("{}    /    {}", item.name, item.paths.join("、")),
-                2,
-                BLUE,
-            );
-            f.text(LEFT + 20, f.h - 36, f.w - LEFT - 40, &item.desc, 0, INK);
-        } else {
-            f.text(
-                LEFT + 20,
-                f.h - 49,
-                f.w - LEFT - 40,
-                "办公室    /    只读快照",
-                1,
-                0x466381,
-            );
-        }
-        unsafe {
-            GdiFlush();
         }
     }
 }
@@ -287,7 +194,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     if msg == WM_SIZE && x >= 800 && y >= 420 {
         let edit = GetDlgItem(hwnd, 1);
         if !edit.is_null() {
-            MoveWindow(edit, x - 348, 28, 310, 26, 1);
+            MoveWindow(edit, x - 367, 26, 243, 21, 1);
         }
     }
     UI.with(|state| {
@@ -322,6 +229,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 if g.pages.tab == 0 && g.images.pending {
                     SetTimer(hwnd, 1, 25, None);
                 }
+                g.input_visible = true;
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
                 g.paint();
@@ -331,11 +239,39 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             }
             WM_SIZE if x >= 800 && y >= 420 => {
                 g.frame = Frame::new(x, y);
+                let edit = GetDlgItem(hwnd, 1);
+                if !edit.is_null() {
+                    SendMessageW(edit, WM_SETFONT, g.frame.fonts[0] as usize, 1);
+                }
                 g.wheel(0, 0);
                 g.wheel(LEFT, 0);
             }
-            WM_LBUTTONDOWN if g.pages.tab != 0 || y < 65 => {
-                g.pages.down = g.pages.hit(x, y, g.frame.w, g.frame.h);
+            WM_LBUTTONDOWN
+                if g.pages.tab == 0
+                    && (LEFT - 12..LEFT).contains(&x)
+                    && y >= TREE
+                    && y < g.frame.h - 56 =>
+            {
+                let n = g.catalog.folders.len() as i32;
+                let visible = (g.frame.h - 56 - TREE) / 34;
+                if n > visible {
+                    let delta = y - TREE - visible * 34 * g.side / n;
+                    let len = visible * 34 * visible / n;
+                    g.tree_drag = Some(if (0..len).contains(&delta) {
+                        delta
+                    } else {
+                        len / 2
+                    });
+                    g.scroll_tree(y);
+                    windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd);
+                }
+            }
+            WM_MOUSEMOVE if g.tree_drag.is_some() => g.scroll_tree(y),
+            WM_LBUTTONUP if g.tree_drag.take().is_some() => {
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            WM_LBUTTONDOWN if g.pages.tab != 0 || x < LEFT || y < TOP => {
+                g.pages.down = g.action(x, y);
                 if g.pages.down.is_some() {
                     windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd);
                 }
@@ -343,8 +279,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             WM_LBUTTONUP if g.pages.down.is_some() => {
                 let pressed = g.pages.down.take();
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
-                if pressed == g.pages.hit(x, y, g.frame.w, g.frame.h) {
-                    g.pages.activate(pressed.unwrap());
+                if pressed == g.action(x, y) {
+                    g.perform(pressed.unwrap());
                     ShowWindow(
                         GetDlgItem(hwnd, 1),
                         if g.pages.tab == 0 { SW_SHOWNA } else { SW_HIDE },
@@ -352,16 +288,21 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             WM_CAPTURECHANGED => {
+                g.tree_drag = None;
                 g.drag = None;
                 g.pages.down = None;
             }
             WM_MOUSEMOVE
-                if g.drag.is_none() && (g.pages.tab != 0 || y < 65 || g.pages.hover.is_some()) =>
+                if g.drag.is_none()
+                    && (g.pages.tab != 0 || x < LEFT || y < TOP || g.pages.hover.is_some()) =>
             {
-                let hit = g.pages.hit(x, y, g.frame.w, g.frame.h);
-                if hit == g.pages.hover {
+                let hit = g.action(x, y);
+                let over_input =
+                    (g.frame.w - 406..g.frame.w - 116).contains(&x) && (17..55).contains(&y);
+                if hit == g.pages.hover && over_input == g.input_hot && g.hot.is_none() {
                     return;
                 }
+                g.input_hot = over_input;
                 g.pages.hover = hit;
                 g.hot = None;
                 track(hwnd);
@@ -399,8 +340,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 track(hwnd);
             }
             WM_MOUSELEAVE => {
+                g.input_hot = false;
                 g.hot = None;
                 g.pages.hover = None;
+            }
+            WM_COMMAND if w >> 16 == EN_SETFOCUS as usize || w >> 16 == EN_KILLFOCUS as usize => {
+                g.input_focus = w >> 16 == EN_SETFOCUS as usize
             }
             WM_COMMAND if w >> 16 == EN_CHANGE as usize && w & 65535 == 1 => {
                 let mut buf = [0; 512];
@@ -448,7 +393,7 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
     let hwnd = CreateWindowExW(
         0,
         class.as_ptr(),
-        wide("资源管理器   /   Rust 原型 0.3").as_ptr(),
+        wide("资源管理器   /   Rust 原型 0.4").as_ptr(),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
@@ -467,10 +412,10 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
         wide("EDIT").as_ptr(),
         null(),
         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32,
-        rect.right - 348,
-        28,
-        310,
+        rect.right - 367,
         26,
+        243,
+        21,
         hwnd,
         1 as HMENU,
         instance,
@@ -479,7 +424,7 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
     SendMessageW(
         edit,
         WM_SETFONT,
-        GetStockObject(DEFAULT_GUI_FONT) as usize,
+        UI.with(|s| s.borrow().as_ref().unwrap().frame.fonts[0] as usize),
         0,
     );
     SendMessageW(
@@ -514,7 +459,7 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
                 println!("{}", g.pages.state["pid"]);
             }
             for tab in [1usize, 2, 3, 0] {
-                let hit = g.pages.hit(tab as i32 * 61 + 25, 34, g.frame.w, g.frame.h);
+                let hit = g.action(45, 90 + tab as i32 * 42);
                 assert_eq!(hit, Some(tab));
                 g.pages.hover = hit;
                 g.paint();
@@ -593,6 +538,10 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
                 g.paint();
                 assert_eq!(g.pages.tab, tab);
                 if tab != 0 {
+                    let previous = g.pages.state.clone();
+                    g.pages.state["busy"] = serde_json::json!(true);
+                    g.paint();
+                    g.pages.state = previous;
                     for action in [4, 5, 6, 7] {
                         g.pages.hover = Some(action);
                         g.paint();
@@ -602,6 +551,14 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
                         g.pages.hover = None;
                     }
                     g.paint();
+                }
+                if tab == 0 {
+                    g.input_hot = true;
+                    g.paint();
+                    g.input_hot = false;
+                    g.input_focus = true;
+                    g.paint();
+                    g.input_focus = false;
                 }
                 if let Some(directory) = std::env::var_os("RM_PREVIEW_DIR") {
                     let dir = PathBuf::from(directory);
@@ -619,6 +576,43 @@ unsafe fn show(mut g: Gallery, hidden: bool) {
                     }
                     g.paint();
                     g.frame.save(&dir.join(format!("page{tab}.raw")));
+                    if tab == 0 {
+                        for id in [9, 8] {
+                            let x = g.frame.w - if id == 8 { 84 } else { 45 };
+                            assert_eq!(g.action(x, 32), Some(id));
+                            g.pages.hover = Some(id);
+                            g.paint();
+                            g.pages.down = Some(id);
+                            g.paint();
+                            g.pages.hover = None;
+                            g.pages.down = None;
+                            g.perform(id);
+                            g.settle();
+                            g.paint();
+                            assert_eq!(g.pages.list, id == 9);
+                            if id == 9 {
+                                g.frame.save(&dir.join("list.raw"));
+                            }
+                        }
+                        for id in [2, 0] {
+                            let a = g.action(35, TREE + id * 34 + 10).unwrap();
+                            g.pages.hover = Some(a);
+                            g.paint();
+                            g.pages.down = Some(a);
+                            g.paint();
+                            g.pages.hover = None;
+                            g.pages.down = None;
+                            g.perform(a);
+                            g.paint();
+                            assert_eq!(g.catalog.scope, id as usize);
+                        }
+                        g.tree_drag = Some(0);
+                        g.scroll_tree(9999);
+                        assert!(g.side > 0);
+                        g.scroll_tree(TREE);
+                        g.tree_drag = None;
+                        assert_eq!(g.side, 0);
+                    }
                     println!("{} {}", g.frame.w, g.frame.h);
                 }
             }
@@ -657,12 +651,16 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     let parse = ms(t);
     let images = covers::Covers::new(dir);
     let mut g = Gallery {
+        input_visible: false,
+        input_hot: false,
+        input_focus: false,
         pages: pages::Pages::new(dir.with_file_name("runtime")),
         catalog,
         images,
         frame,
         offset: 0,
         side: 0,
+        tree_drag: None,
         selected: None,
         hot: None,
         drag: None,
@@ -763,13 +761,13 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     g.click(270, 116);
     g.paint();
     assert!(g.selected.is_some());
-    g.click(32, 155);
+    g.click(32, TREE + 76);
     g.paint();
     assert_eq!(g.catalog.scope, 2);
     g.wheel(10, -4);
     assert!(g.side > 0);
     g.wheel(10, 4);
-    g.click(30, 90);
+    g.click(30, TREE + 10);
     g.wheel(300, -2);
     assert_eq!(g.offset, 230);
     g.filter("不存在的原型测试值", 0);
