@@ -43,6 +43,8 @@ SCENES=[
     ('服务器 · 连接诊断','live-diagnose','本机回环连接不依赖局域网发现，诊断保留当前绑定。'),
     ('网站 · 管理已有链接','live-website-edit','外部网址管理不会自动添加登记设备为发布者。'),
     ('网站 · 托管 ZIP','live-website-create','测试中使用两个真实 ZIP 版本核对 HTTP 内容。'),
+    ('升级 · 安装步骤','desktop-install','独立安装进程的四步进度。这里是隐藏窗口的界面状态检查。'),
+    ('升级 · 启动未确认','desktop-recover','失败窗口保留日志、恢复和重试。后台失败回退另用临时安装实测。'),
     ('聊天 · 图片消息','live-chat','两个客户端间实际收发图片和文字。'),
     ('聊天 · 选中文字','live-selection','拖动选中局部文字，复制时保留原文。没有选区时可以复制整条消息。'),
     ('聊天 · 私发文件','live-chat-files','选择文件或文件夹，向对方发送已发布卡片，或清理中断残留。'),
@@ -66,7 +68,7 @@ SCENES=[
     ('帮助 · 操作图','live-help','帮助内容与原版图示来自项目内置资源。')
 ]
 def picture(src,out):
-    w,h=(458,44) if src.stem=='desktop-memo' else (480,292) if src.stem.startswith('desktop-') else (1260,820)
+    w,h=(486,412) if src.stem in ('desktop-install','desktop-recover') else (458,44) if src.stem=='desktop-memo' else (480,292) if src.stem.startswith('desktop-') else (1260,820)
     pixels=src.read_bytes()
     if len(pixels)!=4*w*h:raise ValueError(str(src))
     Image.frombytes('RGB',(w,h),pixels,'raw','BGRX').save(out,compress_level=6)

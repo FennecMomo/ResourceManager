@@ -1,4 +1,4 @@
-# 资源管理器 Rust 0.15.7 · Windows 独立试用
+# 资源管理器 Rust 0.15.8 · Windows 独立试用
 
 基线为 WPF 1.19.5，分支为 `codex/rust-client-prototype`。实现使用 Rust、Win32、GDI+/WIC 及工作区协议。原有的十二个页面和 MCP 接口由同一份 Rust 业务代码提供。可写演示使用本机额外启动的 0.14.3 版 .NET 服务端。它不切换已安装的 Windows 客户端或其他正在运行的原型。
 
@@ -16,7 +16,7 @@ $env:RM_RUST_GIT_ARCHIVES = (Resolve-Path .tools/windows-git).Path
 cargo build --release --locked --features embedded-git --manifest-path prototype/Cargo.toml
 dotnet build tools/ServerChecks -c Release
 dotnet publish ResourceManager.Server -c Release --self-contained false -p:BundleWindowsGit=false -o dist/port/host
-python prototype/trial_package.py prototype/target/release/rm-gallery.exe dist/port/host dist/rust-classic/sample dist/rust-full
+python prototype/trial_package.py prototype/target/release/rm-gallery.exe dist/port/host dist/rust-classic/sample dist/rust-full --launcher
 $env:RM_TRIAL_TEST_EXE = (Resolve-Path dist/rust-full/RM-Gallery.exe).Path
 Remove-Item Env:RM_RUST_GIT_ARCHIVES
 python prototype/test_client.py lab
@@ -227,3 +227,10 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 - 反馈详情可打开已有的远端链接，没有链接时禁用。帮助页保留整段接入指令复制操作。
 - 存储迁移后显示查看旧位置的提醒，确认后只打开目录。入口保存后刷新，修改已有地址时沿用其编号。回环测试只访问已配对的端口。
 - 隐藏窗口 `desktop` 和 `router` 用例验证了外部操作路由、确认和取消、测试文件保留、两台回环设备的新增和改名刷新。未实际启动浏览器、文件管理器或操作路由器。
+
+## 0.15.8 · 试用版客户端更新与成品复验
+
+- 前台安装保留原版四步窗口，支持失败时重试、打开或恢复旧版、复制日志路径。仅显式的前台安装才启动窗口。后台更新在新版退出且未确认启动时自动恢复旧程序。程序仍被占用时保留备份和日志。日志在试用目录的 `runtime/client-update.log`，结果在 `runtime/last-update.json`。
+- 来源选择器明确区分本地快照与已连接工作区。本机联调不提供客户端自身的安装操作。打包脚本可通过 `--launcher` 在包内创建“本机联调”快捷方式，不创建桌面项目或注册自启。
+- 通过 `desktop`、`software`、`lab`、`queue`、`upgrade`、`channel`、`compatibility`、`text_and_chat`、`sites`、`feedback`、`preferences` 和窗口、后台检查。成品在 0.15.7 的独立临时副本上验证成功更新、失败还原和四步日志。恢复和重试按钮另以隐藏窗口检查状态和命中。未在桌面手动操作更新弹窗。
+- 将 `RM_TRIAL_SIGNED_SITE` 指向已有的签名 WorkshopSite 运行包后执行 `python prototype/test_client.py sites`，可在临时回环服务验证后端读写、同址替换、数据保留和撤下。未指定时只运行静态站点和链接测试。

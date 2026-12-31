@@ -1,5 +1,6 @@
 //! Self-updates use the old --apply-update / --update-start handshake.
 //! Trial builds can only replace a marked, isolated Rust installation.
+mod handoff;
 use super::local::{format as fmt, parse, physical, same, version};
 use super::*;
 use crate::draw::wide;
@@ -469,66 +470,14 @@ pub fn apply(args: &[std::ffi::OsString]) -> Result<()> {
     {
         return Err("目标或版本不匹配".into());
     }
-    verified(&package, crate::APP_VERSION, digest)?;
-    let copy = root.join(format!(".new-{}.exe", id()));
-    share::copy_path(&package, &copy)?;
-    verified(&copy, crate::APP_VERSION, digest)?;
-    signal(args[4].to_str().ok_or("交接编号无效")?)?;
-    let t = Instant::now();
-    while local::running(&target) {
-        if t.elapsed().as_secs() > 120 {
-            let _ = fs::remove_file(copy);
-            return Err("等待旧实例退出超时".into());
-        }
-        thread::sleep(Duration::from_millis(150));
-    }
-    let backup = root.join(format!(".previous-{}.exe", id()));
-    let replace = |from: &Path, save: Option<&Path>| -> Result<()> {
-        let w = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
-        let backup = save.map(w);
-        if unsafe {
-            ReplaceFileW(
-                w(&target).as_ptr(),
-                w(from).as_ptr(),
-                backup.as_ref().map_or(null(), |s| s.as_ptr()),
-                0,
-                null(),
-                null(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error().into());
-        }
-        Ok(())
-    };
-    replace(&copy, Some(&backup))?;
-    if mode != "no-restart" {
-        let started = (|| -> Result<()> {
-            let ticket = id();
-            let event = Signal::new(&ticket)?;
-            let mut cmd = child(&target);
-            cmd.arg("--update-start").arg(ticket);
-            if mode == "restart-background" {
-                cmd.arg("--background");
-            }
-            let mut p = cmd.spawn()?;
-            event.wait(&mut p, 35)
-        })();
-        if let Err(error) = started {
-            if !local::running(&target) {
-                replace(&backup, None)?;
-                let _=fs::write(root.join("runtime/last-update.json"),json!({"state":"rolledBack","reason":error.to_string(),"version":crate::APP_VERSION,"time":now()}).to_string());
-                let _ = child(&target).arg("--background").spawn();
-            }
-            return Err(error);
-        }
-    }
-    let _ = fs::write(
-        root.join("runtime/last-update.json"),
-        json!({"state":"installed","version":crate::APP_VERSION,"time":now()}).to_string(),
-    );
-    fs::remove_file(&backup)?;
-    Ok(())
+    handoff::run(
+        &root,
+        &target,
+        &package,
+        digest,
+        mode,
+        args[4].to_str().ok_or("交接编号无效")?,
+    )
 }
 pub fn status(h: &Hub) -> V {
     let offers = h.active("offers");
@@ -555,7 +504,17 @@ pub fn status(h: &Hub) -> V {
 }
 pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     if op == "get_update_status" {
-        return Ok(status(h));
+        let mut current = status(h);
+        let log = h.control.join("client-update.log");
+        if plain(&log).is_ok_and(|meta| meta.is_file()) {
+            current["logPath"] = json!(log);
+            if let Ok(data) = fs::read(h.control.join("last-update.json"))
+                && let Ok(last) = serde_json::from_slice::<V>(&data)
+            {
+                current["previousAttempt"] = last;
+            }
+        }
+        return Ok(current);
     }
     let lock = h.serial("client-update");
     let _guard = lock.try_lock().map_err(|_| "更新操作正在进行中")?;

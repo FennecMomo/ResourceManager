@@ -663,7 +663,7 @@ impl Gallery {
             );
             btn(
                 c,
-                rect(right - 202, y, 202, 36),
+                rect(right - 226, y, 226, 36),
                 "cleanPrivate",
                 "清理中断残留（保留有效附件）",
                 Subtle,

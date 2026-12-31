@@ -742,7 +742,11 @@ impl Gallery {
         c.input(
             rect(243, 121, 146, 38),
             Menu(Choice::Server),
-            &cat.server,
+            if self.live() {
+                &cat.server
+            } else {
+                "本地快照"
+            },
             "",
             false,
             true,

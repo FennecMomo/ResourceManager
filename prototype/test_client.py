@@ -74,7 +74,7 @@ def workspace(root):
     env={k:v for k,v in os.environ.items() if not k.upper().startswith('RM_')}
     with (root/'server.log').open('wb') as log:
         proc=subprocess.Popen([SERVER,'--api-address','127.0.0.1','--api-port',str(api),'--admin-port',str(admin),
-            '--data-dir',str(folder),'--server-name','隔离工作区','--discovery-enabled','false','--admin-lan','false','--watchdog-enabled','false'],
+            '--data-dir',str(folder),'--upload-dir',str(root/'uploads'),'--server-name','隔离工作区','--discovery-enabled','false','--admin-lan','false','--watchdog-enabled','false'],
             env=env,cwd=folder,creationflags=subprocess.CREATE_NO_WINDOW,stdout=log,stderr=log)
         try:
             for _ in range(200):
@@ -436,6 +436,29 @@ def sites(t):
             c.close()
         send("remove_website",websiteId=s['id'],revision=s['revision'])
         print('PASS blank publisher, ownership, deploy, replace, live HTTP and unlink')
+        if os.environ.get('RM_TRIAL_SIGNED_SITE'):
+            # The same signed WorkshopSite that the WPF checks use. Never contact a real workspace.
+            backend=Path(os.environ['RM_TRIAL_SIGNED_SITE']).resolve(strict=True)
+            site=send('deploy_website',path=str(backend),name='工作站访问记录')['website']
+            def visit(method,path='/api/visits'):
+                assert site['backend'] and site['address']==f"http://127.0.0.1:{site['port']}/"
+                conn=http.client.HTTPConnection('127.0.0.1',site['port'],timeout=8)
+                try:
+                    conn.request(method,path)
+                    response=conn.getresponse()
+                    data=response.read()
+                    assert response.status==200,response.status
+                    return json.loads(data)['visits'] if path!="/" else data.decode('utf8')
+                finally:conn.close()
+            assert '工作站访问记录' in visit('GET','/') and visit('GET')==0
+            assert visit('POST')==1 and visit('GET')==1
+            old=site
+            site=send('replace_website_package',websiteId=old['id'],revision=old['revision'],path=str(backend))['website']
+            assert old['address']==site['address'] and old['revision']+1==site['revision']
+            assert visit('GET')==1 and visit('POST')==2 and visit('GET')==2
+            assert send('remove_website',websiteId=site['id'],revision=site['revision'])['removed']
+            assert send("list_websites")['total']==0
+            print('PASS signed WorkshopSite on loopback, GET 0, POST 1, GET 1, replace at same URL, GET 1, POST 2, GET 2, withdraw')
 
 
 def projects(t):
@@ -817,7 +840,14 @@ def upgrade(t):
                     assert target.read_bytes()==package.read_bytes()
                     status=c.rpc('status')
                     assert status['deviceId']==device and status['version']==version
+                    details=c.rpc('get_update_status')
+                    assert Path(details['logPath'])==root/'client-update.log' and details['previousAttempt']['state']=='installed'
                     print('PASS trusted source, hash rejection, self-update, startup handshake and identity',old,version)
+                log=(root/'client-update.log').read_text(encoding='utf8')
+                record=json.loads((root/'last-update.json').read_bytes())
+                assert all(f"[{n}/4]" in log for n in range(1,5)) and record['previousVersion']==old and record['version']==version
+                assert record['state'] in log and record['stage']==3 and not list(folder.glob('.new-*.exe'))
+                print('PASS four-stage log and result for',record['state'])
             finally:
                 if (root/'control.json').exists():
                     try:c.ui('stop')

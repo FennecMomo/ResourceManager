@@ -969,6 +969,15 @@ fn personal(g: &mut Gallery, t: &std::path::Path) {
     until(g, "client", |g| !g.work.wait("statusUpdate"));
     frame(g, "updates");
     check(g, Cmd("installClient", 0), false);
+    let log = t.join("runtime/client-update.log");
+    g.work.responses["installLog"] = serde_json::json!(log);
+    g.work.responses["lastInstall"] = serde_json::json!({"state":"rolledBack","time":"2026-12-31T04:00:00Z","reason":"测试启动失败，已恢复原版本。"});
+    g.paint();
+    check(g, Cmd("copyUpdateLog", 0), true);
+    press(g, "copyUpdateLog");
+    assert!(
+        matches!(g.work.ext.take(),Some(crate::work::External::Copy(v)) if v==log.to_string_lossy())
+    );
     press(g, "closePanel");
     nav(g, 10);
     frame(g, "toolbox");
@@ -1136,6 +1145,7 @@ pub fn run(g: &mut Gallery, hwnd: HWND) {
         "PASS independent Explorer file handoff, pending dialogs preserved and both cancelled"
     );
     crate::tray::verify(&t);
+    crate::update_window::verify();
     library(g, &t);
     projects(g, &t);
     workspace(g, &t);

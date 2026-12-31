@@ -1034,6 +1034,8 @@ impl Gallery {
                     continue;
                 }
                 "statusUpdate" => {
+                    self.work.responses["lastInstall"] = data["previousAttempt"].clone();
+                    self.work.responses["installLog"] = data["logPath"].clone();
                     if self.work.data.is_object() {
                         self.work.data["updates"] = data;
                     }

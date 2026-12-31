@@ -132,7 +132,7 @@ impl Gallery {
                     .collect()
             }
             Choice::Source => vec![(0, "直连设备".into()), (1, "本机共享".into())],
-            Choice::Server => vec![(0, format!("{}   ·   只读快照", cat.server))],
+            Choice::Server => vec![(0, "本地快照 · 只读".into())],
             Choice::Version => self
                 .selected
                 .map(|n| {

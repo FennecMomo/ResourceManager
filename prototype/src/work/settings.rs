@@ -543,7 +543,7 @@ impl Gallery {
                     "installClient",
                     "安装并重启",
                     Primary,
-                    can && stage.is_object(),
+                    can && stage.is_object() && w.data["lab"].is_null(),
                 );
                 if stage.is_object() {
                     f.text(
@@ -561,7 +561,39 @@ impl Gallery {
                 } else {
                     f.text(x, y + 47, r.w, text(&offers["githubError"]), 0, MUTED);
                 }
-                let body = rect(x, y + 94, r.w, r.h - 103);
+                let mut top = y + 94;
+                if w.responses["installLog"].is_string() {
+                    let last = &w.responses["lastInstall"];
+                    let (outcome, color) = match text(&last["state"]) {
+                        "installed" => ("已安装", 0x168359),
+                        "rolledBack" => ("已恢复原版本", 0xa45b11),
+                        "failed" => ("更新未完成", 0xbf3730),
+                        _ => ("上次更新", MUTED),
+                    };
+                    f.text(
+                        x,
+                        top,
+                        r.w - 144,
+                        &format!(
+                            "{}    {}    {}",
+                            outcome,
+                            local_time(text(&last["time"])),
+                            text(&last["reason"])
+                        ),
+                        0,
+                        color,
+                    );
+                    btn(
+                        c,
+                        rect(end - 126, top - 4, 126, 37),
+                        "copyUpdateLog",
+                        "复制日志路径",
+                        Subtle,
+                        true,
+                    );
+                    top += 49;
+                }
+                let body = rect(x, top, r.w, r.bottom() - top - 9);
                 if list.is_empty() {
                     hint(
                         c,
@@ -773,6 +805,11 @@ impl Gallery {
                 let Some(s) = list.get(i) else { return true };
                 self.present(Dialog::new("prepare_update","下载试用版更新","下载",json!({"version":s["version"],"sha256":s["sha256"],"trustedDeviceId":s["deviceId"]}))
                     .note(format!("v{}     {}    {}\n{}",text(&s["version"]),s["nickname"].as_str().or(s["serverName"].as_str()).unwrap_or("GitHub"),size(number(s,"size",0)),text(&s["sha256"]))));
+            }
+            "copyUpdateLog" => {
+                if let Some(log) = w.responses["installLog"].as_str() {
+                    self.work.ext = Some(External::Copy(log.into()));
+                }
             }
             "installClient" => {
                 let s = &w.data["updates"]["staged"];

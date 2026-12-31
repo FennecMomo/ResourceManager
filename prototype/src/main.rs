@@ -22,6 +22,7 @@ mod motion;
 mod shell;
 mod thumbnail;
 mod tray;
+mod update_window;
 mod ui;
 mod window;
 mod work;
