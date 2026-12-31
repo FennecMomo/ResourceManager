@@ -133,6 +133,11 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
         maximized: false,
         motion: Default::default(),
     };
+    if let Result::Ok(Some(intent)) =
+        client::explorer::parse(&std::env::args_os().skip(1).collect::<Vec<_>>())
+    {
+        g.work.selection["openFiles"] = intent;
+    }
     g.paint();
     let first = ms(t);
     if bench {
@@ -213,8 +218,17 @@ fn main() {
         }
         return;
     }
+    let file_intent = match client::explorer::parse(&cli[1..]) {
+        Result::Ok(v) => v,
+        Result::Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2)
+        }
+    };
     unsafe {
-        let mut args = std::env::args_os().skip(1).peekable();
+        let mut args = std::env::args_os()
+            .skip(if file_intent.is_some() { cli.len() } else { 1 })
+            .peekable();
         let bench = args.peek().is_some_and(|x| x == "--bench");
         if bench
             || args.peek().is_some_and(|x| {

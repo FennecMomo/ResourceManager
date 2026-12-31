@@ -1173,6 +1173,25 @@ def lab(t):
             api.close()
     print("PASS two cold starts, one workspace, six resources, same IDs, real file and site, owned processes exited")
 
+def preferences(t):
+    with workspace(t) as (address,_):
+        with Client(t/'profile',offlineUpdates=True) as a:
+            sid=a.rpc("add_server",name="本机试验",address=address)['id']
+            a.rpc("update_settings",autoConnectServer=False,closeToTray=False,nickname="测试连接")
+        with Client(t/'profile',offlineUpdates=True) as a:
+            assert a.rpc("status")["connectedServers"]==0
+            assert a.rpc("list_servers")['servers'][0]['status']=='未连接'
+            assert a.rpc("ui_state",tab=0)["servers"][0]["saved"] and a.rpc("status")["connectedServers"]==0
+            assert a.rpc("get_settings")["closeToTray"]==False
+            a.rpc("update_settings",autoConnectServer=True)
+            a.wait(lambda:a.rpc("list_servers")['servers'][0]['status']=='在线')
+        with Client(t/'profile',offlineUpdates=True) as a:
+            a.wait(lambda:a.rpc("list_servers")['servers'][0]['status']=='在线')
+            assert a.rpc("status")["connectedServers"]==1
+            assert a.rpc("list_servers")["servers"][0]["id"]==sid
+            assert a.rpc('get_settings')['nickname']=='测试连接'
+        print("PASS retained binding, offline restart, switch on and automatic reconnect with same ID")
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
         with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop','project_modes') else ROOT.parent/'dist')) as d:

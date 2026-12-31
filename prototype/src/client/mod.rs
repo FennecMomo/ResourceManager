@@ -6,6 +6,7 @@ pub mod batch;
 pub mod chat;
 pub mod dashboard;
 pub mod downloads;
+pub mod explorer;
 pub mod feedback;
 pub mod gateway;
 pub mod git;

@@ -126,9 +126,9 @@ impl Gallery {
             f.text(left,y+48,inner,"对方通过你的 IP 地址和监听端口连接。",6,MUTED);
             f.text(left,y+85,inner,"监听端口",0,MUTED);
             self.textbox(c,rect(left,y+113,150,37),"listenPort","",false);
-            tick(c,rect(left+173,y+115,200,34),Toggle("lanSharing"),"局域网共享",flag(v,"lanSharing"),can);
+            tick(c,rect(left+173,y+115,200,34),Toggle("lanSharing"),"局域网共享",flag(v,"lanSharing"),can&&w.data["lab"].is_null());
             for (dx,l,k,t) in [(0,218,"closeToTray","关闭窗口后继续在系统托盘共享"),(225,95,"autoStart","开机自启"),(323,173,"autoConnectServer","自动连接服务器")]{
-                tick(c,rect(left+dx,y+160,l,33),Toggle(k),t,flag(v,k),can);
+                tick(c,rect(left+dx,y+160,l,33),Toggle(k),t,flag(v,k),can&&(k=="closeToTray"||w.data["lab"].is_null()));
             }
             y+=230;
             c.card(rect(x,y,width,153));

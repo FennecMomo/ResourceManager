@@ -373,13 +373,13 @@ impl Gallery {
         if first && self.work.fields["toolTitle"].is_null() {
             self.reset_tools();
         }
-        if data["updates"].is_null() {
+        if data["updates"].is_null() && !previous["updates"].is_null() {
             data["updates"] = previous["updates"].clone();
         }
-        if data["targets"].is_null() {
+        if data["targets"].is_null() && !previous["targets"].is_null() {
             data["targets"] = previous["targets"].clone();
         }
-        if data["draft"].is_null() {
+        if data["draft"].is_null() && !previous["draft"].is_null() {
             data["draft"] = previous["draft"].clone();
         }
         let lab_ready = data["lab"]["state"] == "ready" && previous["lab"]["state"] != "ready";
@@ -403,7 +403,7 @@ impl Gallery {
         {
             self.work.selection["server"] = rows(&data, "servers")
                 .iter()
-                .find(|b| b["saved"] != false)
+                .find(|b| b["saved"] != false && b["status"] == "在线")
                 .map(|b| b["id"].clone())
                 .unwrap_or_default();
         }
@@ -504,7 +504,11 @@ impl Gallery {
             self.work.mode = 0;
         }
         let before = self.pages.tab;
-        self.pages.request(Nav(tab));
+        if tab == 2 && self.work.connected {
+            self.pages.tab = 2;
+        } else {
+            self.pages.request(Nav(tab));
+        }
         self.motion.switch(before, tab, Instant::now());
         if self.pages.alive() {
             self.refresh_data();
@@ -851,6 +855,9 @@ impl Gallery {
             self.rpc("operation", op, json!({"operationId":key}));
         }
         if self.work.connected {
+            if self.collect_files() {
+                changed = true;
+            }
             self.chat_media();
             if self.work.dirty.contains("feedback")
                 && !self.work.wait("write")
@@ -921,6 +928,9 @@ impl Gallery {
                 continue;
             }
             match topic {
+                "acceptedFiles" => {
+                    self.refresh_data();
+                }
                 "readChat" => {
                     self.refresh_data();
                 }

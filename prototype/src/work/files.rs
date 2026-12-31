@@ -89,15 +89,11 @@ impl Gallery {
                     .mode()
             }
             "private" => {
-                let key = self.work.device().to_string();
-                if key.is_empty() {
-                    self.notice = "请先选择聊天设备".into();
-                    return;
-                }
+                let mut key = self.work.device().to_string();
                 if self.work.overlay == Some("chatPublish") {
                     self.close_panel();
                 }
-                let peers = self
+                let peers: Vec<(String, String)> = self
                     .work
                     .rows("devices")
                     .iter()
@@ -113,6 +109,15 @@ impl Gallery {
                         )
                     })
                     .collect::<Vec<_>>();
+                if key.is_empty()
+                    && let Some((id, _)) = peers.first()
+                {
+                    key = id.clone();
+                }
+                if peers.is_empty() {
+                    self.notice = "请先连接支持私发文件的设备".into();
+                    return;
+                }
                 if !peers.iter().any(|(id, _): &(String, String)| id == &key) {
                     self.notice = "该设备不支持私发文件".into();
                     return;
@@ -241,5 +246,50 @@ impl Gallery {
             Subtle,
             !self.work.wait("cancelBatch"),
         );
+    }
+}
+
+impl Gallery {
+    pub(super) fn collect_files(&mut self) -> bool {
+        if self.work.dialog.is_some()
+            || self.work.overlay.is_some()
+            || self.work.wait("write")
+            || self.work.wait("acceptedFiles")
+            || self.work.operation.is_some()
+            || self.work.data["fileBatch"]["state"] == "Running"
+            || self.work.dirty.contains("settings")
+        {
+            return false;
+        }
+        let incoming = if self.work.selection["openFiles"].is_object() {
+            self.work.selection["openFiles"].take()
+        } else {
+            let item = self.work.data["fileIntent"].clone();
+            if !item.is_object() || item["id"] == self.work.selection["receivedFiles"] {
+                return false;
+            }
+            self.work.selection["receivedFiles"] = item["id"].clone();
+            self.rpc("acceptedFiles", "ui_accept_files", json!({"id":item["id"]}));
+            item
+        };
+        let kind = if incoming["kind"] == "private" {
+            "private"
+        } else {
+            "publish"
+        };
+        if kind == "private" && self.work.device().is_empty() && self.work.people().is_empty() {
+            self.switch_to(1);
+            self.notice = "请先连接支持聊天的设备，再选择发送文件。".into();
+            return true;
+        }
+        self.switch_to(if kind == "private" { 6 } else { 4 });
+        self.prepare_files(
+            kind,
+            rows(&incoming, "paths")
+                .iter()
+                .map(|v| PathBuf::from(text(v)))
+                .collect(),
+        );
+        true
     }
 }

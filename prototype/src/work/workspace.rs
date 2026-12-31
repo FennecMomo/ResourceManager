@@ -72,6 +72,11 @@ impl Gallery {
         c.card(left);
         c.card(right);
         f.text(left.x + 18, left.y + 12, 205, "服务器列表", 2, INK);
+        if b.is_null() {
+            hint(c, left, "尚未添加服务器");
+            hint(c, right, "添加服务器或刷新局域网，选择要连接的工作区。");
+            return;
+        }
         let area = rect(left.x + 13, left.y + 52, left.w - 26, left.h - 66);
         let items = w.rows("servers");
         clip_list(self, c, Area::Side, area, items.len(), 98, |c, i, row| {

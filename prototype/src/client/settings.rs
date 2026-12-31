@@ -205,6 +205,13 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
         "get_settings" => Ok(current(h)),
         "update_settings" => {
             let mut v = h.settings();
+            if (flag(&h.config, "localDemo") || flag(&h.config, "demoPeer"))
+                && (flag(a, "lanSharing") || flag(a, "autoStart"))
+            {
+                return Err(
+                    "本机联调仅监听回环地址。请在独立客户端设置局域网共享或开机自启。".into(),
+                );
+            }
             if !a["nickname"].is_null() {
                 let name = arg(a, "nickname")?;
                 if name.chars().count() > 80 {
@@ -252,10 +259,14 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             if old["nickname"] != v["nickname"] || old["avatar"] != v["avatar"] {
                 for b in h.store.list("servers") {
                     workspace::leave(h, &b);
-                    if workspace::refresh(h, &b).is_err() {
+                    if b["status"] == "在线" && workspace::refresh(h, &b).is_err() {
                         pending.push(b["id"].clone());
                     }
                 }
+            }
+            if flag(&v, "autoConnectServer") && !flag(&old, "autoConnectServer") {
+                let h = h.clone();
+                std::thread::spawn(move || workspace::maintain(&h));
             }
             let mut current = current(h);
             current["pendingProfileServers"] = json!(pending);

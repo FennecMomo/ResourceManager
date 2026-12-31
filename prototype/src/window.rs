@@ -627,6 +627,14 @@ pub unsafe fn show(mut g: Gallery) {
             .ok()
             .and_then(|v| v.parse::<usize>().ok());
         if crate::tray::notify_existing(&g.pages.root, action.unwrap_or(20)) {
+            if g.work.selection["openFiles"].is_object() {
+                if let Err(error) =
+                    crate::client::explorer::forward(&g.pages.root, &g.work.selection["openFiles"])
+                {
+                    eprintln!("{error}");
+                    std::process::exit(5)
+                }
+            }
             return;
         }
         g.work.open_request = action;

@@ -187,6 +187,7 @@ pub fn run(root: &Path) -> Result<()> {
     crate::client::settings::rebase(&hub)?;
     let _ = crate::client::settings::sync_skills(&hub);
     crate::client::share::init(&hub)?;
+    crate::client::workspace::boot(&hub)?;
     crate::client::transfer::recover(&hub)?;
     let me = network::start(&hub, &cfg)?;
     *hub.me.write().unwrap() = me.clone();

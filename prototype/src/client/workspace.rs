@@ -421,10 +421,47 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
         _ => Err("未知连接操作".into()),
     }
 }
+pub fn boot(h: &Hub) -> Result<()> {
+    // Session tokens never survive a restart. Cached servers stay visible, but an
+    // offline profile must not create a connection merely by painting the first page.
+    h.store.rows("servers", |servers| {
+        for b in servers {
+            b["status"] = json!("未连接");
+            b["syncError"] = V::Null;
+            for m in b["members"].as_array_mut().into_iter().flatten() {
+                m["online"] = json!(false);
+                m["state"] = json!("离线");
+            }
+        }
+        Ok(())
+    })
+}
 pub fn maintain(h: &Hub) {
-    for b in h.store.list("servers") {
-        if h.quitting.load(Ordering::Relaxed) {
+    let gate = h.serial("workspace-maintain");
+    let Ok(_guard) = gate.try_lock() else { return };
+    let saved = h.store.list("servers");
+    let automatic = flag(&h.settings(), "autoConnectServer");
+    if automatic
+        && saved.is_empty()
+        && !flag(&h.config, "localDemo")
+        && !flag(&h.config, "demoPeer")
+        && let Ok(list) = discover(h)
+        && flag(&h.settings(), "autoConnectServer")
+        && h.store.list("servers").is_empty()
+        && !h.quitting.load(Ordering::Acquire)
+        && let Some(first) = library::rows(&list, "servers").first()
+    {
+        let _ = execute(h, "connect_server", &json!({"serverId":first["id"]}));
+    }
+    for b in saved {
+        if h.quitting.load(Ordering::Acquire) {
             break;
+        }
+        if !automatic
+            && b["status"] != "在线"
+            && !h.sessions.lock().unwrap().contains_key(text(&b["id"]))
+        {
+            continue;
         }
         let _ = connect(h, &b);
     }

@@ -723,6 +723,32 @@ pub fn run(g: &mut Gallery) {
         );
         return;
     }
+    for (verb, kind) in [
+        ("--explorer-publish", "publish"),
+        ("--explorer-send", "private"),
+    ] {
+        let intent =
+            crate::client::explorer::parse(&[verb.into(), t.join("试验资源.txt").into_os_string()])
+                .unwrap()
+                .unwrap();
+        crate::client::explorer::forward(&g.pages.root, &intent).unwrap();
+        if kind == "publish" {
+            g.refresh_data();
+            until(g, "Explorer publish", |g| g.work.dialog.is_some());
+        } else {
+            assert_eq!(g.work.value("kind"), "publish");
+            cancel(g);
+            g.refresh_data();
+            until(g, "Explorer send", |g| g.work.dialog.is_some());
+            assert_eq!(g.work.value("kind"), "private");
+            cancel(g);
+        }
+    }
+    assert!(g.work.rows("publications").is_empty());
+    nav(g, 0);
+    println!(
+        "PASS independent Explorer file handoff, pending dialogs preserved and both cancelled"
+    );
     crate::tray::verify(&t);
     library(g, &t);
     projects(g, &t);

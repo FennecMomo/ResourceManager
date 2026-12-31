@@ -154,3 +154,7 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 `--lab` 在独立 lab 目录启动同一仓库的 0.14.3 服务端及另一份独立 Rust 核心，API、网站与管理接口绑定回环。首次生成 6 个资源、一个含初始化提交的 Git 工程、一个静态托管网站和示例对话。示例仓库的首次提交及推送仅指向新建的本机地址。空仓库克隆后若未取得 HEAD，使用服务端默认分支。常规客户端的离线快照仍可切换。只有完全退出这份试用后台才会停止其服务和示例设备。
 
 使用 `dotnet publish ResourceManager.Server -c Release --self-contained false -p:BundleWindowsGit=false -o dist/port/host` 准备配套服务，Rust 内置 Git 的运行目录会传入子进程。运行 `python prototype/test_client.py lab` 在临时新目录装配和验证两次启动、资源和项目身份、下载、HTTP、示例设备及子进程退出。打包边界见 `trial_package.py`，操作说明见 [TRIAL.md](TRIAL.md)。
+
+## 0.15.1 · 文件入口和连接偏好
+
+支持独立 EXE 的 `--explorer-publish <完整路径>` 与 `--explorer-send <完整路径>`，只排队打开确认面板，不修改现有 Explorer 关联。连接偏好关闭时启动不重新加入已保存的服务器。开启时优先使用已有绑定。验证 `python prototype/test_client.py preferences desktop lab`，覆盖重开、原身份恢复、两个独立文件请求的排队与取消以及配套服务的起停。

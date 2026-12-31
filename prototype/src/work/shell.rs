@@ -20,7 +20,7 @@ impl Gallery {
             {
                 self.server_resources(c)
             }
-            2 if !self.work.rows("servers").is_empty() => self.server_page(c),
+            2 if self.work.connected => self.server_page(c),
             3 if self.work.overlay == Some("software") => self.software_panel(c),
             3 if self.work.connected => self.queue_page(c, false),
             4 => self.published(c),
