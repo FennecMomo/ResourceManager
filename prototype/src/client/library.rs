@@ -218,7 +218,11 @@ pub fn cache(h: &Hub, b: &V) -> Result<V> {
     let _guard = lock.lock().unwrap();
     fs::create_dir_all(&dir)?;
     let mut cat = catalog(h, b)?;
-    for item in cat["items"].as_array_mut().ok_or("无效资源清单")? {
+    let mut items = cat["items"].take();
+    for item in items.as_array_mut().ok_or("无效资源清单")? {
+        let mut meta = describe(h, b, &cat, item);
+        meta.as_object_mut().unwrap().remove("item");
+        item["permissions"] = meta;
         let id = require_id(arg(item, "id")?)?;
         let revision = number(item, "revision", 0);
         let file = dir.join(format!("{id}.img"));
@@ -239,14 +243,21 @@ pub fn cache(h: &Hub, b: &V) -> Result<V> {
             }
         }
     }
+    cat["items"] = items;
     let meta =
         json!({"name":b["name"],"serverId":b["id"],"mine":h.device(),"names":member_names(b)});
-    for (name, v) in [("display.json", &meta), ("library.json", &cat)] {
-        let tmp = dir.join(format!("{name}.tmp"));
-        fs::write(&tmp, serde_json::to_vec(v)?)?;
-        fs::rename(tmp, dir.join(name))?;
+    let stamp = wire::digest(serde_json::to_vec(&(&cat, &meta))?);
+    if fs::read_to_string(dir.join("hash")).ok().as_deref() != Some(&stamp)
+        || !dir.join("library.json").is_file()
+    {
+        for (name, v) in [("display.json", &meta), ("library.json", &cat)] {
+            let tmp = dir.join(format!("{name}.tmp"));
+            fs::write(&tmp, serde_json::to_vec(v)?)?;
+            fs::rename(tmp, dir.join(name))?;
+        }
+        fs::write(dir.join("hash"), &stamp)?;
     }
-    Ok(json!({"directory":dir,"count":rows(&cat,"items").len(),"serverId":b["id"]}))
+    Ok(json!({"stamp":stamp,"directory":dir,"count":rows(&cat,"items").len(),"serverId":b["id"]}))
 }
 fn cover(h: &Hub, b: &V, key: &str, rev: u64) -> Result<V> {
     let key = require_id(key)?;

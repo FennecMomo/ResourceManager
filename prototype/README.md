@@ -99,3 +99,10 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 - 工具定义从原版导出；--mcp [独立 runtime 目录] 默认仅连接程序旁的 runtime。自动同步限定在独立资料目录下的 skills，保留自定义内容。没有改写正式 MCP 或 Skill。
 - GNU 构建需 as.exe。PE 的产品名、版本和原图标由 windows_resources.rs 生成。--apply-update / --update-start 仅允许替换带独立资料和快照的 RM-Gallery.exe；程序版本、校验值、来源和父进程会在切换前核对。不会接管正式 ResourceManager.exe。首次 C# 生产迁移仍需正式发布授权和数据兼容验证。
 - tools/TrialUpdateFixture 测试替身仅可在临时目录执行。用 dotnet build tools/TrialUpdateFixture -c Release -p:Version=0.6.1 -p:FileVersion=0.6.1.0 -o dist/port/trial1，再用 0.6.2 / 0.6.2.0 生成 dist/port/trial2，执行 python prototype/test_client.py software。另存已验证的 0.9.0 隔离包到 dist/port/trial-old.exe 后执行 python prototype/test_client.py compatibility upgrade。覆盖 173 工具清单、真实 stdio、两个独立安装目录、软件关闭升级、等待退出、取消并复用已下载包、可信来源、安装交接和启动失败回退。真实生产应用未被启动或更新。
+
+### 0.10.0 · 原生窗口接入
+
+- 左侧保持正式版 12 个页面的名称、次序、图标和组件层级。已连接的资源库支持实际操作，旧快照可单独切回。项目一栏支持团队及个人整理、成员、本地关联、文件选择和提交历史。
+- 设置、反馈、共享、收藏、传输、聊天、网站、AI 请求、软件托管、工具箱、帮助及更新历程使用独立后台。草稿和登记不写正式版资料。
+- 在完成 ServerChecks 和 Rust 的 Release 构建后运行 `python prototype/test_client.py desktop`。在临时目录启动专用工作区和两个设备，实际触发隐藏窗口布局和控件，核对 Git 远端提交、聊天和文件、资源回收恢复及反馈等。自动运行需构建内置 Git，或者提供对应的 RM_RUST_GIT_ARCHIVES。
+- `--check-window` 单独验证快照，`--check-core` 回归早期传输。窗口测试不发送桌面输入，不触发正式更新、办公服务器写入或 GitHub 授权。0.10 是窗口接入节点，尚未覆盖托盘与独立的桌面提示窗。

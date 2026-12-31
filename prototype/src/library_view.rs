@@ -97,27 +97,102 @@ impl Gallery {
         }
         rows
     }
-    fn tree(&self, c: &mut Canvas, g: &Geometry) {
+    pub fn tree(&self, c: &mut Canvas, g: &Geometry) {
         let f = c.f;
         let r = g.navigation;
         c.card(r);
         f.text(r.x + 14, r.y + 14, 90, "目录", 2, INK);
         c.button(
             rect(r.right() - 100, r.y + 13, 88, 31),
-            Disabled("新建项目目录"),
+            if self.live() {
+                Cmd("newFolder", 0)
+            } else {
+                Disabled("新建项目目录")
+            },
             "＋ 项目目录",
             Quiet,
-            false,
+            self.live(),
         );
         let rows = self.visible_tree();
+        let dirs = crate::client::library::rows(self.work.topic("projects"), "directories");
+        let expand_projects =
+            self.work.mode == 1 && !self.work.folded.contains("gitDirs") && !dirs.is_empty();
+        let extra = if expand_projects { dirs.len() } else { 0 };
         let extent = rows
             .iter()
             .map(|(i, depth, _)| {
                 47 + depth * 13 + f.measure(self.catalog.folders[*i].rsplit('/').next().unwrap(), 0)
             })
+            .chain(dirs.iter().take(extra).map(|dir| {
+                let p = crate::network::text(dir);
+                60 + p.matches('/').count() as i32 * 13
+                    + f.measure(p.rsplit('/').next().unwrap(), 0)
+            }))
             .max()
             .unwrap_or(0);
-        let outer = rect(r.x + 10, r.y + 54, r.w - 20, r.h - 109);
+        let mut bottom = r.bottom() - 47;
+        let current = self.current_folder();
+        if self.live() {
+            c.button(
+                rect(r.x + 10, bottom, r.w - 20, 34),
+                Cmd("trash", 0),
+                "我的回收站",
+                Subtle,
+                true,
+            );
+            bottom -= 40;
+        }
+        c.button(
+            rect(r.x + 10, bottom, r.w - 20, 34),
+            if self.live() {
+                Cmd("inbox", 0)
+            } else {
+                Disabled("申请与修改意见")
+            },
+            "申请与修改意见",
+            Subtle,
+            self.live(),
+        );
+        if self.live() && self.work.mode == 0 && !current.is_null() {
+            if current["canManage"] == true {
+                bottom -= 38;
+                c.button(
+                    rect(r.x + 10, bottom, (r.w - 24) / 2, 32),
+                    Cmd("renameFolder", 0),
+                    "重命名",
+                    Quiet,
+                    true,
+                );
+                c.button(
+                    rect(r.x + r.w / 2 + 2, bottom, (r.w - 24) / 2, 32),
+                    Cmd("deleteFolder", 0),
+                    "删除",
+                    Danger,
+                    current["canDelete"] == true,
+                );
+            }
+            if current["canAdd"] == true {
+                bottom -= 40;
+                c.button(
+                    rect(r.x + 10, bottom, r.w - 20, 34),
+                    Cmd("childFolder", 0),
+                    "＋ 新建子目录",
+                    Secondary,
+                    true,
+                );
+            }
+            if current["canManageMembers"] == true {
+                bottom -= 39;
+                c.button(
+                    rect(r.x + 10, bottom, r.w - 20, 34),
+                    Cmd("projectMember", 0),
+                    "项目权限",
+                    Subtle,
+                    true,
+                );
+            }
+        }
+        let outer = rect(r.x + 10, r.y + 54, r.w - 20, bottom - r.y - 62);
         let inner = rect(
             outer.x,
             outer.y,
@@ -128,14 +203,52 @@ impl Gallery {
         let xoff = self.off(Area::TreeX);
         c.region(inner, |c| {
             for (pos, &(i, depth, parent)) in rows.iter().enumerate() {
-                let y = inner.y + pos as i32 * 36 - yoff;
+                let y = inner.y + (pos + if i > PROJECTS { extra } else { 0 }) as i32 * 36 - yoff;
+                if i == PROJECTS && extra != 0 {
+                    for (j, dir) in dirs.iter().enumerate() {
+                        let path = crate::network::text(dir);
+                        let y = y + (j + 1) as i32 * 36;
+                        if y + 36 <= inner.y || y >= inner.bottom() {
+                            continue;
+                        }
+                        let x = inner.x + 13 * (1 + path.matches('/').count() as i32) - xoff;
+                        let selected = *dir == self.work.selection["gitDir"];
+                        c.highlight(
+                            rect(x, y + 2, inner.w.max(extent) - (x - inner.x + xoff), 34),
+                            Cmd("gitDir", j),
+                            selected,
+                            true,
+                        );
+                        f.text(
+                            x + 21,
+                            y + 4,
+                            19,
+                            "\u{e8b7}",
+                            5,
+                            if selected { BLUE } else { INK },
+                        );
+                        f.text(
+                            x + 41,
+                            y + 4,
+                            inner.w.max(extent) - 41,
+                            path.rsplit('/').next().unwrap(),
+                            0,
+                            if selected { BLUE } else { INK },
+                        );
+                    }
+                }
                 if y + 36 <= inner.y || y >= inner.bottom() {
                     continue;
                 }
                 let x = inner.x + depth * 13 - xoff;
                 let name = self.catalog.folders[i].rsplit('/').next().unwrap();
-                let active = self.catalog.scope == i;
-                let enabled = i != PROJECTS && (i != MINE || self.catalog.identified);
+                let active = if self.work.mode == 1 {
+                    i == PROJECTS && crate::network::text(&self.work.selection["gitDir"]).is_empty()
+                } else {
+                    self.catalog.scope == i
+                };
+                let enabled =
+                    (i != PROJECTS || self.live()) && (i != MINE || self.catalog.identified);
                 let color = if active {
                     BLUE
                 } else if enabled {
@@ -149,7 +262,20 @@ impl Gallery {
                     active,
                     enabled,
                 );
-                if parent {
+                if i == PROJECTS && self.work.mode == 1 && !dirs.is_empty() {
+                    let exp = rect(x, y + 2, 20, 34);
+                    c.add(exp, Cmd("foldGit", 0), true);
+                    c.center(
+                        exp,
+                        if expand_projects {
+                            "\u{e70d}"
+                        } else {
+                            "\u{e76c}"
+                        },
+                        5,
+                        MUTED,
+                    );
+                } else if parent {
                     let exp = rect(x, y + 2, 20, 34);
                     c.add(exp, Expand(i), true);
                     c.center(
@@ -197,20 +323,13 @@ impl Gallery {
             Area::Tree,
             inner,
             rect(inner.right() + 1, inner.y, 13, inner.h),
-            rows.len() as i32 * 36,
+            (rows.len() + extra) as i32 * 36,
         );
         c.bar(
             Area::TreeX,
             inner,
             rect(inner.x, inner.bottom() + 1, inner.w, 13),
             extent,
-        );
-        c.button(
-            rect(r.x + 10, r.bottom() - 47, r.w - 20, 34),
-            Disabled("申请与修改意见"),
-            "申请与修改意见",
-            Subtle,
-            false,
         );
         let grip = rect(r.right(), r.y, 14, r.h);
         c.add(grip, Grip, true);
@@ -252,7 +371,18 @@ impl Gallery {
         let cat = &self.catalog;
         let r = g.grid;
         let title = cat.folders[cat.scope].replace('/', " / ");
-        f.text(r.x + 2, 168, g.detail.right() - r.x - 96, &title, 2, INK);
+        let mut space = g.detail.right() - r.x - 96;
+        if self.live() && self.current_folder()["canAdd"] == true {
+            space -= 114;
+            c.button(
+                rect(g.detail.right() - 191, 166, 110, 31),
+                Cmd("reference", 0),
+                "引用全局资源",
+                Secondary,
+                true,
+            );
+        }
+        f.text(r.x + 2, 168, space, &title, 2, INK);
         for list in [false, true] {
             let a = View(list);
             let slot = rect(g.detail.right() - if list { 35 } else { 71 }, 168, 34, 30);
@@ -365,32 +495,46 @@ impl Gallery {
         c.card(r);
         let f = c.f;
         let actions = rect(r.x + 16, r.bottom() - 54, r.w - 32, 38);
-        let writable = item.mine;
+        let perms = &item.meta["permissions"];
+        let can = |k: &str| self.live() && perms[k] == true;
+        let writable = item.mine || can("canEdit") || can("canDelete");
         let mut left = actions.x;
         if writable {
             let part = actions.w / 3;
             c.button(
                 rect(left, actions.y, part - 4, 38),
-                Disabled("删除资源"),
+                if self.live() {
+                    Cmd("trashItem", 0)
+                } else {
+                    Disabled("删除资源")
+                },
                 "删除",
                 Danger,
-                false,
+                can("canDelete"),
             );
             c.button(
                 rect(left + part, actions.y, part - 5, 38),
-                Disabled("修改资源"),
+                if self.live() {
+                    Cmd("editItem", 0)
+                } else {
+                    Disabled("修改资源")
+                },
                 "修改",
                 Secondary,
-                false,
+                can("canEdit"),
             );
             left += part * 2;
         }
         c.button(
             rect(left, actions.y, actions.right() - left, 38),
-            Disabled("从快照下载原件"),
+            if self.live() {
+                Cmd("downloadItem", 0)
+            } else {
+                Disabled("从快照下载原件")
+            },
             "下载此版本",
             Primary,
-            false,
+            self.live() && (item.availability.is_empty() || item.mine),
         );
         let body = rect(
             actions.x,
@@ -417,29 +561,50 @@ impl Gallery {
             if item.mine {
                 c.button(
                     rect(x, y, 80, 31),
-                    Disabled("改变资源可见性"),
+                    if self.live() {
+                        Cmd("visibility", 0)
+                    } else {
+                        Disabled("改变资源可见性")
+                    },
                     if item.availability.is_empty() {
                         "关闭资源"
                     } else {
                         "开放资源"
                     },
                     Subtle,
-                    false,
+                    can("canSetVisibility"),
                 );
+                if can("canManageEditors") {
+                    c.button(
+                        rect(x + 86, y, 94, 31),
+                        Cmd("editor", 0),
+                        "编辑权限",
+                        Subtle,
+                        true,
+                    );
+                }
             } else {
                 c.button(
                     rect(x, y, 98, 31),
-                    Disabled("申请修改权限"),
+                    if self.live() {
+                        Cmd("ask", 0)
+                    } else {
+                        Disabled("申请修改权限")
+                    },
                     "申请修改权限",
                     Subtle,
-                    false,
+                    can("canRequestEdit"),
                 );
                 c.button(
                     rect(x + 104, y, 85, 31),
-                    Disabled("提修改意见"),
+                    if self.live() {
+                        Cmd("suggest", 0)
+                    } else {
+                        Disabled("提修改意见")
+                    },
                     "提修改意见",
                     Subtle,
-                    false,
+                    can("canSuggest"),
                 );
             }
             y += 37;
@@ -478,6 +643,22 @@ impl Gallery {
             }
             for (i, path) in item.paths.iter().enumerate().skip(1) {
                 let id = Location(i);
+                let remove = self.live()
+                    && crate::client::library::rows(perms, "references")
+                        .iter()
+                        .any(|v| v["path"] == *path && v["canRemove"] == true);
+                let w = if remove {
+                    c.button(
+                        rect(x + w - 54, y + 4, 54, 29),
+                        Cmd("unlink", i),
+                        "移除",
+                        Quiet,
+                        true,
+                    );
+                    w - 57
+                } else {
+                    w
+                };
                 c.highlight(rect(x, y + 6, w, 26), id, false, true);
                 f.text(
                     x + 2,
@@ -579,12 +760,25 @@ impl Gallery {
         );
         c.button(
             rect(f.w - 115, 121, 96, 38),
-            Disabled("新建资源"),
+            if self.live() {
+                Cmd("newItem", 0)
+            } else {
+                Disabled("新建资源")
+            },
             "＋  新建资源",
             Primary,
-            false,
+            self.live(),
         );
         self.tree(c, &g);
+        if self.live() {
+            c.button(
+                rect(f.w - 125, f.h - 85, 106, 32),
+                Cmd("resourceUpdates", 0),
+                "检查更新",
+                Quiet,
+                true,
+            );
+        }
         self.tiles(c, &g);
         self.details(c, &g);
         f.text(
@@ -592,9 +786,14 @@ impl Gallery {
             f.h - 81,
             f.w - 292,
             &format!(
-                "{} 项资源    ·    {} 个目录    ·    只读快照",
+                "{} 项资源    ·    {} 个目录{}",
                 cat.hits.len(),
-                cat.folders.len() - GLOBAL - 1
+                cat.folders.len() - GLOBAL - 1,
+                if self.live() {
+                    ""
+                } else {
+                    "    ·    只读快照"
+                }
             ),
             6,
             MUTED,

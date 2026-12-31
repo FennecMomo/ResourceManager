@@ -86,6 +86,7 @@ impl Gallery {
     pub fn dismiss(&mut self) {
         self.menu = None;
         self.editing = false;
+        self.work.field = None;
         self.candidate.clear();
         self.option_cursor = None;
         self.hot = None;
@@ -190,6 +191,11 @@ impl Gallery {
         }
     }
     pub fn input(&mut self, q: &str) {
+        if let Some((key, _)) = self.work.field {
+            self.work.set(key, serde_json::json!(q));
+            self.field_changed(key);
+            return;
+        }
         if self.menu.is_some() {
             self.candidate = q.to_string();
             self.option_cursor = None;
@@ -202,6 +208,12 @@ impl Gallery {
         let old = self.menu;
         self.dismiss();
         self.notice.clear();
+        if self.form_control(id) {
+            return;
+        }
+        if self.work_action(id) {
+            return;
+        }
         match id {
             Edit => self.editing = true,
             Clear => self.search(""),
@@ -475,17 +487,18 @@ impl Gallery {
             let mut c = Canvas::new(&self.frame, self.hot, self.pressed, self.offsets);
             c.effect = self.motion.effect(std::time::Instant::now());
             self.shell(&mut c);
-            if self.pages.tab == 0 {
-                self.library_page(&mut c)
-            } else {
-                self.other_page(&mut c)
-            }
+            self.draw_page(&mut c);
             if let Some((id @ (Card(_) | History(_) | File(_) | Peer(_)), k)) = c.effect
                 && let Some(r) = c.layout.target(id)
             {
                 self.frame.select_row(r, k);
             }
+            self.draw_panel(&mut c);
             self.overlay(&mut c);
+            if let Some(dialog) = &self.work.dialog {
+                self.form(&mut c, dialog);
+            }
+            self.picker(&mut c);
             let mut repeat = false;
             for bar in &c.layout.scroll {
                 let offset = &mut self.offsets[bar.area as usize];

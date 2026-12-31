@@ -1,0 +1,459 @@
+//! Native control verification using a hidden HWND and disposable paired test devices.
+//! No OS input is synthesized. The test requires prototype/test_client.py's loopback fixture.
+use super::*;
+use crate::{client::library::rows, network::text, ui::Action::*};
+use serde_json::Value as V;
+fn until(g: &mut Gallery, what: &str, check: impl Fn(&Gallery) -> bool) {
+    let start = Instant::now();
+    loop {
+        g.poll_work();
+        assert!(
+            g.work.error.is_empty(),
+            "{}: {} ({})",
+            what,
+            g.work.error,
+            g.notice
+        );
+        if check(g) {
+            break;
+        }
+        assert!(
+            start.elapsed().as_secs() < 16,
+            "timeout {} on tab {} ({}), pending {:?}, dialog {:?}",
+            what,
+            g.pages.tab,
+            g.notice,
+            g.work.pending,
+            g.work.dialog.as_ref().map(|v| v.op)
+        );
+        std::thread::sleep(Duration::from_millis(18));
+    }
+    g.paint()
+}
+fn edit(g: &mut Gallery, key: &'static str, value: &str) {
+    g.paint();
+    let multi = g.layout.target(Input(key, true)).is_some();
+    click(g, Input(key, multi));
+    assert_eq!(g.work.field, Some((key, multi)));
+    g.input(value);
+    g.paint();
+    assert_eq!(g.work.value(key), value);
+}
+fn press(g: &mut Gallery, key: &'static str) {
+    click(g, Cmd(key, 0));
+}
+fn submit(g: &mut Gallery) {
+    press(g, "applyForm");
+    until(g, "form submit", |g| {
+        g.work.dialog.is_none() && !g.work.wait("write")
+    });
+}
+fn cancel(g: &mut Gallery) {
+    press(g, "cancelForm");
+    assert!(g.work.dialog.is_none());
+}
+fn nav(g: &mut Gallery, n: usize) {
+    click(g, Nav(n));
+    assert_eq!(g.pages.tab, n);
+    until(g, "switch tab", |g| {
+        !g.work.wait("dashboard") && !g.pages.busy()
+    });
+}
+fn frame(g: &mut Gallery, tag: &str) {
+    g.hot = None;
+    g.pressed = None;
+    g.paint();
+    capture(g, &format!("live-{tag}"));
+}
+fn check(g: &mut Gallery, id: A, on: bool) {
+    verify_button(g, id, on, false)
+}
+fn library(g: &mut Gallery, t: &std::path::Path) {
+    until(g, "live catalog", |g| {
+        g.live() && g.catalog.items.len() == 2
+    });
+    assert!(g.current_folder().is_null());
+    frame(g, "library");
+    check(g, Cmd("newItem", 0), true);
+    let other = g.catalog.items.iter().position(|v| !v.mine).unwrap();
+    let mine = g.catalog.items.iter().position(|v| v.mine).unwrap();
+    click(g, Card(other));
+    check(g, Cmd("ask", 0), true);
+    press(g, "ask");
+    cancel(g);
+    assert!(g.layout.target(Cmd("editItem", 0)).is_none());
+    click(g, Card(mine));
+    check(g, Cmd("editItem", 0), true);
+    press(g, "editItem");
+    frame(g, "editor");
+    edit(g, "libIntro", "独立验证的描述");
+    press(g, "submitEdit");
+    until(g, "edit resource", |g| {
+        g.work.overlay.is_none() && g.catalog.items.iter().any(|r| r.desc == "独立验证的描述")
+    });
+    click(g, Tree(5));
+    check(g, Cmd("childFolder", 0), true);
+    press(g, "childFolder");
+    edit(g, "name", "内层目录");
+    submit(g);
+    until(g, "folder", |g| g.catalog.folders.len() == 7);
+    frame(g, "folder");
+    click(g, Tree(0));
+    press(g, "newItem");
+    g.external_file("libPath", t.join("试验资源.txt"));
+    edit(g, "libName", "新增资源");
+    edit(g, "libTags", "测试，装配");
+    edit(g, "libNote", "v1 检查");
+    click(g, Chooser("libStyle"));
+    click(g, Cmd("option", 2));
+    assert_eq!(g.work.fields["libStyle"], "auto");
+    frame(g, "publish");
+    press(g, "submitEdit");
+    until(g, "publish", |g| {
+        g.catalog.items.len() == 3 && g.work.overlay.is_none()
+    });
+    assert_eq!(g.catalog.items[g.selected.unwrap()].name, "新增资源");
+    press(g, "trashItem");
+    frame(g, "delete");
+    submit(g);
+    until(g, "trash resource", |g| g.catalog.items.len() == 2);
+    press(g, "trash");
+    until(g, "trash", |g| !g.work.wait("trash"));
+    frame(g, "trash");
+    check(g, Cmd("purgeItem", 0), true);
+    press(g, "restoreItem");
+    until(g, "restore", |g| {
+        g.catalog.items.len() == 3 && !g.work.wait("trash")
+    });
+    press(g, "closePanel");
+    press(g, "inbox");
+    until(g, "inbox", |g| !g.work.wait("requests"));
+    click(g, Cmd("requestMode", 1));
+    until(g, "mode", |g| {
+        g.work.responses["requests"]["filter"] == "sent"
+    });
+    press(g, "closePanel");
+    println!(
+        "PASS live library roles, editor, folder, cover style, publish, revision, trash, restore and inbox"
+    );
+}
+fn projects(g: &mut Gallery, t: &std::path::Path) {
+    click(g, Tree(crate::catalog::PROJECTS));
+    until(g, "Git project", |g| !g.work.wait("projects"));
+    assert_eq!(g.work.mode, 1);
+    frame(g, "projects");
+    check(g, Cmd("gitRequest", 0), true);
+    press(g, "gitRequest");
+    cancel(g);
+    check(g, Cmd("gitNew", 0), true);
+    press(g, "gitNew");
+    cancel(g);
+    click(g, Cmd("gitDir", 1));
+    until(g, "directory", |g| !g.work.wait("projects"));
+    assert_eq!(g.work.selection["gitDir"], "实训/机械");
+    press(g, "gitArrange");
+    edit(g, "personalAlias", "本机装配");
+    frame(g, "organize");
+    submit(g);
+    until(g, "personal alias", |g| {
+        g.work.responses["projects"]["projects"][0]["displayName"] == "本机装配"
+    });
+    press(g, "gitOpen");
+    until(g, "Git detail", |g| !g.work.wait("gitHistory"));
+    frame(g, "git");
+    press(g, "gitMembers");
+    frame(g, "members");
+    press(g, "closePanel");
+    check(g, Cmd("gitAttach", 0), true);
+    press(g, "gitAttach");
+    g.external_file("path", t.join("本地仓库"));
+    click(g, Toggle("initialize"));
+    submit(g);
+    until(g, "Git local state", |g| {
+        !g.work.wait("projects") && !g.work.wait("gitState")
+    });
+    click(g, Cmd("gitView", 0));
+    check(g, Cmd("gitCommit", 0), false);
+    press(g, "gitAll");
+    edit(g, "gitMessage", "初次提交");
+    frame(g, "git-local");
+    check(g, Cmd("gitCommitPush", 0), true);
+    press(g, "gitCommitPush");
+    until(g, "commit and push", |g| {
+        !g.work.wait("write")
+            && !g.work.wait("projects")
+            && g.work.responses["gitState"]["clean"] == true
+    });
+    click(g, Cmd("gitView", 2));
+    until(g, "git server log", |g| !g.work.wait("gitHistory"));
+    assert_eq!(
+        g.work.responses["gitHistory"]["commits"][0]["message"],
+        "初次提交"
+    );
+    frame(g, "git-history");
+    press(g, "gitBack");
+    click(g, Tree(0));
+    assert_eq!(g.work.mode, 0);
+    println!("PASS Git folder, personal alias, attach, select, commit, push, server history");
+}
+fn workspace(g: &mut Gallery, t: &std::path::Path) {
+    nav(g, 2);
+    frame(g, "servers");
+    check(g, Cmd("serverDiag", 0), true);
+    press(g, "serverDiag");
+    until(g, "diagnostics", |g| g.work.overlay == Some("diagnose"));
+    frame(g, "diagnose");
+    press(g, "closePanel");
+    press(g, "addServer");
+    check(g, Cmd("cancelForm", 0), true);
+    cancel(g);
+    nav(g, 5);
+    until(g, "websites", |g| !g.work.wait("sites"));
+    frame(g, "sites");
+    check(g, Cmd("editSite", 0), true);
+    press(g, "editSite");
+    cancel(g);
+    press(g, "addSite");
+    press(g, "applyForm");
+    edit(g, "name", "新网站");
+    cancel(g);
+    nav(g, 4);
+    frame(g, "published");
+    press(g, "newGroup");
+    edit(g, "name", "分组一");
+    submit(g);
+    until(g, "new group", |g| g.work.rows("groups").len() >= 2);
+    press(g, "pubAccess");
+    frame(g, "permissions");
+    cancel(g);
+    g.dropped(t.join("试验资源.txt"));
+    frame(g, "publication");
+    submit(g);
+    until(g, "publication", |g| {
+        g.work.operation.is_none() && !g.work.rows("publications").is_empty()
+    });
+    press(g, "pubItem");
+    frame(g, "file");
+    press(g, "notePub");
+    edit(g, "note", "设备备注");
+    submit(g);
+    println!("PASS server diagnostics, websites, groups, permissions, publication, resource note");
+}
+fn devices(g: &mut Gallery) {
+    nav(g, 1);
+    until(g, "peer", |g| {
+        !g.pages.rows("peers").is_empty() && !g.pages.busy()
+    });
+    click(g, Peer(0));
+    until(g, "signed device", |g| {
+        !g.pages.busy() && !g.pages.rows("files").is_empty()
+    });
+    frame(g, "devices");
+    click(g, File(0));
+    check(g, Get, true);
+    press(g, "favorite");
+    until(g, "favorite", |g| !g.work.rows("favorites").is_empty());
+    click(g, Get);
+    until(g, "download complete", |g| {
+        g.pages.tab == 3
+            && g.work
+                .rows("downloads")
+                .iter()
+                .any(|j| j["status"] == "已完成")
+    });
+    frame(g, "downloads");
+    press(g, "software");
+    frame(g, "software");
+    press(g, "closePanel");
+    nav(g, 7);
+    press(g, "star");
+    frame(g, "favorites");
+    check(g, Cmd("unstar", 0), true);
+    press(g, "checkStars");
+    until(g, "check status", |g| !g.work.wait("stars"));
+    frame(g, "checked");
+    println!("PASS signed peer browse, favorite, file download, persistent queue and status");
+}
+
+fn chat(g: &mut Gallery) {
+    nav(g, 6);
+    until(g, "chat", |g| {
+        !g.work.wait("messages") && !rows(g.work.topic("messages"), "messages").is_empty()
+    });
+    press(g, "selectChat");
+    until(g, "chat image", |g| {
+        g.work.thumbs.len() > 0 && rows(g.work.topic("messages"), "messages").len() >= 2
+    });
+    frame(g, "chat");
+    press(g, "foldChat");
+    assert!(g.work.folded.contains("chats"));
+    press(g, "foldChat");
+    let index = rows(g.work.topic("messages"), "messages")
+        .iter()
+        .position(|m| m["isImage"] == true)
+        .unwrap();
+    click(g, Cmd("photo", index));
+    until(g, "photo", |g| g.work.image.is_some());
+    frame(g, "photo");
+    press(g, "closePanel");
+    press(g, "chatPublish");
+    frame(g, "chat-files");
+    press(g, "closePanel");
+    check(g, Cmd("send", 0), false);
+    edit(g, "compose", "已收到");
+    check(g, Cmd("send", 0), true);
+    press(g, "send");
+    until(g, "send", |g| {
+        g.work.fields["compose"] == "" && rows(g.work.topic("messages"), "messages").len() > 2
+    });
+    press(g, "muteChat");
+    until(g, "mute", |g| {
+        g.work.data["conversations"][0]["mutedUntilUtc"].is_string()
+    });
+    press(g, "clearChat");
+    cancel(g);
+    press(g, "ai");
+    until(g, "ai", |g| !g.work.wait("ai"));
+    press(g, "scopes");
+    press(g, "aiScope");
+    frame(g, "ai-scope");
+    cancel(g);
+    press(g, "closePanel");
+    press(g, "closePanel");
+    println!("PASS signed chat, image preview, text, mute, cancel clear and AI directory dialog");
+}
+fn personal(g: &mut Gallery, t: &std::path::Path) {
+    nav(g, 8);
+    until(g, "draft", |g| g.work.fields["draftVersion"].is_string());
+    assert_eq!(g.work.data["targets"]["selected"], "LanServer");
+    edit(g, "title", "隔离界面反馈");
+    edit(g, "body", "隔离服务器接收反馈和附件。");
+    frame(g, "feedback");
+    g.external_file("addAttachment", t.join("试验资源.txt"));
+    until(g, "attachment", |g| {
+        g.work.fields["attachments"][0]["id"].is_string()
+    });
+    drag(g, Area::Body, true);
+    check(g, Cmd("feedbackSubmit", 0), true);
+    press(g, "feedbackSubmit");
+    until(g, "submit feedback", |g| {
+        !g.work.rows("feedback").is_empty()
+    });
+    frame(g, "feedback-history");
+    press(g, "receipt");
+    frame(g, "receipt");
+    press(g, "closePanel");
+    nav(g, 9);
+    edit(g, "nickname", "测试甲已更名");
+    click(g, Toggle("closeToTray"));
+    click(g, Toggle("closeToTray"));
+    frame(g, "settings");
+    press(g, "settingsSave");
+    until(g, "save settings", |g| {
+        g.work.data["settings"]["nickname"] == "测试甲已更名"
+    });
+    drag(g, Area::Body, true);
+    frame(g, "gateway");
+    press(g, "syncSkill");
+    until(g, "sync", |g| g.work.rows("skills").len() == 2);
+    press(g, "clientUpdate");
+    until(g, "client", |g| !g.work.wait("statusUpdate"));
+    frame(g, "updates");
+    check(g, Cmd("installClient", 0), false);
+    press(g, "closePanel");
+    nav(g, 10);
+    frame(g, "toolbox");
+    edit(g, "toolTitle", "装配评审");
+    edit(g, "toolBody", "核对图纸，测试通知。");
+    press(g, "dayPicker");
+    frame(g, "calendar");
+    press(g, "closePanel");
+    press(g, "inFive");
+    press(g, "clock");
+    frame(g, "clock");
+    press(g, "clockOK");
+    click(g, Toggle("toolDaily"));
+    edit(g, "toolLimit", "3");
+    press(g, "toolSave");
+    until(g, "timer", |g| !g.work.rows("plans").is_empty());
+    press(g, "toolSelect");
+    press(g, "toolDelete");
+    cancel(g);
+    press(g, "memos");
+    edit(g, "toolBody", "独立的桌面便签");
+    click(g, Toggle("toolDeadline"));
+    click(g, Toggle("toolPinned"));
+    let r = g.layout.target(Cmd("toolAlpha", 0)).unwrap();
+    g.pointer_down(r.x + 11, r.y + 10);
+    g.pointer_move(r.x + r.w / 2, r.y + 10);
+    g.pointer_up(r.x + r.w / 2, r.y + 10);
+    assert!(g.work.fields["toolAlpha"].as_i64().unwrap() > 33);
+    frame(g, "memo");
+    press(g, "toolSave");
+    until(g, "memo", |g| g.work.data["memos"][0]["pinned"] == true);
+    press(g, "notifications");
+    frame(g, "alerts");
+    press(g, "skipReminder");
+    until(g, "reminder dismiss", |g| {
+        g.work.rows("reminders").is_empty()
+    });
+    press(g, "closePanel");
+    nav(g, 11);
+    frame(g, "history");
+    edit(g, "historyQuery", "1.19.5");
+    frame(g, "filter");
+    click(g, Help);
+    frame(g, "help");
+    press(g, "helpNext");
+    press(g, "helpPrev");
+    press(g, "closePanel");
+    println!(
+        "PASS feedback receipt, avatar/settings page, local Skills, update state, calendar, clock, memos, notifications and history"
+    );
+}
+pub fn run(g: &mut Gallery) {
+    let t = g.pages.root.parent().unwrap().to_owned();
+    let spec: V =
+        serde_json::from_slice(&std::fs::read(g.pages.root.join("ui-check.json")).unwrap())
+            .unwrap();
+    assert_eq!(std::path::Path::new(text(&spec["root"])), t);
+    assert!(
+        t.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("rm-trial-")
+    );
+    until(g, "startup", |g| {
+        g.work.connected && g.pages.alive() && !g.work.rows("servers").is_empty()
+    });
+    assert_eq!(g.work.data["settings"]["deviceId"], spec["device"]);
+    assert_eq!(g.work.server(), spec["server"]);
+    assert!(
+        g.work
+            .rows("servers")
+            .iter()
+            .all(|s| text(&s["address"]).starts_with("http://127.0.0.1:"))
+    );
+    assert!(
+        g.work
+            .rows("devices")
+            .iter()
+            .all(|s| s["id"] == spec["peer"] && s["ip"] == "127.0.0.1")
+    );
+    library(g, &t);
+    projects(g, &t);
+    workspace(g, &t);
+    devices(g);
+    chat(g);
+    personal(g, &t);
+    for n in 0..12 {
+        nav(g, n);
+        g.resize(1010, 670);
+        g.paint();
+        capture(g, &format!("narrow-{n}"));
+        g.resize(1260, 820);
+        g.paint();
+    }
+    assert!(g.work.ext.is_none(), "unexpected desktop operation");
+    println!("PASS all 12 pages rendered at 1010x670 and 1260x820 with an invisible HWND");
+}

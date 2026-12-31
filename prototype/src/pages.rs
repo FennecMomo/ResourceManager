@@ -53,14 +53,24 @@ impl Pages {
         }
     }
     pub fn poll(&mut self) -> bool {
-        let Some(reply) = self.bridge.as_ref().and_then(Bridge::latest) else {
+        let Some(mut reply) = self.bridge.as_ref().and_then(Bridge::latest) else {
             return false;
         };
-        if self.peer.is_some_and(|i| {
-            i != LOCAL && self.state["peers"][i]["deviceId"] != reply["peers"][i]["deviceId"]
-        }) {
-            self.peer = None;
-            self.file = None;
+        if let Some(i) = self.peer {
+            let id = if i == LOCAL {
+                &self.state["me"]["deviceId"]
+            } else {
+                &self.state["peers"][i]["deviceId"]
+            };
+            if i != LOCAL {
+                self.peer = reply["peers"]
+                    .as_array()
+                    .and_then(|a| a.iter().position(|p| p["deviceId"] == *id));
+            }
+            if self.peer.is_none() || *id != reply["selectedId"] {
+                self.file = None;
+                reply["files"] = json!([]);
+            }
         }
         if self.state["files"] != reply["files"] {
             self.file = None;
@@ -91,13 +101,10 @@ impl Pages {
     }
     pub fn request(&mut self, id: Action) {
         match id {
-            Nav(n) if n <= 4 => {
+            Nav(n) if n < 12 => {
                 self.tab = n;
                 if n == 2 && !self.busy() {
                     self.send(json!({"op":"inspect"}))
-                }
-                if n == 4 {
-                    self.browse(LOCAL)
                 }
             }
             Discover => {
@@ -193,12 +200,21 @@ impl Gallery {
             INK,
         );
         if !published {
+            if !local {
+                c.button(
+                    rect(541, 129, 104, 38),
+                    Cmd("addPeer", 0),
+                    "手动连接",
+                    Secondary,
+                    p.alive() && !p.busy(),
+                );
+            }
             c.button(
                 rect(left.right() - 110, 197, 46, 38),
-                Disabled("编辑设备备注"),
+                Cmd("peerNote", 0),
                 "备注",
                 Quiet,
-                false,
+                !local && p.peer.is_some(),
             );
             c.button(
                 rect(left.right() - 66, 197, 46, 38),
@@ -207,6 +223,9 @@ impl Gallery {
                 Quiet,
                 !p.busy(),
             );
+        }
+        if !published {
+            btn_device(c, rect(543, 129, 106, 38), "addPeer", "手动连接", p.alive());
         }
         let peers = p.rows("peers");
         let pane = rect(left.x + 14, 248, left.w - 28, left.h - 143);
@@ -259,7 +278,13 @@ impl Gallery {
                     4,
                     BLUE,
                 );
-                f.text(row.x + 51, y + 5, row.w - 60, name, 7, INK);
+                let note = text(&p.state["peers"][i]["note"]);
+                let label = if note.is_empty() || local {
+                    name.to_owned()
+                } else {
+                    format!("{note} ({name})")
+                };
+                f.text(row.x + 51, y + 5, row.w - 60, &label, 7, INK);
                 f.text(row.x + 51, y + 26, row.w - 60, address, 6, MUTED);
             }
         });
@@ -281,10 +306,17 @@ impl Gallery {
             } else {
                 c.button(
                     rect(left.x + 21, left.bottom() - 59, 110, 38),
-                    Disabled("移除设备"),
+                    Cmd("removePeer", 0),
                     "移除所选设备",
                     Danger,
-                    false,
+                    p.peer.is_some(),
+                );
+                c.button(
+                    rect(left.right() - 84, left.bottom() - 59, 64, 38),
+                    Cmd("startChat", 0),
+                    "聊天",
+                    Subtle,
+                    p.peer.is_some() && self.work.connected,
                 );
             }
         }
@@ -320,7 +352,18 @@ impl Gallery {
                     }
                     let row = rect(body.x, y, body.w - 13, 40);
                     c.highlight(row, File(i), p.file == Some(i), true);
-                    f.text(row.x + 9, y + 5, 26, "\u{e8a5}", 4, BLUE);
+                    f.text(
+                        row.x + 9,
+                        y + 5,
+                        26,
+                        if file["kind"] == "Folder" {
+                            "\u{e8b7}"
+                        } else {
+                            "\u{e8a5}"
+                        },
+                        4,
+                        BLUE,
+                    );
                     f.text(row.x + 40, y + 5, row.w - 152, text(&file["name"]), 0, INK);
                     let bytes = size(file["size"].as_u64().unwrap_or_default());
                     f.text(row.right() - 100, y + 5, 96, &bytes, 6, MUTED);
@@ -337,17 +380,17 @@ impl Gallery {
         f.gradient(body.x, y - 17, body.w, 1, LINE, LINE);
         c.button(
             rect(body.x, y, 84, 38),
-            Disabled("收藏"),
+            Cmd("favorite", 0),
             "加入收藏",
             Secondary,
-            false,
+            has_selection && p.file.is_some(),
         );
         c.button(
             rect(body.right() - 172, y, 80, 38),
-            Disabled("另存为"),
+            Cmd("saveAs", 0),
             "另存为…",
             Secondary,
-            false,
+            has_selection && p.file.is_some(),
         );
         c.button(
             rect(body.right() - 84, y, 84, 38),
@@ -379,17 +422,17 @@ impl Gallery {
         };
         c.button(
             rect(245, 125, 97, 38),
-            Disabled("添加服务器"),
+            Cmd("addServer", 0),
             "添加服务器",
             Primary,
-            false,
+            p.alive(),
         );
         c.button(
             rect(350, 125, 97, 38),
-            Disabled("发现服务器"),
+            Cmd("findServer", 0),
             "刷新局域网",
             Secondary,
-            false,
+            p.alive(),
         );
         c.button(
             rect(455, 125, 84, 38),
@@ -407,10 +450,10 @@ impl Gallery {
         );
         c.button(
             rect(f.w - 105, 125, 84, 38),
-            Disabled("上传任务"),
+            Cmd("uploads", 0),
             "上传任务",
             Secondary,
-            false,
+            p.alive(),
         );
         let left = rect(
             245,
@@ -605,4 +648,8 @@ impl Gallery {
             false,
         );
     }
+}
+
+fn btn_device(c: &mut Canvas, r: Rect, k: &'static str, label: &str, enabled: bool) {
+    c.button(r, Cmd(k, 0), label, Secondary, enabled);
 }

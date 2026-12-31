@@ -192,6 +192,7 @@ pub fn request(h: &Hub, dev: &str, method: &str, path: &str, data: V) -> Result<
 }
 pub fn exposed(h: &Hub, row: &V) -> V {
     let mut v = row.clone();
+    v["hasAvatar"] = json!(v["avatar"].is_string());
     if let Some(obj) = v.as_object_mut() {
         obj.remove("key");
         obj.remove("avatar");

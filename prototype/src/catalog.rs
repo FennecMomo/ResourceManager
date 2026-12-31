@@ -21,6 +21,7 @@ pub struct Version {
     pub note: String,
 }
 pub struct Item {
+    pub meta: Value,
     pub id: String,
     pub name: String,
     pub category: String,
@@ -36,6 +37,8 @@ pub struct Item {
     pub downloads: Option<u64>,
 }
 pub struct Catalog {
+    pub server_id: String,
+    pub directories: Vec<Value>,
     pub items: Vec<Item>,
     pub folders: Vec<String>,
     pub hits: Vec<usize>,
@@ -151,6 +154,7 @@ impl Catalog {
             let search = terms.join("\n").to_lowercase();
             let own = !mine.is_empty() && s(&i["owner"]) == mine;
             items.push(Item {
+                meta: i.clone(),
                 id: id.into(),
                 name: s(&i["name"]).into(),
                 category: s(&i["category"]).into(),
@@ -179,6 +183,8 @@ impl Catalog {
         items.sort_by_key(|i| std::cmp::Reverse(i.downloads.unwrap_or_default()));
         let hits = (0..items.len()).collect();
         Ok(Self {
+            server_id: s(&display["serverId"]).to_owned(),
+            directories: names.clone(),
             items,
             folders,
             hits,

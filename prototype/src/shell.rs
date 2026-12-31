@@ -2,8 +2,7 @@ use crate::ui::{Action::*, Style::*, *};
 use crate::{BLUE, Gallery, INK, LINE, MUTED, catalog::size, network::text};
 use std::path::Path;
 
-// Keep the same ordering, icon glyphs and captions as MainWindow.xaml. Dim unported
-// workspaces instead of routing them to an installed client with a different profile.
+// Preserve the page order, icon glyphs and captions of MainWindow.xaml.
 pub const NAV: [(usize, &str, &str); 12] = [
     (1, "设备", "\u{e753}"),
     (4, "我的发布", "\u{e8b7}"),
@@ -124,7 +123,7 @@ impl Gallery {
             for (n, &(index, label, glyph)) in NAV.iter().enumerate() {
                 let y = 136 + step * n as i32 - self.off(Area::Nav);
                 let r = rect(21, y, if nav.h < step * 12 { 171 } else { 184 }, step - gap);
-                let enabled = index <= 4;
+                let enabled = true;
                 let on = self.pages.tab == index;
                 c.highlight(r, Nav(index), on, enabled);
                 let color = if on {
@@ -151,7 +150,24 @@ impl Gallery {
                 }
                 c.center(rect(34, y, 22, r.h), glyph, 4, color);
                 f.text(67, y + (r.h - 30) / 2, 126, label, 1, color);
-                if index == 3 && self.pages.receiving() {
+                let unread: u64 = self
+                    .work
+                    .rows("conversations")
+                    .iter()
+                    .map(|v| v["unread"].as_u64().unwrap_or_default())
+                    .sum();
+                if index == 6 && unread > 0 {
+                    let badge = rect(110, y + (r.h - 20) / 2, 32, 20);
+                    c.fill(badge, 9, 0xe64957, 0xd93948);
+                    c.center(badge, &unread.min(999).to_string(), 10, 0xffffff);
+                }
+                if index == 3
+                    && (self.pages.receiving()
+                        || self.work.data["activeTransfers"]
+                            .as_u64()
+                            .unwrap_or_default()
+                            > 0)
+                {
                     c.fill(rect(110, y + (r.h - 20) / 2, 24, 20), 9, 0x3674e5, BLUE);
                     c.center(rect(110, y + (r.h - 20) / 2, 24, 20), "1", 10, 0xffffff);
                 }
@@ -193,6 +209,7 @@ impl Gallery {
         f.text(32, y + 84, 163, "含程序与资源库快照", 9, MUTED);
         let can_stop = self.pages.alive() && !self.pages.receiving();
         let version = rect(19, h - 86, 187, 63);
+        c.add(version, Cmd("clientUpdate", 0), self.work.connected);
         c.box_fill(version, 12, 0xdde8f6, 0xf9fbff, 0xf4f8fe);
         c.fill(rect(33, h - 68, 28, 28), 8, 0xe9f1fd, 0xdfeafa);
         c.center(rect(33, h - 68, 28, 28), "\u{e895}", 5, 0x4e6f9c);
@@ -209,7 +226,14 @@ impl Gallery {
             1 => ("设备", "连接同事的电脑，浏览他们分享的资源"),
             2 => ("服务器", "查看已保存的连接和局域网服务器"),
             3 => ("下载", "查看传输进度和已完成的任务"),
-            4 => ("我的发布", "查看原型共享文件夹中的资源"),
+            4 => ("我的发布", "决定哪些资源可以被其他设备看到"),
+            5 => ("网站", ""),
+            6 => ("聊天", "与已连接设备直接交谈，离线消息会在本机等待补发"),
+            7 => ("收藏", "常用资源的快捷入口和当前状态"),
+            8 => ("反馈", "向维护者提交问题、建议和使用体验"),
+            9 => ("设置", "管理资料、连接方式和运行偏好"),
+            10 => ("工具箱", ""),
+            11 => ("更新历程", "沿着时间轴回看每个版本的功能新增与变化"),
             _ => ("资源库", ""),
         };
         f.text(249, 47, 262, title, 3, INK);
@@ -218,35 +242,38 @@ impl Gallery {
         let address = port
             .map(|p| format!("127.0.0.1 : {p}"))
             .unwrap_or_else(|| "独立资料".into());
-        for (line, y, font, color) in [(&self.catalog.user, 49, 7, INK), (&address, 69, 6, MUTED)] {
+        for (line, y, font, color) in [
+            (
+                self.work.data["settings"]["nickname"]
+                    .as_str()
+                    .unwrap_or(&self.catalog.user),
+                49,
+                7,
+                INK,
+            ),
+            (address.as_str(), 69, 6, MUTED),
+        ] {
             let width = f.measure(line, font).min((w - 855).max(96));
             f.text(w - 347 - width, y, width + 1, line, font, color);
         }
         c.button(
             rect(w - 331, 56, 158, 34),
-            Disabled("AI 接入"),
+            Cmd("aiSetup", 0),
             "复制 AI 接入提示词",
             Primary,
-            false,
+            self.pages.alive(),
         );
         c.button(
             rect(w - 165, 56, 62, 34),
-            Disabled("AI 请求"),
+            Cmd("ai", 0),
             "AI 请求",
             Secondary,
-            false,
+            self.pages.alive(),
         );
         c.button(rect(w - 95, 56, 70, 34), Help, "帮助", Secondary, true);
         f.gradient(225, h - 41, w - 225, 1, LINE, LINE);
         f.gradient(225, h - 40, w - 225, 40, 0xffffff, 0xfcfdff);
         let status = match c.hot {
-            Some(Nav(n)) if n > 4 => format!(
-                "{}尚未接入独立原型",
-                NAV.iter()
-                    .find(|x| x.0 == n)
-                    .map(|x| x.1)
-                    .unwrap_or("此功能")
-            ),
             Some(Disabled(v)) => format!("独立原型暂不支持{v}"),
             Some(Stop) if self.pages.receiving() => "传输中，完成后可退出后台".into(),
             Some(Stop) if can_stop => "点击退出原型及后台。关闭窗口可保留后台任务。".into(),
@@ -264,7 +291,26 @@ impl Gallery {
             _ if self.pages.alive() => "共享服务运行中    ·    独立原型".into(),
             _ => "独立原型    ·    资源库快照".into(),
         };
-        f.text(249, h - 35, w - 424, &status, 6, MUTED);
+        let n = self.work.rows("pending").len()
+            + self.work.rows("notices").len()
+            + self.work.rows("reminders").len();
+        if n > 0 {
+            c.button(
+                rect(w - 260, h - 37, 95, 32),
+                Cmd("notifications", 0),
+                &format!("提醒 ({n})"),
+                Subtle,
+                true,
+            );
+        }
+        f.text(
+            249,
+            h - 35,
+            w - if n > 0 { 516 } else { 424 },
+            &status,
+            6,
+            MUTED,
+        );
         c.button(
             rect(w - 160, h - 37, 140, 32),
             Stop,

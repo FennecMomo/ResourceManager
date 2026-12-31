@@ -209,6 +209,7 @@ pub fn dispatch(h: &Hub, op: &str, args: &V) -> Result<V> {
         "get_update_status" | "check_updates" | "prepare_update" | "install_update" => {
             updates::execute(h, op, args)
         }
+        key if key.starts_with("ui_") => dashboard::extra(h, op, args),
         "exit_client" => {
             h.quitting.store(true, Ordering::Release);
             Ok(json!({"exiting":true}))

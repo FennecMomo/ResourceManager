@@ -1,0 +1,142 @@
+//! Snapshot for the Rust window. This is not exposed in the Agent catalog.
+//! Bulk files, authentication secrets, and unrequested chat content stay in the worker.
+use super::*;
+fn tasks(h: &Hub, k: &str) -> Vec<V> {
+    let mut jobs = h.store.list(k);
+    for row in &mut jobs {
+        row["running"] = json!(h.active(&format!("job:{}", text(&row["id"]))) == true);
+        if let Some(o) = row.as_object_mut() {
+            o.remove("parts");
+            o.remove("manifest");
+        }
+    }
+    jobs.truncate(500);
+    jobs
+}
+fn notifications(h: &Hub) -> V {
+    let mut list = Vec::new();
+    for b in h.store.list("servers") {
+        if b["status"] != "在线" {
+            continue;
+        }
+        if let Some(notices) = h.active(&format!("notices:{}", text(&b["id"]))).as_array() {
+            for item in notices {
+                let mut n = item.clone();
+                n["serverId"] = b["id"].clone();
+                n["source"] = b["name"].clone();
+                list.push(n);
+            }
+        }
+    }
+    json!(list)
+}
+pub fn read(h: &Hub, a: &V) -> Result<V> {
+    let mut peers = h
+        .store
+        .list("peers")
+        .iter()
+        .map(|v| peer::exposed(h, v))
+        .collect::<Vec<_>>();
+    peers.sort_by_key(|p| (p["status"] != "在线", text(&p["name"]).to_string()));
+    let servers = workspace::execute(h, "list_server_directory", &V::Null)?;
+    let messages = chat::execute(h, "list_conversations", &V::Null)?;
+    let mut result = json!({"revision":h.store.revision(),"settings":settings::current(h),"root":h.root,
+        "devices":peers,"servers":servers["servers"],"conversations":messages["conversations"],
+        "pending":personal::due(h),"notices":notifications(h),"reminders":h.store.list("resource-reminders"),
+        "incoming":h.store.list("ai").into_iter().filter(|v|matches!(text(&v["state"]),"AwaitingApproval"|"Running"|"Ready"|"Sending")).count(),
+        "activeTransfers":transfer::active(h),"publications":h.store.list("resources"),"groups":h.store.list("groups"),
+        "favorites":h.store.list("favorites"),"downloads":tasks(h,"downloads"),"uploads":tasks(h,"uploads"),
+        "software":software::list(h)["applications"]});
+    match number(a, "tab", 0) {
+        3 | 9 => {
+            result["skills"] = h.store.get("skillSync");
+            result["updates"] =
+                updates::execute(h, "get_update_status", &V::Null).unwrap_or_default();
+            result["gateways"] = gateway::execute(h, "list_gateways", &V::Null)?;
+        }
+        8 => {
+            result["targets"] =
+                feedback::execute(h, "list_feedback_targets", &V::Null).unwrap_or_default();
+            result["feedback"] = h.store.get("feedback");
+            result["github"] = h.active("githubCode");
+            result["draft"] =
+                feedback::execute(h, "get_feedback_draft", &V::Null).unwrap_or_default();
+        }
+        10 => {
+            result["memos"] = h.store.list("memos").into();
+            let now = personal::local();
+            result["plans"] = json!(
+                h.store
+                    .list("reminders")
+                    .into_iter()
+                    .map(|v| personal::info(v, now))
+                    .collect::<Vec<_>>()
+            );
+        }
+        _ => {}
+    }
+    Ok(result)
+}
+pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
+    match op {
+        "ui_state" => read(h, a),
+        "ui_sync_skills" => {
+            for name in ["resource-manager", "resource-library"] {
+                let dir = h.root.join("skills").join(name);
+                fs::create_dir_all(&dir)?;
+                plain(&h.root.join("skills"))?;
+                plain(&dir)?;
+                let path = dir.join("SKILL.md");
+                if !path.exists() {
+                    let skill = api::dispatch(h, "get_skill", &json!({"name":name}))?;
+                    std::io::Write::write_all(
+                        &mut fs::File::create_new(&path)?,
+                        arg(&skill, "content")?.as_bytes(),
+                    )?;
+                }
+            }
+            settings::sync_skills(h)?;
+            Ok(h.store.get("skillSync"))
+        }
+        "ui_avatar" => {
+            let dev = text(&a["deviceId"]);
+            let identity = if dev == h.device() {
+                h.settings()
+            } else {
+                h.peer(dev)?
+            };
+            Ok(json!({"_image":identity["avatar"]}))
+        }
+        "ui_favorites" => {
+            let mut statuses = json!({});
+            for row in h.store.list("favorites") {
+                let state = if transfer::fetch(h, &row, "describe", "")
+                    .is_ok_and(|r| r["available"] == true)
+                {
+                    "可用"
+                } else {
+                    "不可用"
+                };
+                statuses[text(&row["id"])] = json!(state)
+            }
+            Ok(statuses)
+        }
+        "ui_ai_config" => Ok(json!({"prompt":personal::setup_prompt()?})),
+        "ui_manage_ai" => {
+            let prefs = ai::execute(h, "get_ai_settings", a)?;
+            let list = ai::execute(h, "list_ai_requests", a)?;
+            Ok(
+                json!({"settings":prefs,"requests":list["requests"],"outgoing":h.store.list("outgoing-ai")}),
+            )
+        }
+        "ui_arrange_project" => projects::execute(h, "ui_arrange_project", a),
+        "ui_projects" => projects::execute(h, "ui_projects", a),
+        "ui_catalog" => library::cache(h, &workspace::bound(h, a)?),
+        "ui_server_catalog" => {
+            let b = workspace::bound(h, a)?;
+            let list = transfer::catalogs(h, &b)?;
+            Ok(json!({"serverId":b["id"],"owners":list}))
+        }
+        _ => Err("找不到界面命令".into()),
+    }
+}

@@ -45,8 +45,14 @@ pub enum Area {
     Peers,
     Files,
     Downloads,
+    Body,
+    Side,
+    Panel,
+    PanelSide,
+    Dialog,
+    Bottom,
 }
-pub const PANES: usize = 9;
+pub const PANES: usize = 15;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
     Category,
@@ -59,6 +65,12 @@ pub enum Choice {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    Cmd(&'static str, usize),
+    Input(&'static str, bool),
+    Toggle(&'static str),
+    Chooser(&'static str),
+    MultiPick(&'static str, usize),
+    Browse(&'static str, bool),
     Min,
     Max,
     Close,
@@ -138,6 +150,7 @@ impl Scroll {
 #[derive(Default)]
 pub struct Layout {
     pub spots: Vec<Spot>,
+    pub choices: std::collections::HashMap<&'static str, Vec<(String, String)>>,
     pub scroll: Vec<Scroll>,
     pub edit: Option<Rect>,
 }
@@ -288,7 +301,7 @@ impl<'a> Canvas<'a> {
                 self.fill(r, 9, a, b)
             }
         }
-        if id == Action::Disabled("AI 接入") {
+        if id == Action::Cmd("aiSetup", 0) {
             self.center(rect(r.x + 8, r.y, 24, r.h), "\u{e8c8}", 5, c);
             self.f
                 .text(r.x + 36, r.y + (r.h - 30) / 2, r.w - 39, label, 7, c);

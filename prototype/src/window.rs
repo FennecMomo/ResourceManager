@@ -43,6 +43,7 @@ impl Gallery {
             self.motion.begin_effect(id, std::time::Instant::now());
         }
         match self.pressed {
+            Some(A::Cmd("toolAlpha", _)) => self.slider(x),
             Some(A::Grip) => self.drag_anchor = x - self.geometry().navigation.right(),
             Some(A::Scroll(area)) => {
                 if let Some(sc) = self.layout.scroll(area) {
@@ -59,6 +60,10 @@ impl Gallery {
     }
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
         match self.pressed {
+            Some(A::Cmd("toolAlpha", _)) => {
+                self.slider(x);
+                return true;
+            }
             Some(A::Grip) => {
                 self.drag_width(x - self.drag_anchor);
                 return true;
@@ -148,34 +153,78 @@ unsafe fn borders(hwnd: HWND, x: i32, y: i32) -> LRESULT {
     }
 }
 unsafe fn sync_editor(hwnd: HWND, g: &mut Gallery) {
-    let edit = GetDlgItem(hwnd, 1);
+    let multi = g.work.field.is_some_and(|(_, multi)| multi);
+    let edit = GetDlgItem(hwnd, if multi { 2 } else { 1 });
     if edit.is_null() {
         return;
     }
-    if !g.editing {
+    if !g.editing || g.layout.edit.is_none() {
         if g.input_visible {
-            ShowWindow(edit, SW_HIDE);
+            hide_edit(hwnd);
             g.input_visible = false;
         }
         return;
     }
     if let Some(r) = g.layout.edit {
+        let r = g.frame.scaled(r);
         if !g.input_visible {
-            let content = if g.menu.is_some() {
-                &g.candidate
-            } else {
-                &g.catalog.filters[2]
-            };
-            SetWindowTextW(edit, wide(content).as_ptr());
+            hide_edit(hwnd);
+            SetWindowTextW(
+                edit,
+                wide(&g.edit_value().replace("\r\n", "\n").replace('\n', "\r\n")).as_ptr(),
+            );
             g.input_visible = true;
-            let r = g.frame.scaled(r);
             MoveWindow(edit, r.x, r.y, r.w, r.h, 1);
             ShowWindow(edit, SW_SHOWNA);
             if IsWindowVisible(hwnd) != 0 {
                 SetFocus(edit);
             }
-            SendMessageW(edit, EM_SETSEL, 0, -1);
+            if multi {
+                SendMessageW(edit, EM_SETSEL, usize::MAX, -1);
+            } else {
+                SendMessageW(edit, EM_SETSEL, 0, -1);
+            }
+        } else {
+            let mut pos = RECT::default();
+            GetWindowRect(edit, &mut pos);
+            let mut point = POINT {
+                x: pos.left,
+                y: pos.top,
+            };
+            ScreenToClient(hwnd, &mut point);
+            if (point.x, point.y, pos.right - pos.left, pos.bottom - pos.top)
+                != (r.x, r.y, r.w, r.h)
+            {
+                MoveWindow(edit, r.x, r.y, r.w, r.h, 1);
+            }
         }
+    }
+}
+unsafe fn hide_edit(hwnd: HWND) {
+    for id in [1, 2] {
+        let h = GetDlgItem(hwnd, id);
+        if !h.is_null() {
+            ShowWindow(h, SW_HIDE);
+        }
+    }
+}
+unsafe fn external(hwnd: HWND) {
+    if let Some(Some(op)) = with(|g| g.work.ext.take()) {
+        let copy = matches!(
+            op,
+            crate::work::External::Copy(_) | crate::work::External::ImageCopy(_)
+        );
+        let result = crate::work::platform::perform(hwnd, op);
+        with(|g| match result {
+            Ok(Some((key, path))) => g.external_file(key, path),
+            Ok(None) if copy => g.notice = "已复制到剪贴板".into(),
+            Err(e) => {
+                g.work.error = e.to_string();
+                g.notice = g.work.error.clone();
+            }
+            _ => {}
+        });
+        InvalidateRect(hwnd, null(), 0);
     }
 }
 unsafe fn command(hwnd: HWND, action: A) {
@@ -211,6 +260,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
             });
             return DefWindowProcW(hwnd, msg, w, l);
+        }
+        WM_DROPFILES => {
+            if let Some(path) = crate::work::platform::drop_path(w as _) {
+                with(|g| g.dropped(path));
+                InvalidateRect(hwnd, null(), 0);
+            }
+            return 0;
         }
         WM_DESTROY => {
             PostQuitMessage(0);
@@ -305,7 +361,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             WM_TIMER if w == 2 => {
-                if !g.pages.poll() {
+                if !g.poll_work() {
                     return false;
                 }
                 if g.pages.state["stopping"] == true {
@@ -322,8 +378,28 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             WM_SIZE if x >= 1010 && y >= 670 => {
                 g.maximized = IsZoomed(hwnd) != 0;
                 g.resize_px(physical_w, physical_h, dpi);
-                let edit = GetDlgItem(hwnd, 1);
+                let edit = GetDlgItem(
+                    hwnd,
+                    if g.work.field.is_some_and(|v| v.1) {
+                        2
+                    } else {
+                        1
+                    },
+                );
                 if !edit.is_null() {
+                    SendMessageW(
+                        GetDlgItem(
+                            hwnd,
+                            if g.work.field.is_some_and(|v| v.1) {
+                                1
+                            } else {
+                                2
+                            },
+                        ),
+                        WM_SETFONT,
+                        g.frame.fonts[0] as usize,
+                        0,
+                    );
                     SendMessageW(edit, WM_SETFONT, g.frame.fonts[0] as usize, 0);
                     if g.input_visible {
                         g.paint();
@@ -347,7 +423,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let editing = g.editing;
                 action = g.pointer_up(x, y);
                 if editing && !matches!(action, None | Some(A::Backdrop)) {
-                    ShowWindow(GetDlgItem(hwnd, 1), SW_HIDE);
+                    hide_edit(hwnd);
                     g.input_visible = false;
                 }
                 if GetCapture() == hwnd {
@@ -376,10 +452,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let delta = (w >> 16) as i16 as i32 * if msg == WM_MOUSEHWHEEL { -1 } else { 1 };
                 g.wheel(logical(pt.x, dpi), logical(pt.y, dpi), delta, horizontal);
             }
-            WM_COMMAND if w >> 16 == EN_CHANGE as usize && w & 65535 == 1 && g.editing => {
-                let mut buf = [0; 513];
-                let n = GetWindowTextW(l as HWND, buf.as_mut_ptr(), 513);
-                g.input(&String::from_utf16_lossy(&buf[..n.max(0) as usize]));
+            WM_COMMAND
+                if w >> 16 == EN_CHANGE as usize && matches!(w & 65535, 1 | 2) && g.editing =>
+            {
+                let mut buf = vec![0; 32769];
+                let n = GetWindowTextW(l as HWND, buf.as_mut_ptr(), 32769);
+                g.input(&String::from_utf16_lossy(&buf[..n.max(0) as usize]).replace("\r\n", "\n"));
             }
             _ => return false,
         }
@@ -395,18 +473,38 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     if let Some(id) = action {
         command(hwnd, id);
     }
+    if matches!(msg, WM_LBUTTONUP | WM_TIMER) {
+        external(hwnd);
+    }
     0
 }
 unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
     use windows_sys::Win32::UI::Input::Ime::*;
-    let edit = GetDlgItem(hwnd, 1);
-    if GetFocus() == edit {
+    let edit = GetFocus();
+    if !edit.is_null() && (edit == GetDlgItem(hwnd, 1) || edit == GetDlgItem(hwnd, 2)) {
         let ime = ImmGetContext(edit);
         if !ime.is_null() {
             let composing = ImmGetCompositionStringW(ime, GCS_COMPSTR, null_mut(), 0) > 0;
             ImmReleaseContext(edit, ime);
             if composing {
                 return false;
+            }
+        }
+        if key == VK_V && GetKeyState(VK_CONTROL as i32) < 0 && IsWindowVisible(hwnd) != 0 {
+            let dest = with(|g| {
+                if g.work.field == Some(("compose", true)) {
+                    Some(g.pages.root.join("cache/images"))
+                } else {
+                    None
+                }
+            })
+            .flatten();
+            if let Some(dir) = dest
+                && let Ok(Some(path)) = crate::work::platform::paste_image(hwnd, &dir)
+            {
+                with(|g| g.private_file(path));
+                InvalidateRect(hwnd, null(), 0);
+                return true;
             }
         }
         if key == VK_A && GetKeyState(VK_CONTROL as i32) < 0 {
@@ -416,7 +514,23 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
     }
     let handled = with(|g| {
         if key == VK_ESCAPE {
+            if g.work.picker.take().is_some() {
+            } else if g.work.dialog.is_some() && !g.work.wait("write") {
+                g.work.dialog = None;
+            } else if g.work.overlay.is_some() {
+                g.close_panel();
+            }
             g.dismiss();
+        } else if key == VK_RETURN && g.work.field.is_some_and(|f| f.1) {
+            if g.work.field == Some(("compose", true)) && GetKeyState(VK_SHIFT as i32) >= 0 {
+                g.activate(A::Cmd("send", 0));
+            } else {
+                return false;
+            }
+        } else if key == VK_RETURN && g.work.dialog.is_some() {
+            g.activate(A::Cmd("applyForm", 0));
+        } else if g.work.dialog.is_some() || g.work.overlay.is_some() {
+            return false;
         } else if g.menu.is_some() && matches!(key, VK_UP | VK_DOWN) {
             g.move_option(if key == VK_UP { -1 } else { 1 });
         } else if (g.editing || g.menu.is_some()) && key == VK_RETURN {
@@ -424,7 +538,7 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
         } else if key == VK_F && GetKeyState(VK_CONTROL as i32) < 0 && g.pages.tab == 0 {
             g.activate(A::Edit);
             if g.input_visible {
-                ShowWindow(GetDlgItem(hwnd, 1), SW_HIDE);
+                hide_edit(hwnd);
                 g.input_visible = false;
             }
         } else if g.editing || g.menu.is_some() {
@@ -457,7 +571,8 @@ unsafe fn shortcut(hwnd: HWND, key: u16) -> bool {
 pub unsafe fn show(mut g: Gallery) {
     let arg = std::env::args_os().nth(1);
     let check_core = arg.as_deref().is_some_and(|x| x == "--check-core");
-    let hidden = check_core || arg.as_deref().is_some_and(|x| x == "--check-window");
+    let check_work = arg.as_deref().is_some_and(|x| x == "--check-work");
+    let hidden = check_work || check_core || arg.as_deref().is_some_and(|x| x == "--check-window");
     if !hidden {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
@@ -467,7 +582,14 @@ pub unsafe fn show(mut g: Gallery) {
         GetDpiForSystem().max(96)
     };
     g.motion.enabled = !hidden && crate::motion::Motion::allowed();
-    if !hidden || check_core {
+    if check_work {
+        assert!(
+            g.pages.root.join("ui-check.json").is_file()
+                && g.pages.root.join("control.json").is_file(),
+            "test fixture required"
+        );
+    }
+    if !hidden || check_core || check_work {
         g.pages.bridge = Some(Bridge::connect(g.pages.root.clone()));
     }
     UI.with(|s| s.replace(Some(g)));
@@ -513,9 +635,30 @@ pub unsafe fn show(mut g: Gallery) {
         null(),
     );
     assert!(!edit.is_null());
+    let multi = CreateWindowExW(
+        0,
+        wide("EDIT").as_ptr(),
+        null(),
+        WS_CHILD | WS_VSCROLL | ES_MULTILINE as u32 | ES_WANTRETURN as u32 | ES_AUTOVSCROLL as u32,
+        0,
+        0,
+        0,
+        0,
+        hwnd,
+        2 as HMENU,
+        instance,
+        null(),
+    );
+    assert!(!multi.is_null());
     let font = with(|g| g.frame.fonts[0]).unwrap();
     SendMessageW(edit, WM_SETFONT, font as usize, 0);
-    SendMessageW(edit, EM_SETLIMITTEXT, 512, 0);
+    SendMessageW(edit, EM_SETLIMITTEXT, 32768, 0);
+    SendMessageW(multi, WM_SETFONT, font as usize, 0);
+    SendMessageW(multi, EM_SETLIMITTEXT, 32768, 0);
+    if !hidden {
+        windows_sys::Win32::System::Ole::OleInitialize(null());
+        windows_sys::Win32::UI::Shell::DragAcceptFiles(hwnd, 1);
+    }
     if hidden {
         assert_eq!(IsWindowVisible(hwnd), 0);
         with(|g| {
@@ -533,7 +676,11 @@ pub unsafe fn show(mut g: Gallery) {
         with(|g| {
             g.dismiss();
             sync_editor(hwnd, g);
-            crate::checks::window(g);
+            if check_work {
+                crate::checks::desktop::run(g);
+            } else {
+                crate::checks::window(g);
+            }
         });
         assert_eq!(IsWindowVisible(hwnd), 0);
         DestroyWindow(hwnd);
@@ -544,7 +691,7 @@ pub unsafe fn show(mut g: Gallery) {
     let mut msg = MSG::default();
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
         if msg.message == WM_KEYDOWN
-            && (msg.hwnd == hwnd || msg.hwnd == edit)
+            && (msg.hwnd == hwnd || msg.hwnd == edit || msg.hwnd == multi)
             && shortcut(hwnd, msg.wParam as u16)
         {
             continue;

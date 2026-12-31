@@ -22,6 +22,7 @@ mod motion;
 mod shell;
 mod ui;
 mod window;
+mod work;
 use ui::{Action, Area, Choice, Layout, PANES};
 const BLUE: u32 = 0x2867d9;
 const INK: u32 = 0x1b2b43;
@@ -29,6 +30,7 @@ const LINE: u32 = 0xe4eaf2;
 const MUTED: u32 = 0x708099;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 struct Gallery {
+    work: work::Work,
     pages: pages::Pages,
     directory: PathBuf,
     disk: shell::Disk,
@@ -56,6 +58,14 @@ impl Gallery {
         let visible = self
             .geometry()
             .visible(self.catalog.hits.len(), self.off(Area::Grid));
+        if self.live() && self.work.mode == 0 {
+            let wanted = visible
+                .clone()
+                .filter_map(|n| self.catalog.hits.get(n).copied())
+                .chain(self.selected)
+                .collect::<Vec<_>>();
+            self.request_covers(&wanted);
+        }
         self.images.update(&self.catalog, visible, self.selected)
     }
     fn settle(&mut self) {
@@ -87,6 +97,7 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     };
     let parse = ms(t);
     let mut g = Gallery {
+        work: work::Work::new(dir.to_owned()),
         pages: pages::Pages::new(dir.with_file_name("runtime")),
         directory: dir.to_owned(),
         disk,
@@ -177,9 +188,9 @@ fn main() {
         let mut args = std::env::args_os().skip(1).peekable();
         let bench = args.peek().is_some_and(|x| x == "--bench");
         if bench
-            || args
-                .peek()
-                .is_some_and(|x| x == "--check-window" || x == "--check-core")
+            || args.peek().is_some_and(|x| {
+                x == "--check-window" || x == "--check-core" || x == "--check-work"
+            })
         {
             args.next();
         }

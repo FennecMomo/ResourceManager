@@ -117,7 +117,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
     }
     let list = get(h, b, "projects")?;
     let list = list.as_array().ok_or("项目清单无效")?;
-    if op == "project_list" {
+    if op == "project_list" || op == "ui_projects" {
         let mut projects = vec![];
         let mut dirs = std::collections::BTreeSet::new();
         for p in list {
@@ -143,7 +143,11 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 projects.push(v)
             }
         }
-        let mut out = page("projects", a, projects, 100);
+        let mut out = if op == "ui_projects" {
+            json!({"projects":projects,"total":projects.len()})
+        } else {
+            page("projects", a, projects, 100)
+        };
         let tools = git::runtime(h);
         out["gitRuntime"] = tools.clone();
         out["hasGit"] = json!(tools["stage"] == "ready");
@@ -183,6 +187,43 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 &format!("{route}/members"),
                 json!({"deviceId":arg(a,"deviceId")?,"role":arg(a,"role")?,"revision":a["revision"]}),
             )?));
+        }
+        "ui_arrange_project" => {
+            let personal_name = text(&a["personalAlias"]).trim();
+            let team_name = text(&a["teamAlias"]).trim();
+            if [personal_name, team_name]
+                .iter()
+                .any(|s| s.chars().count() > 80 || s.chars().any(char::is_control))
+            {
+                return Err("备注名无效".into());
+            }
+            let personal = if flag(a, "inheritDirectory") {
+                None
+            } else {
+                Some(directory(text(&a["personalDirectory"]))?)
+            };
+            let mut edited = project.clone();
+            if a["teamAlias"].is_string() {
+                let team = directory(text(&a["teamDirectory"]))?;
+                if team != text(&project["teamDirectory"])
+                    || team_name != text(&project["teamAlias"])
+                {
+                    if !flag(&view, "canManage") {
+                        return Err("无权修改团队目录".into());
+                    }
+                    edited = request(
+                        h,
+                        b,
+                        "PUT",
+                        &format!("{route}/organization"),
+                        json!({"alias":team_name,"directory":team,"revision":a["organizationRevision"]}),
+                    )?;
+                }
+            }
+            let name = format!("organization:{}:{key}", arg(b, "serverIdentity")?);
+            h.store
+                .put(&name, json!({"alias":personal_name,"directory":personal}))?;
+            return Ok(save(&edited));
         }
         "project_organize" => {
             let alias = a["alias"].as_str().map(str::trim);

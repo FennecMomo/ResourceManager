@@ -25,9 +25,11 @@ fn config(root: &Path) -> Value {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(json!({}))
 }
-fn execute(state: &Shared, request: &Value, root: &Path) -> Result<()> {
+fn execute(h: &crate::client::Hub, state: &Shared, request: &Value, root: &Path) -> Result<()> {
+    let hub = h.clone();
     let mut s = state.lock().unwrap();
     let op = text(&request["op"]);
+    let desktop = request["ui"] == true;
     if op == "status" {
         return Ok(());
     }
@@ -76,6 +78,8 @@ fn execute(state: &Shared, request: &Value, root: &Path) -> Result<()> {
         if request["deviceId"] == me["deviceId"] {
             me["address"] = json!(format!("127.0.0.1:{}", me["port"]));
             me["name"] = json!("本机原型共享");
+        } else if desktop {
+            me = h.peer(text(&request["deviceId"]))?;
         } else {
             me = s["peers"]
                 .as_array()
@@ -86,6 +90,7 @@ fn execute(state: &Shared, request: &Value, root: &Path) -> Result<()> {
                 .clone();
         }
         s["selected"] = me["name"].clone();
+        s["selectedId"] = me["deviceId"].clone();
         s["files"] = json!([]);
     }
     let action = op.to_owned();
@@ -96,8 +101,32 @@ fn execute(state: &Shared, request: &Value, root: &Path) -> Result<()> {
     s["operation"] = json!(op);
     s["message"] = json!("正在查询…");
     thread::spawn(move || {
-        let cfg = config(&root);
+        let cfg = config(&hub.control);
         let result: Result<(&str, Value)> = match action.as_str() {
+            "browse"
+                if me["deviceId"] != hub.device() && hub.peer(text(&me["deviceId"])).is_ok() =>
+            {
+                crate::client::peer::catalog(&hub, text(&me["deviceId"])).map(|catalog| {
+                    let mut files = catalog["resources"].clone();
+                    for item in files.as_array_mut().into_iter().flatten() {
+                        item["deviceId"] = me["deviceId"].clone();
+                        item["address"] = me["endpoint"].clone();
+                    }
+                    ("files", files)
+                })
+            }
+            "discover" if desktop => {
+                crate::client::peer::refresh(&hub).map(|_| ("peers", json!([])))
+            }
+            "browse" if desktop && me["deviceId"] == hub.device() => {
+                let mut files =
+                    crate::client::share::visible(&hub, hub.device())["resources"].take();
+                for item in files.as_array_mut().into_iter().flatten() {
+                    item["deviceId"] = me["deviceId"].clone();
+                    item["address"] = me["address"].clone();
+                }
+                Ok(("files", files))
+            }
             "browse" => network::browse(&me).map(|v| ("files", json!(v))),
             "discover" => network::discover(&cfg, &me).map(|v| ("peers", json!(v))),
             _ => network::inspect(&cfg["server"]).map(|v| ("server", v)),
@@ -234,12 +263,26 @@ pub fn run(root: &Path) -> Result<()> {
             });
             continue;
         }
-        let error = execute(&state, &r, &hub.root).err();
+        let error = execute(&hub, &state, &r, &hub.root).err();
         let mut reply = state.lock().unwrap().clone();
         if let Some(e) = error {
             reply["message"] = json!(e.to_string());
             reply["denied"] = json!(true);
             reply["operation"] = r["op"].clone();
+        }
+        reply["me"] = hub.me();
+        if r["ui"] == true {
+            let peers = hub.store.list("peers");
+            {
+                let mut list = Vec::<Value>::new();
+                for p in peers {
+                    let mut row = crate::client::peer::exposed(&hub, &p);
+                    row["address"] = p["endpoint"].clone();
+
+                    list.push(row);
+                }
+                reply["peers"] = json!(list);
+            }
         }
         let _ = writeln!(stream, "{reply}");
         if reply["stopping"] == true {
@@ -284,7 +327,7 @@ impl Bridge {
         let (tx, queue) = std::sync::mpsc::channel();
         let (output, rx) = std::sync::mpsc::channel();
         thread::spawn(move || {
-            let status = json!({"op":"status"});
+            let status = json!({"op":"status","ui":true});
             if call(&root, status.clone()).is_err() {
                 let _ = spawn_core(&root);
                 for _ in 0..40 {
@@ -310,6 +353,8 @@ impl Bridge {
                     let _ = output.send(json!({"stopping":true}));
                     break;
                 }
+                let mut cmd = cmd;
+                cmd["ui"] = json!(true);
                 let reply = call(&root, cmd)
                     .unwrap_or_else(|_| json!({"message":"无法连接后台核心，请重新启动原型"}));
                 if reply != last {
@@ -320,7 +365,8 @@ impl Bridge {
                 }
             }
         });
-        tx.send(json!({"op":"status"})).unwrap_or_default();
+        tx.send(json!({"op":"status","ui":true}))
+            .unwrap_or_default();
         Self { tx, rx }
     }
     pub fn send(&self, v: Value) {

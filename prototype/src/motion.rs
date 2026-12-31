@@ -101,8 +101,15 @@ impl Gallery {
             .iter()
             .rev()
             .find(|sc| {
-                (self.menu.is_none() || sc.area == Area::Options)
-                    && sc.max > 0
+                (if self.menu.is_some() || self.work.picker.is_some() {
+                    sc.area == Area::Options
+                } else if self.work.dialog.is_some() {
+                    sc.area == Area::Dialog
+                } else if self.work.overlay.is_some() {
+                    matches!(sc.area, Area::Panel | Area::PanelSide)
+                } else {
+                    true
+                }) && sc.max > 0
                     && (sc.track.inside(x, y)
                         || sc.pane.inside(x, y) && horizontal == (sc.area == Area::TreeX))
             })

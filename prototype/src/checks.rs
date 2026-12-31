@@ -1,3 +1,4 @@
+pub mod desktop;
 use crate::{
     Gallery,
     draw::Image,
@@ -126,6 +127,7 @@ fn click(g: &mut Gallery, id: A) {
     g.paint();
     g.pointer_down(x, y);
     g.paint();
+    assert!(g.layout.at(x, y).unwrap().enabled, "disabled {id:?}");
     assert_eq!(g.pointer_up(x, y), Some(id));
     g.hot = None;
     g.paint();
@@ -259,7 +261,13 @@ pub fn window(g: &mut Gallery) {
     g.drag_width(475);
     g.paint();
     click(g, A::Help);
-    g.dismiss();
+    assert_eq!(g.work.overlay, Some("help"));
+    assert!(g.work.image.is_some());
+    capture(g, "help");
+    click(g, A::Cmd("helpNext", 0));
+    assert_eq!(g.work.selection["helpStep"], 1);
+    click(g, A::Cmd("closePanel", 0));
+    assert!(g.work.overlay.is_none());
     for &(w, h) in &[(1010, 670), (1600, 940), (1260, 820)] {
         g.resize(w, h);
         g.paint();
@@ -270,10 +278,13 @@ pub fn window(g: &mut Gallery) {
         assert!(geo.grid.w >= 178 && geo.detail.w >= 282);
         assert!(geo.detail.right() <= w - 19);
         assert!(g.layout.target(A::Edit).unwrap().w >= 180);
-        for n in [1, 2, 3, 4, 0] {
+        for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0] {
             // Keep the layout check offline, including when a live bridge is attached.
             g.pages.tab = n;
             g.paint();
+            if h == 820 && n >= 4 {
+                capture(g, &format!("page{n}"));
+            }
             assert!(g.layout.target(A::Nav(n)).is_some(), "clipped nav {n}");
         }
     }
@@ -480,7 +491,7 @@ fn verify_controls(g: &mut Gallery) {
     ] {
         verify_button(g, id, true, id == A::Refresh);
     }
-    verify_button(g, A::Nav(6), false, false);
+    verify_button(g, A::Nav(6), true, false);
     verify_button(g, A::Disabled("新建资源"), false, false);
     verify_button(g, A::Stop, g.pages.alive(), false);
     if g.catalog.identified {

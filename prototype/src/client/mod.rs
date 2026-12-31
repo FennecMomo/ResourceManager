@@ -3,6 +3,7 @@ pub mod ai;
 pub mod api;
 pub mod art;
 pub mod chat;
+pub mod dashboard;
 pub mod feedback;
 pub mod gateway;
 pub mod git;

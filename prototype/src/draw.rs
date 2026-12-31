@@ -13,7 +13,7 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 struct Source(*mut GpImage);
-pub struct Image(HBITMAP);
+pub struct Image(HBITMAP, pub i32, pub i32);
 impl Drop for Image {
     fn drop(&mut self) {
         unsafe {
@@ -29,6 +29,51 @@ impl Drop for Source {
     }
 }
 impl Image {
+    pub fn bytes(bytes: &[u8], max: u32) -> Option<Self> {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?;
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(160 * 1024 * 1024);
+        limits.max_image_width = Some(16000);
+        limits.max_image_height = Some(16000);
+        reader.limits(limits);
+        let img = reader.decode().ok()?;
+        let rgba = if img.width().max(img.height()) > max {
+            img.thumbnail(max, max).to_rgba8()
+        } else {
+            img.to_rgba8()
+        };
+        let w = rgba.width() as i32;
+        let h = rgba.height() as i32;
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let mut p = null_mut();
+        unsafe {
+            let bitmap = CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut p, null_mut(), 0);
+            if bitmap.is_null() {
+                return None;
+            }
+            let pixels = std::slice::from_raw_parts_mut(p.cast::<u8>(), (w * h * 4) as usize);
+            for (target, src) in pixels
+                .chunks_exact_mut(4)
+                .zip(rgba.as_raw().chunks_exact(4))
+            {
+                for i in 0..3 {
+                    target[i] = 255 - ((255 - src[2 - i]) as u16 * src[3] as u16 / 255) as u8
+                }
+                target[3] = 255;
+            }
+            Some(Self(bitmap, w, h))
+        }
+    }
     pub fn load(path: &Path) -> Option<Self> {
         unsafe {
             let mut src = null_mut();
@@ -65,7 +110,7 @@ impl Image {
             if status != 0 || GdipCreateHBITMAPFromBitmap(bmp, &mut handle, 0xffeef3f9) != 0 {
                 return None;
             }
-            Some(Self(handle))
+            Some(Self(handle, 320, 200))
         }
     }
 }
@@ -397,6 +442,16 @@ impl Frame {
             .unwrap()
         }
     }
+    pub fn fit(&self, img: &Image, r: crate::ui::Rect) {
+        let s = (r.w as f32 / img.1 as f32).min(r.h as f32 / img.2 as f32);
+        let (w, h) = (
+            (img.1 as f32 * s).round() as i32,
+            (img.2 as f32 * s).round() as i32,
+        );
+        if w > 0 && h > 0 {
+            self.image(img, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
+        }
+    }
     pub fn image(&self, img: &Image, x: i32, y: i32, w: i32, h: i32) {
         unsafe {
             let src = CreateCompatibleDC(self.dc);
@@ -404,7 +459,7 @@ impl Frame {
             SetStretchBltMode(self.dc, HALFTONE);
             SetBrushOrgEx(self.dc, 0, 0, null_mut());
             let crate::ui::Rect { x, y, w, h } = self.scaled(crate::ui::rect(x, y, w, h));
-            StretchBlt(self.dc, x, y, w, h, src, 0, 0, 320, 200, SRCCOPY);
+            StretchBlt(self.dc, x, y, w, h, src, 0, 0, img.1, img.2, SRCCOPY);
             SelectObject(src, prev);
             DeleteDC(src);
         }
@@ -448,6 +503,21 @@ impl Frame {
         }
     }
     pub fn lines(&self, x: i32, y: i32, width: i32, s: &str, font: usize, c: u32) -> i32 {
+        self.wrapped(x, y, width, s, font, c, true)
+    }
+    pub fn line_height(&self, width: i32, s: &str, font: usize) -> i32 {
+        self.wrapped(0, 0, width, s, font, 0, false)
+    }
+    fn wrapped(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        s: &str,
+        font: usize,
+        c: u32,
+        paint: bool,
+    ) -> i32 {
         if s.is_empty() {
             return 0;
         }
@@ -465,7 +535,9 @@ impl Frame {
             let value = wide(s);
             DrawTextW(self.dc, value.as_ptr(), -1, &mut rect, flags | DT_CALCRECT);
             rect.right = x + width;
-            DrawTextW(self.dc, value.as_ptr(), -1, &mut rect, flags);
+            if paint {
+                DrawTextW(self.dc, value.as_ptr(), -1, &mut rect, flags);
+            }
             SelectObject(self.dc, old);
             logical(rect.bottom - y, self.dpi)
         }

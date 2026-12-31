@@ -1,0 +1,862 @@
+//! Shared desktop state and asynchronous, explicitly scoped operations.
+mod chat;
+mod forms;
+mod library;
+mod pages;
+mod personal;
+pub mod platform;
+mod projects;
+mod settings;
+mod shell;
+mod workspace;
+use crate::{
+    BLUE, Gallery, INK, LINE, MUTED,
+    catalog::size,
+    client::{flag, library::rows, number},
+    draw::Image,
+    network::{Result, text},
+    ui::{Action::*, Style::*, *},
+};
+pub use forms::Dialog;
+use serde_json::{Value as V, json};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+pub struct Answer {
+    pub topic: &'static str,
+    pub command: &'static str,
+    pub args: V,
+    pub result: Result<V>,
+    pub sequence: u64,
+}
+pub enum External {
+    Choose(&'static str, bool),
+    Copy(String),
+    Open(PathBuf),
+    Link(String),
+    Save(&'static str, String),
+    ImageCopy(PathBuf),
+}
+pub struct Work {
+    pub data: V,
+    pub responses: V,
+    pub fields: V,
+    pub selection: V,
+    pub dialog: Option<Dialog>,
+    pub overlay: Option<&'static str>,
+    pub field: Option<(&'static str, bool)>,
+    pub picker: Option<(&'static str, Vec<(String, String)>)>,
+    pub pending: HashMap<&'static str, u64>,
+    pub in_flight: HashSet<String>,
+    pub tx: mpsc::Sender<Answer>,
+    pub rx: mpsc::Receiver<Answer>,
+    pub sequence: u64,
+    pub last_edit: Instant,
+    pub last_tick: Instant,
+    pub last_detail: Instant,
+    pub last_sync: Instant,
+    pub ext: Option<External>,
+    pub error: String,
+    pub connected: bool,
+    pub thumbs: HashMap<String, Image>,
+    pub image: Option<Image>,
+    pub mode: usize,
+    pub marks: HashSet<String>,
+    pub folded: HashSet<String>,
+    pub original: PathBuf,
+    pub dirty: HashSet<&'static str>,
+    pub operation: Option<(&'static str, String)>,
+}
+impl Work {
+    pub fn new(dir: PathBuf) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            data: V::Null,
+            responses: json!({}),
+            fields: json!({}),
+            selection: json!({}),
+            dialog: None,
+            overlay: None,
+            field: None,
+            picker: None,
+            pending: HashMap::new(),
+            in_flight: HashSet::new(),
+            tx,
+            rx,
+            sequence: 0,
+            last_edit: Instant::now(),
+            last_tick: Instant::now() - Duration::from_secs(60),
+            last_detail: Instant::now(),
+            last_sync: Instant::now(),
+            ext: None,
+            error: String::new(),
+            connected: false,
+            thumbs: HashMap::new(),
+            image: None,
+            mode: 0,
+            marks: HashSet::new(),
+            folded: HashSet::new(),
+            original: dir,
+            dirty: HashSet::new(),
+            operation: None,
+        }
+    }
+    pub fn value(&self, key: &str) -> &V {
+        if let Some(d) = &self.dialog {
+            return &d.args[key];
+        }
+        &self.fields[key]
+    }
+    pub fn set(&mut self, key: &'static str, value: V) {
+        if let Some(d) = self.dialog.as_mut() {
+            d.args[key] = value;
+        } else {
+            self.fields[key] = value;
+            self.dirty.insert(key);
+        }
+    }
+    pub fn rows(&self, key: &str) -> &[V] {
+        rows(&self.data, key)
+    }
+    pub fn index(&self, key: &str) -> usize {
+        number(&self.selection, key, 0) as usize
+    }
+    pub fn server(&self) -> &str {
+        text(&self.selection["server"])
+    }
+    pub fn device(&self) -> &str {
+        text(&self.selection["chat"])
+    }
+    pub fn wait(&self, key: &'static str) -> bool {
+        self.pending.contains_key(key)
+    }
+    pub fn people(&self) -> Vec<(String, String)> {
+        self.rows("devices")
+            .iter()
+            .map(|v| (text(&v["id"]).into(), peer_name(v)))
+            .collect()
+    }
+    pub fn servers(&self) -> Vec<(String, String)> {
+        self.rows("servers")
+            .iter()
+            .filter(|b| b["saved"] != false)
+            .map(|s| (text(&s["id"]).into(), text(&s["name"]).into()))
+            .collect()
+    }
+    pub fn names(&self) -> Vec<(String, String)> {
+        let mut options = self.people();
+        if let Some(b) = self
+            .rows("servers")
+            .iter()
+            .find(|b| b["id"] == self.server())
+        {
+            for member in rows(b, "members") {
+                let id = text(&member["deviceId"]);
+                if !id.is_empty()
+                    && member["deviceId"] != self.data["settings"]["deviceId"]
+                    && !options.iter().any(|x| x.0 == id)
+                {
+                    options.push((id.to_owned(), text(&member["nickname"]).to_owned()));
+                }
+            }
+        }
+        options
+    }
+    pub fn topic(&self, name: &str) -> &V {
+        &self.responses[name]
+    }
+    pub fn group_options(&self) -> Vec<(String, String)> {
+        self.rows("groups")
+            .iter()
+            .map(|r| {
+                (
+                    text(&r["id"]).into(),
+                    group_path(self.rows("groups"), text(&r["id"])),
+                )
+            })
+            .collect()
+    }
+}
+fn peer_name(row: &V) -> String {
+    let note = text(&row["note"]);
+    if note.is_empty() {
+        text(row.get("name").unwrap_or(&row["nickname"])).into()
+    } else {
+        format!("{note} ({})", text(&row["name"]))
+    }
+}
+fn group_path(groups: &[V], key: &str) -> String {
+    let mut chain = Vec::new();
+    let mut parent = key.to_string();
+    for _ in 0..32 {
+        let Some(r) = groups.iter().find(|r| r["id"] == parent) else {
+            break;
+        };
+        chain.push(text(&r["name"]));
+        parent = text(&r["parentId"]).into();
+        if parent.is_empty() {
+            break;
+        }
+    }
+    chain.reverse();
+    chain.join(" / ")
+}
+fn local_time(raw: &str) -> String {
+    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(raw) {
+        t.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string()
+    } else {
+        raw.to_string()
+    }
+}
+fn list_options(labels: &[(&str, &str)]) -> Vec<(String, String)> {
+    labels
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+fn clip_list(
+    g: &Gallery,
+    c: &mut Canvas,
+    area: Area,
+    r: Rect,
+    count: usize,
+    height: i32,
+    mut row: impl FnMut(&mut Canvas, usize, Rect),
+) {
+    let off = g.off(area);
+    c.region(r, |c| {
+        for i in (off / height) as usize..count {
+            let y = r.y + i as i32 * height - off;
+            if y >= r.bottom() {
+                break;
+            }
+            row(c, i, rect(r.x, y, r.w - 15, height - 3));
+        }
+    });
+    c.bar(
+        area,
+        r,
+        rect(r.right() - 13, r.y, 13, r.h),
+        count as i32 * height,
+    );
+}
+fn btn(c: &mut Canvas, r: Rect, key: &'static str, label: &str, style: Style, on: bool) {
+    c.button(r, Cmd(key, 0), label, style, on)
+}
+fn hint(c: &Canvas, r: Rect, s: &str) {
+    c.center(r, s, 6, MUTED)
+}
+fn tick(c: &mut Canvas, r: Rect, id: Action, label: &str, checked: bool, on: bool) {
+    c.add(r, id, on);
+    let y = r.y + (r.h - 16) / 2;
+    let box_r = rect(r.x, y, 16, 16);
+    if checked {
+        c.fill(
+            box_r,
+            4,
+            if on { BLUE } else { 0x8ca9d3 },
+            if c.pressed == Some(id) {
+                0x164cbb
+            } else {
+                0x3872d8
+            },
+        );
+        c.center(box_r, "\u{e73e}", 5, 0xffffff);
+    } else {
+        c.box_fill(
+            box_r,
+            4,
+            if c.hot == Some(id) && on {
+                BLUE
+            } else {
+                0xa6b4c8
+            },
+            0xffffff,
+            0xf1f6fc,
+        );
+    }
+    c.f.text(
+        r.x + 23,
+        r.y + (r.h - 30) / 2,
+        r.w - 24,
+        label,
+        0,
+        if on { INK } else { MUTED },
+    );
+}
+impl Gallery {
+    pub fn rpc(&mut self, topic: &'static str, cmd: &'static str, args: V) {
+        if self.work.pending.contains_key(topic)
+            && !matches!(
+                topic,
+                "picture"
+                    | "preview"
+                    | "detail"
+                    | "reports"
+                    | "files"
+                    | "gitHistory"
+                    | "gitState"
+                    | "live"
+                    | "sites"
+                    | "projects"
+                    | "messages"
+            )
+        {
+            return;
+        }
+        self.work.sequence += 1;
+        let sequence = self.work.sequence;
+        let token = if topic == "picture" {
+            text(&args["itemId"]).to_owned()
+        } else {
+            String::new()
+        };
+        if topic == "picture" {
+            if self.work.in_flight.len() >= 3 || !self.work.in_flight.insert(token) {
+                return;
+            }
+        } else {
+            self.work.pending.insert(topic, sequence);
+        }
+        let root = self.pages.root.clone();
+        let tx = self.work.tx.clone();
+        std::thread::spawn(move || {
+            let result =
+                crate::service::call(&root, json!({"op":"rpc","command":cmd,"arguments":args}))
+                    .and_then(|v| {
+                        if v["success"] == true {
+                            Ok(v["data"].clone())
+                        } else {
+                            Err(text(&v["error"]).to_string().into())
+                        }
+                    });
+            let _ = tx.send(Answer {
+                topic,
+                command: cmd,
+                args,
+                result,
+                sequence,
+            });
+        });
+    }
+    pub fn refresh_data(&mut self) {
+        if self.pages.alive() {
+            self.rpc("dashboard", "ui_state", json!({"tab":self.pages.tab}));
+        }
+    }
+    fn apply_data(&mut self, mut data: V) {
+        let previous = self.work.data.take();
+        let first = previous.is_null();
+        if first && self.work.fields["toolTitle"].is_null() {
+            self.reset_tools();
+        }
+        if data["updates"].is_null() {
+            data["updates"] = previous["updates"].clone();
+        }
+        if data["targets"].is_null() {
+            data["targets"] = previous["targets"].clone();
+        }
+        if data["draft"].is_null() {
+            data["draft"] = previous["draft"].clone();
+        }
+        if self.work.selection["server"] != ""
+            && data["servers"].is_array()
+            && !rows(&data, "servers")
+                .iter()
+                .any(|s| s["id"] == self.work.server())
+        {
+            self.work.selection["server"] = rows(&data, "servers")
+                .iter()
+                .find(|b| b["saved"] != false)
+                .map(|b| b["id"].clone())
+                .unwrap_or_default();
+        }
+        if self.work.device().is_empty() {
+            self.work.selection["chat"] = rows(&data, "conversations")
+                .first()
+                .map(|c| c["peerId"].clone())
+                .unwrap_or_default();
+        }
+        if !self.catalog.server_id.is_empty() && self.work.server().is_empty() {
+            self.use_sample();
+        }
+        for (collection, key) in [("downloads", "download"), ("uploads", "upload")] {
+            if !rows(&data, collection)
+                .iter()
+                .any(|job| job["id"] == self.work.selection[key])
+            {
+                self.work.selection[key] = V::Null;
+            }
+        }
+        let change = data["conversations"] != previous["conversations"];
+        self.work.data = data;
+        self.work.connected = true;
+        if self.work.data["settings"] != previous["settings"]
+            && !self.work.dirty.contains("settings")
+        {
+            self.reset_settings();
+        }
+        if self.work.data["draft"]["draftVersion"] != previous["draft"]["draftVersion"]
+            && !self.work.dirty.contains("feedback")
+        {
+            self.reset_feedback();
+        }
+        if self.pages.tab == 6 && (change || first) {
+            self.load_messages();
+        }
+        if first || self.work.selection["server"] != self.work.selection["loaded"] {
+            self.work.selection["loaded"] = self.work.selection["server"].clone();
+            if !self.work.server().is_empty() {
+                self.reload_tab();
+            }
+        }
+    }
+    pub fn reload_tab(&mut self) {
+        let sid = self.work.server().to_string();
+        match self.pages.tab {
+            0 if !sid.is_empty() => {
+                if self.work.mode == 1 {
+                    self.load_projects()
+                } else {
+                    self.load_live()
+                }
+            }
+            5 if !sid.is_empty() => self.rpc(
+                "sites",
+                "list_websites",
+                json!({"serverId":sid,"limit":100}),
+            ),
+            6 => self.load_messages(),
+            9 => self.rpc("storage", "get_storage", json!({})),
+            _ => {}
+        }
+    }
+    pub fn switch_to(&mut self, tab: usize) {
+        self.work.overlay = None;
+        self.work.dialog = None;
+        self.work.picker = None;
+        self.work.error.clear();
+        self.offsets[Area::Body as usize] = 0;
+        self.offsets[Area::Side as usize] = 0;
+        if tab != 0 {
+            self.work.mode = 0;
+        }
+        let before = self.pages.tab;
+        self.pages.request(Nav(tab));
+        self.motion.switch(before, tab, Instant::now());
+        if self.pages.alive() {
+            self.refresh_data();
+            self.reload_tab();
+        }
+    }
+    pub fn submit(&mut self, command: &'static str, args: V) {
+        if self.work.wait("write") {
+            self.notice = "请等待当前操作完成".into();
+            return;
+        }
+        self.work.error.clear();
+        self.notice = "正在处理…".into();
+        self.rpc("write", command, args);
+    }
+    pub fn present(&mut self, dialog: Dialog) {
+        self.dismiss();
+        self.work.error.clear();
+        self.work.picker = None;
+        self.work.dialog = Some(dialog);
+        self.offsets[Area::Dialog as usize] = 0;
+    }
+    fn panel(&mut self, name: &'static str) {
+        self.work.overlay = Some(name);
+        self.work.error.clear();
+        self.offsets[Area::Panel as usize] = 0;
+        self.offsets[Area::PanelSide as usize] = 0;
+    }
+    pub fn operation_done(&mut self, cmd: &str, args: &V, data: &V) {
+        self.notice = "已完成".into();
+        self.work.error.clear();
+        self.work.dialog = None;
+        self.work.picker = None;
+        self.dismiss();
+        self.work.last_tick = Instant::now() - Duration::from_secs(5);
+        match cmd {
+            "publish" | "send_private_resource" => {
+                let name = if cmd == "publish" {
+                    "get_publication_operation"
+                } else {
+                    "get_private_resource_operation"
+                };
+                self.work.operation = Some((name, text(&data["operationId"]).to_owned()));
+                self.notice = "正在准备文件…".into();
+            }
+            "add_server" | "connect_server" | "edit_server" => {
+                self.work.selection["server"] = data["id"].clone();
+                self.work.selection["loaded"] = V::Null;
+                self.notice = "服务器已连接".into();
+            }
+            "connect_peer" | "set_device_note" | "remove_device" => {
+                self.pages.send(json!({"op":"status"}));
+                if cmd == "remove_device" {
+                    self.pages.peer = None;
+                    self.pages.file = None;
+                }
+            }
+            "remove_server" => {
+                if self.work.server() == text(&args["serverId"]) {
+                    self.use_sample();
+                }
+                self.work.selection["server"] = V::Null;
+            }
+            "download_resource"
+            | "download_message_resource"
+            | "download_reminder_resource"
+            | "library_fetch" => {
+                self.switch_to(3);
+            }
+            "library_list_requests" | "library_review_requests" => self.requests(),
+            "library_restore" | "library_purge" => self.trash(),
+            "send_message" | "send_resource_card" => {
+                if args["deviceId"] == self.work.device()
+                    && cmd == "send_message"
+                    && args["text"] == self.work.fields["compose"]
+                {
+                    self.work.fields["compose"] = json!("");
+                }
+                if self.work.overlay == Some("chatPublish") {
+                    self.close_panel();
+                }
+                self.load_messages();
+            }
+            "clear_conversation" | "mute_conversation"
+                if args["deviceId"] != self.work.device() => {}
+            "retry_message" | "cancel_message" => self.load_messages(),
+            "clear_conversation" => {
+                self.work.responses["messages"] = V::Null;
+                self.work.selection["chat"] = V::Null;
+            }
+            "update_settings" => {
+                self.work.dirty.remove("settings");
+                self.work.fields["avatarPath"] = V::Null;
+                let device = text(&self.work.data["settings"]["deviceId"]);
+                self.work.thumbs.remove(device);
+                self.work.marks.remove(&format!("avatar:{device}"));
+                if data["requiresRestart"] == true {
+                    self.notice = "已保存。请退出后台并重开试用版以使用新监听设置。".into()
+                }
+            }
+            "migrate_storage" => {
+                self.notice = "已登记目标目录，完全退出再启动时将复制并核验资料。".into()
+            }
+            "save_feedback_draft" => self.draft_saved(args, data),
+            "submit_feedback" => {
+                self.work.dirty.remove("feedback");
+                self.work.data["draft"] = V::Null;
+                self.reset_feedback();
+                self.notice = "反馈已提交".into();
+            }
+            "delete_feedback_history" => self.close_panel(),
+            "save_gateway" => self.work.clear_gateway(),
+            "remove_router_mapping" => self.rpc("router", "get_router", json!({})),
+            "prepare_update" => self.rpc("statusUpdate", "get_update_status", json!({})),
+            "install_update" => self.pages.state["stopping"] = json!(true),
+            "save_memo"
+            | "delete_memo"
+            | "save_personal_reminder"
+            | "delete_personal_reminder"
+            | "respond_personal_reminder" => self.reset_tools(),
+            "get_message_resource" => self.notice = text(&data["path"]).to_string(),
+            "check_website" => {
+                self.notice = format!(
+                    "{}    ·    {}",
+                    text(&data["website"]["name"]),
+                    text(&data["status"])
+                )
+            }
+            "upload_to_server" => {
+                self.panel("uploads");
+            }
+            "ui_arrange_project" | "project_create" | "project_organize" | "project_archive"
+            | "project_set_member" => {
+                if cmd == "project_create" {
+                    self.reset_project();
+                    self.work.selection["project"] = data["project"]["id"].clone();
+                }
+                if cmd == "project_archive" {
+                    self.close_panel();
+                }
+                self.load_projects();
+            }
+            "project_attach" | "project_clone" | "project_commit" | "project_fetch"
+            | "project_push" | "project_pull" => {
+                self.work.responses["gitState"] = data.clone();
+                self.work.marks.retain(|s| !s.starts_with("git:"));
+                if cmd == "project_commit" {
+                    self.work.fields["gitMessage"] = json!("");
+                    if args["thenPush"] == true {
+                        self.notice = "本地提交已完成，正在推送…".into();
+                        self.submit("project_push",json!({"serverId":data["serverId"],"projectId":data["projectId"],"path":data["path"],"expectedHead":data["head"],"expectedBranch":data["branch"]}));
+                    }
+                }
+                self.work.selection["repo"] = data["path"].clone();
+                self.load_projects();
+            }
+            "project_unlink" => {
+                self.work.selection["repo"] = V::Null;
+                self.work.responses["gitState"] = V::Null;
+                self.load_projects();
+            }
+            "library_create_folder" | "library_rename_folder" => {
+                self.work.selection["openFolder"] = data["path"].clone()
+            }
+            "request_ai_search" => {
+                self.work.selection["aiOut"] = json!(true);
+                self.work.selection["aiId"] = data["id"].clone();
+            }
+            "check_updates" => self.work.responses["clientOffers"] = data.clone(),
+            "library_publish"
+            | "library_commit"
+            | "library_edit"
+            | "library_move"
+            | "library_set_editor"
+            | "library_set_visibility" => {
+                if self.work.overlay == Some("libraryEdit") {
+                    self.close_panel();
+                }
+                self.work.selection["reveal"] = data["item"]["id"].clone();
+            }
+            _ => {}
+        }
+        if cmd.starts_with("library_") && self.pages.tab == 0 {
+            self.load_live();
+        }
+        if cmd.contains("website") {
+            self.reload_tab();
+        }
+        if cmd.contains("ai_") {
+            self.rpc("ai", "ui_manage_ai", json!({}));
+        }
+        self.refresh_data();
+    }
+    pub fn poll_work(&mut self) -> bool {
+        let mut changed = self.pages.poll();
+        if self.pages.state["stopping"] == true {
+            return true;
+        }
+        let now = Instant::now();
+        if self.pages.alive()
+            && (!self.work.connected
+                || now.duration_since(self.work.last_tick)
+                    > Duration::from_millis(
+                        if self.work.data["activeTransfers"] != 0 || self.pages.tab == 6 {
+                            650
+                        } else {
+                            2200
+                        },
+                    ))
+        {
+            self.refresh_data();
+            self.work.last_tick = now;
+        }
+        if self.pages.alive() && now.duration_since(self.work.last_detail) > Duration::from_secs(2)
+        {
+            self.work.last_detail = now;
+            if self.pages.tab == 6 && !self.work.wait("messages") {
+                self.load_messages();
+            }
+            if self.work.overlay == Some("ai") {
+                self.rpc("ai", "ui_manage_ai", json!({}));
+            }
+            if matches!(self.pages.tab, 0 | 5)
+                && self.work.dialog.is_none()
+                && now.duration_since(self.work.last_sync) > Duration::from_secs(15)
+            {
+                self.work.last_sync = now;
+                self.reload_tab();
+            }
+        }
+        if let Some((op, key)) = self.work.operation.clone() {
+            self.rpc("operation", op, json!({"operationId":key}));
+        }
+        if self.work.connected {
+            self.chat_media();
+            if self.work.dirty.contains("feedback")
+                && !self.work.wait("write")
+                && !self.work.wait("autosave")
+                && now.duration_since(self.work.last_edit) > Duration::from_millis(1050)
+            {
+                self.save_feedback(false);
+            }
+        }
+        while let Ok(reply) = self.work.rx.try_recv() {
+            let Answer {
+                topic,
+                command,
+                args,
+                result,
+                sequence,
+            } = reply;
+            if topic == "picture" {
+                self.work.in_flight.remove(text(&args["itemId"]));
+            } else if self.work.pending.get(topic) != Some(&sequence) {
+                continue;
+            } else {
+                self.work.pending.remove(topic);
+            }
+            let data = match result {
+                Ok(v) => v,
+                Err(e) => {
+                    if topic == "avatar" || topic == "chatThumb" {
+                        continue;
+                    }
+                    if topic == "picture" {
+                        self.work
+                            .marks
+                            .insert(format!("missing:{}", text(&args["itemId"])));
+                        continue;
+                    }
+                    if topic == "operation" {
+                        self.work.operation = None;
+                    }
+                    if topic != "dashboard" {
+                        self.work.error = e.to_string();
+                        self.notice = self.work.error.clone();
+                        changed = true;
+                    }
+                    continue;
+                }
+            };
+            if topic == "dashboard" {
+                if args["tab"] != self.pages.tab {
+                    self.refresh_data();
+                    continue;
+                }
+                if self.work.data != data {
+                    self.apply_data(data);
+                    changed = true
+                }
+                continue;
+            }
+            if topic == "write" {
+                self.operation_done(command, &args, &data);
+                changed = true;
+                continue;
+            }
+            match topic {
+                "autosave" => {
+                    self.draft_saved(&args, &data);
+                    changed = true;
+                    continue;
+                }
+                "statusUpdate" => {
+                    if self.work.data.is_object() {
+                        self.work.data["updates"] = data;
+                    }
+                    changed = true;
+                    continue;
+                }
+                "sentPath" => {
+                    let p = PathBuf::from(text(&data["path"]));
+                    if let Some(dir) = p.parent() {
+                        self.work.ext = Some(External::Open(dir.to_owned()));
+                    }
+                }
+                "storedAccess" => {
+                    self.present(
+                        Dialog::new(
+                            "set_stored_permission",
+                            "服务器资源权限",
+                            "保存",
+                            data.clone(),
+                        )
+                        .choose("access", "访问范围", pages::access_options())
+                        .set(
+                            "allowedDeviceIds",
+                            "授权设备",
+                            self.work.names(),
+                        ),
+                    );
+                }
+                "operation" => {
+                    if data["state"] == "Running" {
+                        continue;
+                    }
+                    self.work.operation = None;
+                    self.notice = if data["state"] == "Completed" {
+                        "已完成".into()
+                    } else {
+                        text(&data["error"]).into()
+                    };
+                    self.refresh_data();
+                    if self.pages.tab == 6 {
+                        self.load_messages();
+                    }
+                }
+                "picture" => {
+                    if args["serverId"] == self.work.server() {
+                        self.images.invalidate(text(&args["itemId"]), &self.catalog);
+                    }
+                    changed = true;
+                    continue;
+                }
+                "live" => {
+                    if data["serverId"] == self.work.server() {
+                        self.apply_live(&data);
+                    }
+                }
+                "messages" => {
+                    if data["deviceId"] != self.work.device() {
+                        continue;
+                    }
+                    if rows(&data, "messages").last().map(|v| &v["messageId"])
+                        != rows(&self.work.responses["messages"], "messages")
+                            .last()
+                            .map(|v| &v["messageId"])
+                    {
+                        self.offsets[Area::Body as usize] = 1_000_000;
+                    }
+                }
+                "preview" | "avatar" | "chatThumb" | "coverPreview" => {
+                    self.picture_result(topic, &args, &data);
+                    changed = true;
+                    continue;
+                }
+                "gitState" | "gitHistory"
+                    if args["projectId"] != self.work.selection["project"]
+                        || args["serverId"] != self.work.server()
+                        || topic == "gitState" && args["path"] != self.work.selection["repo"] =>
+                {
+                    continue;
+                }
+                "sites" | "projects" if data["serverId"] != self.work.server() => continue,
+                "projects" => self.update_project(&data),
+                "serverFiles" if args["serverId"] != self.work.selection["deviceSource"] => {
+                    continue;
+                }
+                "serverFiles" if self.work.responses["serverFiles"] != data => {
+                    self.work.selection["asset"] = V::Null;
+                    self.work.selection["owner"] = json!(0);
+                }
+                "siteCheck" => {
+                    self.notice = format!(
+                        "{}    ·    {}",
+                        text(&data["website"]["name"]),
+                        text(&data["status"])
+                    )
+                }
+                "aiSetup" => self.work.ext = Some(External::Copy(text(&data["prompt"]).into())),
+                "diagnose" => self.panel("diagnose"),
+                _ => {}
+            }
+            if self.work.responses[topic] != data {
+                self.work.responses[topic] = data;
+                changed = true;
+            }
+        }
+        changed
+    }
+}

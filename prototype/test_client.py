@@ -800,7 +800,55 @@ def compatibility(t):
             assert c.rpc('check_updates')['sources']==[]
     finally: EXE=old
 
+def desktop(t):
+    """Exercise the same native window, editor, layout and action paths without showing it."""
+    import shutil
+    sample=ROOT.parent/'dist/rust-classic/sample'
+    t=t.resolve()
+    (t/'sample').mkdir()
+    # Only demo content, never the original device identity or connected workspaces.
+    (t/'sample/library.json').write_text('{"folders":[],"items":[],"references":[]}',encoding='utf8')
+    (t/'sample/display.json').write_text('{"name":"只读演示"}',encoding='utf8')
+    if sample.exists():
+        for f in sample.glob("default*.png"):shutil.copyfile(f,t/'sample'/f.name)
+    folder=t/'本地仓库'
+    folder.mkdir()
+    (folder/'装配说明.md').write_text('关联测试\n',encoding='utf8')
+    src=t/'试验资源.txt';src.write_text('离线检查\n',encoding='utf8')
+    with workspace(t) as (address,_),Client(t/'runtime','测试甲',offlineUpdates=True) as a,Client(t/'对照','测试乙',offlineUpdates=True) as b:
+        sid=a.rpc('add_server',name='隔离工作区',address=address)['id']
+        bid=b.rpc('add_server',name='隔离工作区',address=address)['id']
+        a.rpc('connect_server',serverId=sid)
+        a.rpc('connect_peer',address=b.addr)
+        a.rpc('library_create_folder',name='独立项目',serverId=sid)
+        a.rpc('library_publish',name='私有资料',path=str(src),description='回归用资料',category='其他',tags=['试验'],coverStyle='auto',serverId=sid)
+        b.rpc('library_publish',name='对照资源',path=str(src),category='其他',serverId=bid)
+        a.rpc('project_create',name='机械臂',teamAlias="装配",teamDirectory="实训/机械",serverId=sid)
+        a.rpc('publish_website',serverId=sid,name='隔离站点',address='https://rm-test.invalid/preview')
+        b.rpc('send_message',deviceId=a.device,text='收到工程了吗？')
+        picture=ROOT.parent/'ResourceManager.App'/'Assets'/'ResourceManager.png'
+        b.rpc('send_private_resource',path=str(picture),deviceId=a.device,mode='Copy')
+        rid=publish(b,src)
+        b.rpc('send_resource_reminder',resourceId=rid,deviceId=a.device)
+        a.wait(lambda:len(a.rpc('list_messages',deviceId=b.device)['messages'])==2)
+        a.rpc('select_feedback_target',target='LanServer')
+        check=dict(device=a.device,server=sid,peer=b.device,resource=rid,root=str(t))
+        (t/'runtime/ui-check.json').write_text(json.dumps(check),encoding='utf8')
+        env=dict(os.environ)
+        env['RM_PREVIEW_DIR']=str(ROOT.parent/'dist/port')
+        p=subprocess.run([EXE,'--check-work',t/'sample'],env=env,timeout=160,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        for output in [p.stdout,p.stderr]:print(output.decode('utf8','replace')[-3000:])
+        assert p.returncode==0,p.returncode
+        assert a.rpc("get_settings")['nickname']=='测试甲已更名'
+        assert any(m["text"]=='已收到' for m in b.rpc('list_messages',deviceId=a.device)['messages'])
+        assert (t/'runtime/downloads/试验资源.txt').read_bytes()==src.read_bytes()
+        assert len(a.rpc("list_memos")['memos'])==1
+        assert a.rpc("list_feedback")['feedback'][0]['title']=='隔离界面反馈'
+        assert a.rpc("project_list",serverId=sid)['projects'][0]['displayName']=='本机装配'
+        assert a.rpc('library_search',serverId=sid,query='新增资源')['total']==1
+        print('PASS hidden window writes verified via separate API reader',a.p.pid)
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
-        with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check=='projects' else ROOT.parent/'dist')) as d:
+        with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop') else ROOT.parent/'dist')) as d:
             globals()[check](Path(d))

@@ -80,7 +80,7 @@ internal static partial class Program
                 encoder.Save(file);
             }
             typeof(MainWindow).GetMethod("DisplayLibrary", Private)!.Invoke(window,null);
-            foreach(var (page, file) in new[]{(9,"library"),(0,"devices"),(4,"downloads"),(7,"servers")})
+            foreach(var (page, file) in new[]{(9,"library"),(0,"devices"),(4,"downloads"),(7,"servers"),(1,"publish"),(11,"sites"),(2,"chat"),(3,"favorites"),(5,"feedback"),(6,"settings"),(10,"toolbox"),(8,"history")})
             {
                 window.Tabs.SelectedIndex=page;
                 await Dispatcher.Yield(DispatcherPriority.Background);

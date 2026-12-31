@@ -25,6 +25,12 @@ pub struct Covers {
     pub pending: bool,
 }
 impl Covers {
+    pub fn invalidate(&mut self, id: &str, cat: &Catalog) {
+        if let Some(idx) = cat.items.iter().position(|v| v.id == id) {
+            self.missing.remove(&idx);
+            self.entries.remove(&idx);
+        }
+    }
     pub fn new(dir: &Path) -> Self {
         let (tx, rx) = mpsc::channel();
         let workers = (0..3)
