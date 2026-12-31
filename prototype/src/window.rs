@@ -617,7 +617,11 @@ pub unsafe fn show(mut g: Gallery) {
     let arg = std::env::args_os().nth(1);
     let check_core = arg.as_deref().is_some_and(|x| x == "--check-core");
     let check_work = arg.as_deref().is_some_and(|x| x == "--check-work");
-    let hidden = check_work || check_core || arg.as_deref().is_some_and(|x| x == "--check-window");
+    let check_lab = arg.as_deref().is_some_and(|x| x == "--check-lab");
+    let hidden = check_lab
+        || check_work
+        || check_core
+        || arg.as_deref().is_some_and(|x| x == "--check-window");
     if !hidden {
         let action = std::env::var("RM_WINDOW_TAB")
             .ok()
@@ -641,7 +645,7 @@ pub unsafe fn show(mut g: Gallery) {
             "test fixture required"
         );
     }
-    if !hidden || check_core || check_work {
+    if !hidden || check_core || check_work || check_lab {
         g.pages.bridge = Some(Bridge::connect(g.pages.root.clone()));
     }
     if !hidden {
@@ -735,7 +739,9 @@ pub unsafe fn show(mut g: Gallery) {
         with(|g| {
             g.dismiss();
             sync_editor(hwnd, g);
-            if check_work {
+            if check_lab {
+                crate::checks::desktop::lab(g);
+            } else if check_work {
                 crate::checks::desktop::run(g);
             } else {
                 crate::checks::window(g);

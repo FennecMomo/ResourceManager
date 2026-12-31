@@ -40,7 +40,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
     peers.sort_by_key(|p| (p["status"] != "在线", text(&p["name"]).to_string()));
     let servers = workspace::execute(h, "list_server_directory", &V::Null)?;
     let messages = chat::execute(h, "list_conversations", &V::Null)?;
-    let mut result = json!({"revision":h.store.revision(),"settings":settings::current(h),"root":h.root,"tray":h.active("trayRunning"),"trayError":h.active("trayError"),"reviewServer":h.active("reviewServer"),
+    let mut result = json!({"revision":h.store.revision(),"settings":settings::current(h),"root":h.root,"lab":h.active("lab"),"tray":h.active("trayRunning"),"trayError":h.active("trayError"),"reviewServer":h.active("reviewServer"),
         "devices":peers,"servers":servers["servers"],"conversations":messages["conversations"],
         "pending":personal::due(h),"notices":notifications(h),"reminders":h.store.list("resource-reminders"),
         "incoming":h.store.list("ai").into_iter().filter(|v|matches!(text(&v["state"]),"AwaitingApproval"|"Running"|"Ready"|"Sending")).count(),
@@ -80,6 +80,7 @@ pub fn read(h: &Hub, a: &V) -> Result<V> {
 pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
     match op {
         "ui_state" => read(h, a),
+        "ui_lab_status" => Ok(h.active("lab")),
         "ui_site_ip" | "ui_websites" | "ui_site_states" => websites::execute(h, op, a),
         "ui_directory" => {
             let id = arg(a, "resourceId")?;
@@ -231,7 +232,7 @@ pub fn extra(h: &Hub, op: &str, a: &V) -> Result<V> {
             }
             Ok(statuses)
         }
-        "ui_ai_config" => Ok(json!({"prompt":personal::setup_prompt()?})),
+        "ui_ai_config" => Ok(json!({"prompt":personal::setup_prompt(h)?})),
         "ui_manage_ai" => {
             let prefs = ai::execute(h, "get_ai_settings", a)?;
             let list = ai::execute(h, "list_ai_requests", a)?;

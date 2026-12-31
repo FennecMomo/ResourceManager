@@ -193,7 +193,7 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
         Ok(if memo { v } else { info(v, at) })
     })
 }
-pub fn help(op: &str, a: &V) -> Result<V> {
+pub fn help(h: &Hub, op: &str, a: &V) -> Result<V> {
     let chapters: V = serde_json::from_str(include_str!("../../help.json"))?;
     let chapter = text(&a["chapter"]);
     if op == "get_help" && chapter.is_empty() {
@@ -207,7 +207,7 @@ pub fn help(op: &str, a: &V) -> Result<V> {
         .ok_or("帮助章节不存在")?
         .clone();
     if v["hasAiPrompt"] == true {
-        v["aiSetupPrompt"] = json!(setup_prompt()?);
+        v["aiSetupPrompt"] = json!(setup_prompt(h)?);
     }
     if op == "get_help" {
         return Ok(v);
@@ -225,8 +225,8 @@ pub fn help(op: &str, a: &V) -> Result<V> {
     let image = help_image(&name).ok_or("没有对应的帮助图")?;
     Ok(json!({"_image":wire::b64(image),"mimeType":"image/png","chapter":chapter,"step":step}))
 }
-pub fn setup_prompt() -> Result<String> {
-    let cfg = json!({"mcpServers":{"resource-manager-rust":{"command":std::env::current_exe()?,"args":["--mcp"]}}});
+pub fn setup_prompt(h: &Hub) -> Result<String> {
+    let cfg = json!({"mcpServers":{"resource-manager-rust":{"command":std::env::current_exe()?,"args":["--mcp",h.control]}}});
     Ok(format!(
         "请为本机 AI 添加资源管理器 Rust 独立版 MCP，保留现有注册。配置为 {}。先调用 resource_manager_status 核对版本和设备，再调用 resource_manager_get_skill 读取 resource-manager、resource-library。",
         cfg

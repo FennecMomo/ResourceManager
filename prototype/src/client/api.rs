@@ -147,7 +147,7 @@ pub fn dispatch(h: &Hub, op: &str, args: &V) -> Result<V> {
         "get_settings" | "update_settings" | "get_storage" | "migrate_storage" => {
             settings::execute(h, op, args)
         }
-        "get_help" | "get_help_image" => personal::help(op, args),
+        "get_help" | "get_help_image" => personal::help(h, op, args),
         "list_personal_reminders"
         | "save_personal_reminder"
         | "respond_personal_reminder"

@@ -113,6 +113,9 @@ fn tools(h: &Hub) -> Result<&'static Tools> {
         .as_ref()
         .map_err(|e| e.clone().into())
 }
+pub fn embedded_bin(h: &Hub) -> Result<Option<PathBuf>> {
+    Ok(tools(h)?.bin.clone())
+}
 pub fn runtime(h: &Hub) -> V {
     let cached = h.active("git-runtime");
     if !cached.is_null() {

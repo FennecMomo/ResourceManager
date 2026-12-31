@@ -1094,6 +1094,85 @@ def removal(t):
         assert a.rpc("list_devices")["devices"][0]['deviceId']==c.device
         print("PASS removal resets scope, favorites, allow-list and reminders, retains or removes private history on request, unrelated peer unchanged")
 
+def lab(t):
+    import ctypes,trial_package
+    packaged=EXE.parent
+    if not (packaged/'lab/host/ResourceManager.Server.exe').exists():
+        packaged=ROOT.parent/'dist'
+        host=packaged/'port/host'
+        sample=packaged/'rust-classic/sample'
+    else:host,sample=packaged/'lab/host',packaged/'sample'
+    target=trial_package.assemble(EXE,host,sample,t/'private')
+    api=Client.__new__(Client)
+    api.folder=t/'private/lab/runtime'
+    api.profile=api.folder/'control.json'
+    run=dict(creationflags=subprocess.CREATE_NO_WINDOW,cwd=target.parent)
+    reports=[]
+    k=ctypes.windll.kernel32
+    k.OpenProcess.restype=ctypes.c_void_p
+    k.CloseHandle.argtypes=[ctypes.c_void_p]
+    k.WaitForSingleObject.argtypes=[ctypes.c_void_p,ctypes.c_ulong]
+    def stopped(pid):
+        h=k.OpenProcess(0x100000,False,pid)
+        if not h:return True
+        try:return k.WaitForSingleObject(h,3000)==0
+        finally:k.CloseHandle(h)
+    for trial in range(2):
+        start=time.monotonic()
+        api.p=subprocess.Popen([target,'--lab-core'],stderr=subprocess.PIPE,**run)
+        try:
+            def startup():
+                if api.p.poll() is not None:raise AssertionError(api.p.stderr.read().decode(errors="replace")[-1400:])
+                if not api.profile.is_file():return None
+                value=api.rpc("ui_lab_status")
+                if not value:return None
+                if value['state']=='failed':
+                    log=t/'private/lab/server/host.log'
+                    raise RuntimeError(value, log.read_text(encoding='utf8',errors='ignore')[-800:] if log.is_file() else '')
+                return value if value['state']=='ready' else None
+            state=api.wait(startup,70)
+            print("Lab ready",trial,round(time.monotonic()-start,2),"s")
+            assert state["ownerPid"]==api.p.pid and state['address'].startswith("http://127.0.0.1:")
+            s=state['serverId']
+            visible=api.rpc('ui_state',tab=0)
+            assert visible.get("tray") is None and not visible["settings"].get("lanSharing")
+            assert visible['settings']['autoStart']==False
+            assert len(visible['servers'])==1
+            assert len(visible['devices'])==1 and visible['devices'][0]['deviceId']==state['device']
+            p=api.rpc("project_list",serverId=s)
+            assert p["hasGit"] and p["hasLfs"]
+            lib=api.rpc("library_search",serverId=s)
+            assert lib["total"]==6 and len(p["projects"])==1
+            demo=p["projects"][0]
+            assert len(demo["checkouts"])==1,demo
+            checkout=demo['checkouts'][0]['path']
+            changes=api.rpc("project_status",serverId=s,projectId=demo['id'],path=checkout)
+            assert changes["total"]==1 and changes["files"][0]["path"]=="待提交示例.csv",changes
+            assert len(api.rpc("project_history",serverId=s,projectId=demo["id"])["commits"])==1
+            assert "lab" in api.rpc("ui_ai_config")["prompt"]
+            assert len(api.rpc("list_servers")["servers"])==1
+            urls=api.rpc("list_websites",serverId=s)["websites"]
+            assert len(urls)==1 and urls[0]['hosted']
+            website=http.client.HTTPConnection('127.0.0.1',urls[0]['port'],timeout=3)
+            website.request("GET","/")
+            assert '工位点检表' in website.getresponse().read().decode()
+            website.close()
+            reports.append((state['identity'],s,state['device'],p['projects'][0]['id'],sorted(r['id'] for r in lib['items']),urls[0]['id']))
+            if trial==0:
+                testdir=t/'试用数据';testdir.mkdir()
+                task=api.rpc("library_fetch",serverId=s,itemId=lib["items"][0]["id"],targetDirectory=str(testdir))
+                assert Path(task['path']).exists()
+                check=subprocess.run([target,"--check-lab"],env=dict(os.environ,RM_PREVIEW_DIR=str(ROOT.parent/'dist/port')),timeout=65,capture_output=True,**run)
+                print(check.stdout.decode(errors='replace')[-650:])
+                assert check.returncode==0,check.stderr.decode(errors='replace')[-900:]
+            else:assert reports[0]==reports[1]
+            api.ui("stop");api.p.wait(18)
+            assert api.p.returncode==0 and not api.profile.exists()
+            assert stopped(state['peerPid']) and stopped(state['serverPid'])
+        finally:
+            api.close()
+    print("PASS two cold starts, one workspace, six resources, same IDs, real file and site, owned processes exited")
+
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:
         with tempfile.TemporaryDirectory(prefix='rm-trial-',dir=(ROOT.parent.parent if check in ('projects','desktop','project_modes') else ROOT.parent/'dist')) as d:

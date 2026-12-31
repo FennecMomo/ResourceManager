@@ -748,3 +748,54 @@ pub fn run(g: &mut Gallery) {
     assert!(g.work.ext.is_none(), "unexpected desktop operation");
     println!("PASS all 12 pages rendered at 1010x670 and 1260x820 with an invisible HWND");
 }
+
+pub fn lab(g: &mut Gallery) {
+    until(g, "local demo", |g| {
+        g.work.connected && g.work.data["lab"]["state"] == "ready" && g.live()
+    });
+    assert!(text(&g.work.data["lab"]["address"]).starts_with("http://127.0.0.1:"));
+    assert!(g.work.data["tray"].is_null());
+    g.settle();
+    until(g, "lab art", |g| g.work.in_flight.is_empty());
+    g.settle();
+    until(g, "lab art", |g| g.work.in_flight.is_empty());
+    assert!(g.catalog.items.len() >= 6);
+    frame(g, "lab");
+    click(g, Tree(crate::catalog::PROJECTS));
+    until(g, "lab repository", |g| !g.work.wait("projects"));
+    assert_eq!(g.work.responses["projects"]["hasGit"], true);
+    frame(g, "lab-projects");
+    press(g, "gitOpen");
+    until(g, "seed checkout", |g| {
+        g.work.responses["gitState"]["total"] == 1
+    });
+    frame(g, "lab-changes");
+    click(g, Cmd("gitView", 2));
+    until(g, "lab history", |g| !g.work.wait("gitHistory"));
+    frame(g, "lab-history");
+    nav(g, 1);
+    until(g, "demo device", |g| !g.pages.rows("peers").is_empty());
+    click(g, Peer(0));
+    until(g, "demo files", |g| !g.pages.rows("files").is_empty());
+    frame(g, "lab-device");
+    nav(g, 5);
+    until(g, "local display", |g| {
+        !g.work.wait("sites") && !g.work.wait("siteStates")
+    });
+    frame(g, "lab-site");
+    nav(g, 6);
+    until(g, "demo chat", |g| !g.work.wait("messages"));
+    frame(g, "lab-chat");
+    nav(g, 0);
+    click(g, Menu(Choice::Server));
+    click(g, Cmd("option", 0));
+    assert!(!g.live());
+    assert!(g.catalog.items.len() > 0);
+    until(g, "snapshot selection", |g| !g.work.wait("dashboard"));
+    frame(g, "snapshot");
+    assert!(g.work.server().is_empty());
+    click(g, Menu(Choice::Server));
+    click(g, Cmd("option", 1));
+    until(g, "lab live", |g| g.live());
+    println!("PASS lab UI switch local sample/live, projects, peer, chat and hosted site");
+}

@@ -75,7 +75,11 @@ fn launch(h: &Hub, action: usize) -> Result<()> {
     }
     let exe = std::env::current_exe()?;
     Command::new(exe)
-        .arg(h.control.with_file_name("sample"))
+        .arg(if h.config["localDemo"] == true {
+            std::path::PathBuf::from("--lab")
+        } else {
+            h.control.with_file_name("sample")
+        })
         .env("RM_WINDOW_TAB", action.to_string())
         .creation_flags(0x08000000)
         .stdin(Stdio::null())

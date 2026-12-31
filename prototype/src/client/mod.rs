@@ -9,6 +9,7 @@ pub mod downloads;
 pub mod feedback;
 pub mod gateway;
 pub mod git;
+pub mod lab;
 pub mod library;
 pub mod local;
 pub mod mcp;

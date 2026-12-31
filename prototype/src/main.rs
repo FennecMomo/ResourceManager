@@ -99,7 +99,16 @@ fn run(dir: &Path, bench: bool, preview: Option<PathBuf>) {
     let parse = ms(t);
     let mut g = Gallery {
         work: work::Work::new(dir.to_owned()),
-        pages: pages::Pages::new(dir.with_file_name("runtime")),
+        pages: pages::Pages::new(
+            if std::env::args_os()
+                .nth(1)
+                .is_some_and(|x| x == "--lab" || x == "--check-lab")
+            {
+                client::lab::paths().expect("联调路径").0
+            } else {
+                dir.with_file_name("runtime")
+            },
+        ),
         directory: dir.to_owned(),
         disk,
         selected: catalog.hits.first().copied(),
@@ -175,6 +184,25 @@ fn main() {
         }
         return;
     }
+    if cli
+        .get(1)
+        .is_some_and(|s| s == "--lab" || s == "--lab-core" || s == "--check-lab")
+    {
+        let root = match client::lab::prepare() {
+            Result::Ok(v) => v,
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(5)
+            }
+        };
+        if cli[1] == "--lab-core" {
+            if let Err(e) = service::run(&root) {
+                eprintln!("{e}");
+                std::process::exit(6)
+            }
+            return;
+        }
+    }
     if cli.get(1).is_some_and(|s| s == "--core") {
         if cli.len() != 3 {
             std::process::exit(2)
@@ -190,7 +218,11 @@ fn main() {
         let bench = args.peek().is_some_and(|x| x == "--bench");
         if bench
             || args.peek().is_some_and(|x| {
-                x == "--check-window" || x == "--check-core" || x == "--check-work"
+                x == "--check-window"
+                    || x == "--check-core"
+                    || x == "--check-work"
+                    || x == "--lab"
+                    || x == "--check-lab"
             })
         {
             args.next();

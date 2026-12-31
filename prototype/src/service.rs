@@ -31,11 +31,12 @@ fn execute(h: &crate::client::Hub, state: &Shared, request: &Value, root: &Path)
     let op = text(&request["op"]);
     let desktop = request["ui"] == true;
     if op == "attachDesktop" && desktop {
-        if !h
-            .control
-            .with_file_name("sample")
-            .join("library.json")
-            .is_file()
+        if h.config["localDemo"] != true
+            && !h
+                .control
+                .with_file_name("sample")
+                .join("library.json")
+                .is_file()
         {
             return Err("试用资料不完整".into());
         }
@@ -195,7 +196,9 @@ pub fn run(root: &Path) -> Result<()> {
             if worker.quitting.load(std::sync::atomic::Ordering::Acquire) {
                 break;
             }
-            crate::client::workspace::maintain(&worker);
+            if worker.config["localDemo"] != true || worker.active("lab")["state"] == "ready" {
+                crate::client::workspace::maintain(&worker);
+            }
             thread::sleep(Duration::from_secs(15));
         }
     });
@@ -252,6 +255,7 @@ pub fn run(root: &Path) -> Result<()> {
     {
         crate::tray::start(&hub);
     }
+    let lab = crate::client::lab::start(&hub);
     for conn in listener.incoming() {
         let Ok(mut stream) = conn else { continue };
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -325,6 +329,9 @@ pub fn run(root: &Path) -> Result<()> {
     }
     for b in hub.store.list("servers") {
         crate::client::workspace::leave(&hub, &b);
+    }
+    if let Some(helper) = lab {
+        let _ = helper.join();
     }
     fs::remove_file(ep)?;
     Ok(())

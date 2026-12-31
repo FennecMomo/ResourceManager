@@ -382,7 +382,20 @@ impl Gallery {
         if data["draft"].is_null() {
             data["draft"] = previous["draft"].clone();
         }
-        if self.work.selection["server"] != ""
+        let lab_ready = data["lab"]["state"] == "ready" && previous["lab"]["state"] != "ready";
+        if data["lab"]["state"] == "loading" {
+            self.notice = text(&data["lab"]["message"]).into();
+        }
+        if lab_ready {
+            self.work.selection["server"] = data["lab"]["serverId"].clone();
+            self.work.selection["loaded"] = V::Null;
+            self.notice = "本机联调工作区已就绪".into();
+        }
+        if data["lab"]["state"] == "failed" {
+            self.notice = text(&data["lab"]["message"]).into();
+        }
+        if data["lab"]["state"] != "loading"
+            && self.work.selection["server"] != ""
             && data["servers"].is_array()
             && !rows(&data, "servers")
                 .iter()
@@ -802,7 +815,10 @@ impl Gallery {
             && (!self.work.connected
                 || now.duration_since(self.work.last_tick)
                     > Duration::from_millis(
-                        if self.work.data["activeTransfers"] != 0 || self.pages.tab == 6 {
+                        if self.work.data["activeTransfers"] != 0
+                            || self.pages.tab == 6
+                            || self.work.data["lab"]["state"] == "loading"
+                        {
                             650
                         } else {
                             2200

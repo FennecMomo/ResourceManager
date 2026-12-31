@@ -381,6 +381,19 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 &repo.url,
                 tmp.to_str().ok_or("路径无效")?,
             ]);
+            let result = result.and_then(|_| {
+                // Empty repositories do not always advertise an unborn HEAD over
+                // smart HTTP. Change only the new, private staging checkout.
+                repo.path = tmp.clone();
+                repo.ensure_root()?;
+                if project["tip"].is_null() && repo.run(&["rev-parse", "--verify", "HEAD"]).is_err()
+                {
+                    let branch = arg(project, "defaultBranch")?;
+                    repo.run(&["check-ref-format", "--branch", branch])?;
+                    repo.run(&["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")])?;
+                }
+                Ok(())
+            });
             if let Err(err) = result {
                 if tmp.parent() == Some(parent) && tmp.is_dir() {
                     let _ = fs::remove_dir_all(&tmp);
