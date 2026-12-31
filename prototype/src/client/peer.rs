@@ -3,18 +3,33 @@ use chrono::Utc;
 use std::{io::Read, net::SocketAddrV4};
 use tiny_http::{Header, Request, Response};
 
-fn addr(s: &str) -> Result<SocketAddrV4> {
+fn addr(h: &Hub, s: &str) -> Result<SocketAddrV4> {
     let a = s.parse::<SocketAddrV4>()?;
-    if a.port() == 0 || !(a.ip().is_private() || a.ip().is_loopback()) {
+    if a.port() == 0
+        || !(a.ip().is_private()
+            || a.ip().is_loopback()
+            || (48001..=48099).contains(&a.port())
+                && h.store
+                    .list("gateways")
+                    .iter()
+                    .any(|v| text(&v["wanIp"]) == a.ip().to_string()))
+    {
         return Err("设备地址须为本机或内网 IPv4 及端口".into());
     }
     Ok(a)
 }
 pub fn hello(h: &Hub) -> V {
     let cfg = h.settings();
-    json!({"deviceId":h.device(),"nickname":cfg["nickname"],"port":h.me()["port"],"avatar":cfg["avatar"],
+    let mut hello = json!({"deviceId":h.device(),"nickname":cfg["nickname"],"port":h.me()["port"],"avatar":cfg["avatar"],
       "capabilities":["resource-hash-v1","resource-groups-v1",wire::CAPABILITY,"resource-access-v1","workspace-resources-v1",
-      "reminders-v1","chat-v1","chat-private-resource-v1","chat-progress-v1","ai-file-request-v1"]})
+      "reminder-v1","chat-v1","chat-private-resource-v1","chat-progress-v1","ai-file-request-v1"]});
+    if h.config["allowMapping"] == true {
+        hello["capabilities"]
+            .as_array_mut()
+            .unwrap()
+            .extend([json!("router-discovery-v1"), json!("upnp-mapping-v1")]);
+    }
+    hello
 }
 fn canonical(v: &V) -> V {
     json!({"deviceId":v["deviceId"],"nickname":v["nickname"],"port":v["port"],"avatar":v["avatar"],"capabilities":v["capabilities"]})
@@ -112,7 +127,7 @@ fn trust(h: &Hub, hello: &V, address: SocketAddrV4, key: &str) -> Result<V> {
     Ok(row)
 }
 pub fn connect(h: &Hub, address: &str, expected: Option<&str>) -> Result<V> {
-    let a = addr(address)?;
+    let a = addr(h, address)?;
     let data = wire::json_call("GET", &format!("http://{a}/api/v1/health"), &[], &V::Null)?;
     let dev = arg(&data, "deviceId")?;
     if dev == h.device() || expected.is_some_and(|s| s != dev) {
@@ -156,7 +171,7 @@ pub fn raw(
 ) -> Result<wire::Reply> {
     let peer = h.peer(dev)?;
     let address = arg(&peer, "endpoint")?;
-    let a = addr(address)?;
+    let a = addr(h, address)?;
     let (_, r) = signed(h, a, dev, method, path, body, headers)?;
     let reply = if r.status() == 401 {
         connect(h, address, Some(dev))?;
@@ -383,7 +398,7 @@ pub fn serve(h: &Hub, mut req: Request) -> Result<()> {
         }
         let ip = req.remote_addr().unwrap().ip();
         let address = format!("{ip}:{}", body["port"]);
-        let Ok(address) = addr(&address) else {
+        let Ok(address) = addr(h, &address) else {
             return reply(req, 400, V::Null);
         };
         if trust(h, &body, address, header(&req, "X-RM-Key")).is_err() {
@@ -393,6 +408,46 @@ pub fn serve(h: &Hub, mut req: Request) -> Result<()> {
         let nonce = header(&req, "X-RM-Nonce");
         let signed = json!({"hello":local,"nonce":nonce,"publicKey":h.identity.public,"signature":h.identity.sign(&hello_payload(&local,nonce,&visitor))});
         return reply(req, 200, signed);
+    }
+    if method == "POST"
+        && matches!(
+            path,
+            "/api/v1/chat/messages" | "/api/v1/chat/progress" | "/api/v1/reminders"
+        )
+    {
+        let route = path.rsplit('/').next().unwrap();
+        let result = chat::receive(h, &visitor, route, &body);
+        return match result {
+            Ok(v) => reply(req, number(&v, "statusCode", 200) as u16, v),
+            Err(e) => reply(
+                req,
+                409,
+                json!({"accepted":false,"reason":e.to_string(),"statusCode":409}),
+            ),
+        };
+    }
+    if let Some(tail) = path.strip_prefix("/api/v1/ai/requests") {
+        return match ai::receive(h, &visitor, &method, tail, &body) {
+            Ok(v) => reply(req, 200, v),
+            Err(_) => reply(
+                req,
+                409,
+                json!({"error":"请求失败，请核对当前授权和请求状态"}),
+            ),
+        };
+    }
+    if method == "POST"
+        && matches!(
+            path,
+            "/api/v1/router-discovery/snapshot"
+                | "/api/v1/router-discovery/expose"
+                | "/api/v1/router-mapping/ensure"
+        )
+    {
+        return match gateway::receive(h, &visitor, path, &body) {
+            Ok(v) => reply(req, 200, v),
+            Err(_) => reply(req, 403, V::Null),
+        };
     }
     if path == "/api/v1/workspace-resource" && method == "POST" {
         if body["requester"] != visitor {

@@ -1,6 +1,6 @@
 [package]
 name = "rm-gallery"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 publish = false
 
@@ -14,7 +14,7 @@ sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 pinyin = "0.11"
 serde_json = { version = "1", features = ["preserve_order"] }
-serde = { version = "1", features = ["derive"] }
+roxmltree = "0.21"
 base64 = "0.22"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 chrono = "0.4"

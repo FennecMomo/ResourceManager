@@ -179,6 +179,13 @@ pub fn run(root: &Path) -> Result<()> {
             }
         }
     });
+    let messages = hub.clone();
+    thread::spawn(move || {
+        while !messages.quitting.load(std::sync::atomic::Ordering::Acquire) {
+            crate::client::chat::maintain(&messages);
+            thread::sleep(Duration::from_secs(6));
+        }
+    });
     let ep = root.join("control.json");
     let temp = root.join("control.new");
     fs::write(

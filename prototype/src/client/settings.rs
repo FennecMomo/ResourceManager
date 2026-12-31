@@ -221,7 +221,12 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
                 }
                 v["listenPort"] = json!(port)
             }
-            for k in ["closeToTray", "autoConnectServer", "autoUpdate"] {
+            for k in [
+                "closeToTray",
+                "autoConnectServer",
+                "autoUpdate",
+                "lanSharing",
+            ] {
                 if a[k].is_boolean() {
                     v[k] = a[k].clone();
                 }
@@ -254,8 +259,10 @@ pub fn execute(h: &Hub, op: &str, a: &V) -> Result<V> {
             }
             let mut current = current(h);
             current["pendingProfileServers"] = json!(pending);
-            current["requiresRestart"] =
-                json!(v["listenPort"] != 0 && h.me()["port"] != v["listenPort"]);
+            current["requiresRestart"] = json!(
+                v["listenPort"] != 0 && h.me()["port"] != v["listenPort"]
+                    || v["lanSharing"] != old["lanSharing"]
+            );
             Ok(current)
         }
         "get_storage" => storage(h),

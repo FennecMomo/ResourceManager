@@ -215,17 +215,17 @@ pub fn start(h: &crate::client::Hub, cfg: &Value) -> Result<Value> {
         .parse::<Ipv4Addr>()
         .ok()
         .filter(|ip| ip.is_private());
-    let host = if allowed.is_some() {
+    let lan = h.settings()["lanSharing"] == true;
+    let host = if allowed.is_some() || lan {
         "0.0.0.0"
     } else {
         "127.0.0.1"
     };
-    let port =
-        u16::try_from(
-            cfg["udp"]
-                .as_u64()
-                .unwrap_or(if allowed.is_some() { 38643 } else { 0 }),
-        )?;
+    let port = u16::try_from(cfg["udp"].as_u64().unwrap_or(if allowed.is_some() || lan {
+        38643
+    } else {
+        0
+    }))?;
     if port != 0 && port < 1024 {
         return Err("端口不正确".into());
     }
@@ -235,7 +235,11 @@ pub fn start(h: &crate::client::Hub, cfg: &Value) -> Result<Value> {
         h.settings()["listenPort"].as_u64().unwrap_or_default() as u16,
     ))?;
     let me = json!({"protocol":PROTOCOL,"type":"response","deviceId":id,"nickname":h.settings()["nickname"],"port":server.server_addr().to_ip().unwrap().port(),"udp":socket.local_addr()?.port()});
-    let is_peer = move |ip: std::net::IpAddr| ip.is_loopback() || allowed.is_some_and(|a| ip == a);
+    let is_peer = move |ip: std::net::IpAddr| {
+        ip.is_loopback()
+            || allowed.is_some_and(|a| ip == a)
+            || lan && matches!(ip,std::net::IpAddr::V4(i) if i.is_private())
+    };
     let responder = h.clone();
     thread::spawn(move || {
         let mut buf = [0; 4097];

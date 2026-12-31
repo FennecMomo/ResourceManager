@@ -86,3 +86,9 @@ check_core.py 用临时目录和回环端口，双核心进行 UDP 发现和 HTT
 原生 Rust 实现工作区资源、可见性、协作、回收站、版本下载、自动封面、站点登记与托管包替换、Git / LFS 和个人/团队分类。用 0.14.3 临时服务器和两个独立用户执行 python prototype/test_client.py library sites projects，覆盖版本冲突、实际下载、站点访问及换包、权限与备注、脏工作区拒绝拉取、快进和大文件字节核对。此检查点仍在接入桌面。
 
 构建单文件内置 Git 版本前将 RM_RUST_GIT_ARCHIVES 指向已下载的固定版本 MinGit 和 Git LFS ZIP 所在目录，执行 cargo build --release --locked --manifest-path prototype/Cargo.toml --features embedded-git。运行时校验两份官方归档的固定 SHA-256 并按独立资料目录展开，只在子进程环境传递 Git 凭据。开发构建未内嵌时也可从指定目录读取，未提供则使用系统 Git。
+
+## 0.8.0 · 聊天、AI、反馈与网关兼容
+
+原版和 Rust 试用端双向校验文字和私发图片。私发按签名接收者隔离；文件预览、消息读回、重试、撤销、已读和下载进度在独立资料中记录。AI 查找以每个请求设备的具体文件夹为范围，CLI 只接收 JSON 元数据及有限的文本摘录。测试用临时模拟分类器，不调用真实账号。反馈测试仅连接临时工作区。默认不开启 LAN 接入、路由器映射或系统自启。仅在明确保存试用设置后更改独立资料。真实 GitHub 设备登录、WAN、UPnP 映射和 Codex 额度不在自动测试中。网关刷新限已配置入口、已有端点和设备快照中返回的映射。
+
+运行 python prototype/test_client.py text_and_chat ai_scope feedback router。ai_scope 需要 rustc，仅在临时目录下编译 fixture_classifier.rs，随测试目录清理。

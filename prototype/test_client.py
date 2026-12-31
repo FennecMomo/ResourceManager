@@ -1,4 +1,5 @@
 """Business checks use only new profiles, a loopback server and child processes we own."""
+import http.server, threading
 import contextlib, hashlib, http.client, json, os, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
@@ -10,12 +11,12 @@ def port():
         return s.getsockname()[1]
 
 class Client:
-    def __init__(self,folder,nickname='隔离测试 + 桌面',targets=()):
+    def __init__(self,folder,nickname='隔离测试 + 桌面',targets=(),**config):
         self.folder=folder
         folder.mkdir(exist_ok=True)
         self.profile=folder/'control.json'
         self.targets=list(targets)
-        (folder/'settings.json').write_text(json.dumps(dict(nickname=nickname,targets=self.targets,serverTargets=[])),encoding='utf8')
+        (folder/'settings.json').write_text(json.dumps(dict(nickname=nickname,targets=self.targets,serverTargets=[],**config)),encoding='utf8')
         self.p=subprocess.Popen([EXE,'--core',folder],cwd=folder,stderr=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             for _ in range(200):
@@ -159,7 +160,7 @@ def peers(t):
         assert remote['resources'][0]['id']==info['Id']
         result=read('connect')
         assert isinstance(result,list) and result[0]['Id']==rid,result
-        print('PASS C# ↔ Rust signed hello and catalogs')
+        print('PASS C# <-> Rust signed hello and catalogs')
         a.denied('connect_peer',address=addr,deviceId='0'*32)
         a.rpc('set_device_note',deviceId=p['deviceId'],note='测试机')
         assert a.rpc('list_devices')['devices'][0]['note']=='测试机'
@@ -495,6 +496,158 @@ def projects(t):
         fresh=A('list')['projects'][0]
         assert A('archive',revision=fresh['revision'],archived=True)['project']['archived']
         print('PASS fast-forward only, dirty state retained, histories, unlink and archive')
+
+
+def text_and_chat(t):
+    with Client(t/'a') as a, Client(t/'b') as b, Client(t/'c') as c:
+        b.rpc('connect_peer',address=a.addr)
+        c.rpc('connect_peer',address=a.addr)
+        sent=a.rpc('send_message',deviceId=b.device,text='机械臂 + 资料')
+        def messages(sender,peer):return sender.rpc('list_messages',deviceId=peer.device)['messages']
+        b.wait(lambda:messages(b,a))
+        assert messages(b,a)[0]['text']=='机械臂 + 资料'
+        assert b.rpc('list_conversations')['conversations'][0]['unread']==1
+        b.rpc('mark_conversation_read',deviceId=a.device)
+        assert a.wait(lambda:messages(a,b)[0].get('progress',{}).get('read'))
+        b.rpc('mute_conversation',deviceId=a.device,minutes=10)
+        assert b.rpc('list_conversations')['conversations'][0]['mutedUntilUtc']
+        picture=ROOT.parent/'ResourceManager.App'/'Assets'/'ResourceManager.png'
+        job=a.rpc('send_private_resource',path=str(picture),deviceId=b.device,mode='Copy')
+        def op():
+            status=a.rpc('get_private_resource_operation',operationId=job['operationId'])
+            if status['state']=='Failed':raise ValueError(status)
+            if status['state']=='Completed':return status['messageId']
+        mid=a.wait(op)
+        b.wait(lambda:len(messages(b,a))==2)
+        outgoing=messages(a,b)[-1]
+        assert outgoing['resourceId'].startswith('private-') and outgoing['isImage']
+        assert not a.rpc('list_publications')['publications']
+        c.denied("download_resource",source="device",deviceId=a.device,private=True,resourceId=outgoing['resourceId'],targetDirectory=str(t))
+        image=b.rpc("get_message_image",deviceId=a.device,messageId=mid,outgoing=False)
+        assert image['_image'].startswith('iVBOR')
+        dest=t/'dest';dest.mkdir()
+        saved=a.rpc("save_sent_image",deviceId=b.device,messageId=mid,targetDirectory=str(dest))
+        assert Path(saved['path']).read_bytes()==picture.read_bytes()
+        task=b.rpc("download_message_resource",deviceId=a.device,messageId=mid,targetDirectory=str(t))
+        assert Path(done(b,task['jobId'])['targetPath']).read_bytes()==picture.read_bytes()
+        assert a.wait(lambda:messages(a,b)[-1]['progress']['downloadState']=='已完成')
+        print("PASS signed conversations, delivery, read, mute, private images, no third-party access and progress")
+        a.rpc("cancel_message",deviceId=b.device,messageId=mid)
+        assert a.rpc('clean_private_copies')['removed']==1
+        b.denied('get_message_resource',deviceId=a.device,messageId=mid,outgoing=False)
+        folder=tree(t)
+        pub=publish(a,folder)
+        a.rpc('send_resource_card',deviceId=b.device,resourceId=pub)
+        b.wait(lambda:len(messages(b,a))==3)
+        a.rpc('send_resource_reminder',deviceId=b.device,resourceId=pub)
+        assert len(b.rpc('list_resource_reminders')['reminders'])==1
+        b.rpc('dismiss_resource_reminder',deviceId=a.device,resourceId=pub)
+        assert len(b.rpc('list_resource_reminders')['reminders'])==0
+        b.rpc('clear_conversation',deviceId=a.device)
+        assert not messages(b,a)
+        with official(t,a) as (tcp,info,read):
+            a.rpc('connect_peer',address='127.0.0.1:'+str(tcp))
+            assert isinstance(read("connect"),list)
+            assert read('chat')['State']=='Delivered'
+            ch=info['DeviceId']
+            assert a.rpc('list_messages',deviceId=ch)['messages'][0]['text']=='来自 C# 的消息'
+            a.rpc("send_message",deviceId=ch,text="收到 C# 消息")
+            a.wait(lambda:a.rpc('list_messages',deviceId=ch)['messages'][-1]['state']=='Delivered')
+            a.rpc("send_private_resource",deviceId=ch,path=str(picture))
+            a.wait(lambda:any(m['kind']=='PrivateResource' and m['state']=='Delivered' for m in a.rpc('list_messages',deviceId=ch)['messages']))
+            print("PASS cards and reminders, revoke, C# <-> Rust chat, C# receives Rust private image")
+
+
+def ai_scope(t):
+    exe=t/'codex.exe'
+    subprocess.run(['rustc',ROOT/'fixture_classifier.rs','-o',exe],creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+    scope=t/'approved'
+    scope.mkdir()
+    (scope/'.git').mkdir()
+    (scope/'.git'/'secret.txt').write_bytes(b'private-key')
+    (scope/'model.txt').write_bytes(b'fixture sample 42')
+    (t/'other.txt').write_bytes(b'private-key')
+    with Client(t/'a') as a,Client(t/'b') as b:
+        b.rpc('connect_peer',address=a.addr)
+        b.rpc('set_ai_cli',executable=str(exe))
+        auth=b.rpc('save_ai_scope',deviceId=a.device,directory=str(scope),autoApprove=False)
+        row=a.rpc('request_ai_search',deviceId=b.device,question='find sample')
+        req=dict(deviceId=b.device,requestId=row['id'])
+        assert row['state']=='AwaitingApproval' and 'directory' not in row
+        assert b.rpc('list_ai_requests')['requests'][0]['question']=='find sample'
+        b.rpc('approve_incoming_ai_request',deviceId=a.device,requestId=row['id'],scopeId=auth['id'])
+        def wait():
+            s=a.rpc('get_ai_request',**req)
+            if s['state'] not in ['Sending','Running']:return s
+        ready=a.wait(wait)
+        assert ready['state']=='Ready' and ready['files'][0]['relativePath']=='model.txt',ready
+        a.rpc('continue_ai_request',question='select sample',**req)
+        next_turn=a.wait(wait)
+        assert next_turn['turns']==2 and 'directory' not in next_turn
+        a.rpc('send_ai_result',fileId=next_turn['files'][0]['id'],**req)
+        assert a.wait(wait)['files'][0]['messageId']
+        a.wait(lambda:a.rpc('list_messages',deviceId=b.device)['total']==1)
+        a.rpc('cancel_ai_request',**req)
+        b.rpc('save_ai_scope',deviceId=a.device,directory=str(scope),autoApprove=True)
+        row=a.rpc('request_ai_search',deviceId=b.device,question='try-outside',scopeId=auth['id'])
+        req['requestId']=row['id']
+        assert a.wait(wait)['state']=='Failed'
+        b.rpc('remove_ai_scope',deviceId=a.device,scopeId=auth['id'])
+        assert b.rpc('get_ai_settings')['scopes']==[]
+        print('PASS mock CLI request, approval, excerpts, next turn, scoped transfer and rejection of outside path')
+
+
+def feedback(t):
+    with workspace(t) as (address,admin),Client(t/'a') as a:
+        sid=a.rpc('add_server',name='隔离反馈',address=address)['serverIdentity']
+        v=a.rpc('refresh_feedback_targets')
+        assert v["serverIdentity"]==sid
+        a.rpc('select_feedback_target',target='LanServer')
+        draft=a.rpc('get_feedback_draft')
+        src=t/'日志.txt';src.write_bytes('独立模拟附件'.encode())
+        edit=a.rpc('save_feedback_draft',draftVersion=draft['draftVersion'],category="Problem",title='测试',body='隔离环境反馈',addAttachmentPaths=[str(src)])
+        assert len(edit['attachments'])==1
+        a.denied('save_feedback_draft',draftVersion=draft['draftVersion'],title='冲突')
+        a.denied('submit_feedback',draftVersion=edit['draftVersion'],target="LanServer",serverIdentity='wrong')
+        receipt=a.rpc('submit_feedback',draftVersion=edit['draftVersion'],target="LanServer",serverIdentity=sid)
+        assert receipt['status']=='PendingReview'
+        sub=receipt['submissionId']
+        assert a.rpc('get_feedback',submissionId=sub)['title']=='测试'
+        a.denied('delete_feedback_history',submissionId=sub)
+        assert a.rpc('refresh_feedback',submissionId=sub)['status']=='PendingReview'
+        assert a.rpc('close_feedback',submissionId=sub)['status']=='UserClosed'
+        a.rpc('delete_feedback_history',submissionId=sub)
+        assert a.rpc('list_feedback')['total']==0 and src.exists()
+        print('PASS private draft, stale version, attachment upload, refreshed status and local history')
+
+
+class LocalRouter(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def send_xml(self,s):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(s.encode())
+    def do_GET(self):
+        self.send_xml('<root><device><UDN>fixture</UDN><friendlyName>Test</friendlyName><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/control</controlURL></service></serviceList></device></root>')
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get('Content-Length',0)))
+        assert self.path=='/control' and 'GetExternalIPAddress' in self.headers['SOAPAction']
+        self.send_xml('<root><NewExternalIPAddress>192.0.2.11</NewExternalIPAddress></root>')
+
+def router(t):
+    with http.server.HTTPServer(('127.0.0.1',0),LocalRouter) as igd:
+        threading.Thread(target=igd.serve_forever,daemon=True).start()
+        try:
+            with Client(t/'gate',igd='http://127.0.0.1:'+str(igd.server_port)) as a:
+                assert a.rpc('get_router')['router']['wanIp']=='192.0.2.11'
+                a.denied('remove_router_mapping')
+                k=a.rpc('save_gateway',wanIp='192.0.2.10',name='测试')['id']
+                assert a.rpc('list_gateways')['gateways'][0]['name']=='测试'
+                a.denied('save_gateway',wanIp='192.0.2.10',name='重复')
+                assert a.rpc('remove_gateway',gatewayId=k)['removed']
+                assert not a.rpc('list_gateways')['gateways']
+                print("PASS loopback IGD discovery data and saved gateway guards")
+        finally:igd.shutdown()
 
 if __name__=='__main__':
     for check in sys.argv[1:] or ['base']:

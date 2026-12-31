@@ -77,7 +77,11 @@ pub fn publication(
         return Err("文件名无效".into());
     }
     let kind = if path.is_dir() { "Folder" } else { "File" };
-    let rid = id();
+    let rid = if recipient.is_some() {
+        format!("private-{}", id())
+    } else {
+        id()
+    };
     let dest = if mode.eq_ignore_ascii_case("Copy") {
         let folder = h
             .root

@@ -1,6 +1,10 @@
 //! Shared Rust services for the independent Windows client. No production profile fallback.
+pub mod ai;
 pub mod api;
 pub mod art;
+pub mod chat;
+pub mod feedback;
+pub mod gateway;
 pub mod git;
 pub mod library;
 pub mod mcp;

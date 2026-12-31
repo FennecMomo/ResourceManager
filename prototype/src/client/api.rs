@@ -162,6 +162,48 @@ pub fn dispatch(h: &Hub, op: &str, args: &V) -> Result<V> {
             websites::execute(h, op, args)
         }
         key if key.starts_with("project_") => projects::execute(h, op, args),
+        "list_conversations"
+        | "list_messages"
+        | "send_message"
+        | "send_resource_card"
+        | "send_private_resource"
+        | "get_private_resource_operation"
+        | "cancel_private_resource_operation"
+        | "cancel_message"
+        | "retry_message"
+        | "mark_conversation_read"
+        | "mute_conversation"
+        | "clear_conversation"
+        | "clean_private_copies"
+        | "get_message_resource"
+        | "get_message_image"
+        | "save_sent_image"
+        | "download_message_resource"
+        | "list_resource_reminders"
+        | "dismiss_resource_reminder"
+        | "mute_resource_reminders"
+        | "send_resource_reminder"
+        | "download_reminder_resource" => chat::execute(h, op, args),
+        "get_ai_settings"
+        | "set_ai_cli"
+        | "save_ai_scope"
+        | "remove_ai_scope"
+        | "list_ai_requests"
+        | "request_ai_search"
+        | "get_ai_request"
+        | "continue_ai_request"
+        | "send_ai_result"
+        | "cancel_ai_request"
+        | "approve_incoming_ai_request"
+        | "cancel_incoming_ai_request" => ai::execute(h, op, args),
+        key if key.contains("feedback") => feedback::execute(h, op, args),
+        "save_gateway"
+        | "refresh_gateway"
+        | "list_gateways"
+        | "cancel_gateway_refresh"
+        | "remove_gateway"
+        | "remove_router_mapping"
+        | "get_router" => gateway::execute(h, op, args),
         "exit_client" => {
             h.quitting.store(true, Ordering::Release);
             Ok(json!({"exiting":true}))
